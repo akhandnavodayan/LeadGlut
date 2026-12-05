@@ -1,12 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../lib/api-auth";
 import { adminServices } from "../../../lib/firebase-admin";
+import { enforceFirestoreRateLimit } from "../../../lib/firestore-rate-limit";
+import { isAvailableLead } from "../../../lib/wallet-ledger";
 
 export async function GET(request: NextRequest) {
   try {
     const user = await requireUser(request);
     const { db } = adminServices();
-    if (request.nextUrl.searchParams.get("saved") === "1") {
+    const savedOnly = request.nextUrl.searchParams.get("saved") === "1";
+    const rate = await enforceFirestoreRateLimit(
+      db,
+      `${savedOnly ? "saved-leads" : "lead-search"}:${user.uid}`,
+      savedOnly ? 120 : 60,
+      60 * 1000,
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Lead search rate limit reached. Try again shortly." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
+      );
+    }
+    if (savedOnly) {
       const savedSnapshot = await db.collection("users").doc(user.uid).collection("savedLeads").limit(250).get();
       return NextResponse.json({
         leads: savedSnapshot.docs.map((document) => {
@@ -23,6 +38,8 @@ export async function GET(request: NextRequest) {
             category: lead.category || null,
             status: lead.status || null,
             contactedAt: lead.contactedAt || null,
+            contactJobId: lead.contactJobId || null,
+            contactStatus: lead.contactStatus || null,
           };
         }),
       });
@@ -30,11 +47,11 @@ export async function GET(request: NextRequest) {
     const snapshot = await db.collection("leads").limit(250).get();
     const leads = snapshot.docs
       .map((document) => ({ id: document.id, ...document.data() } as Record<string, any>))
-      .filter((lead) => !lead.purchasedBy)
+      .filter((lead) => isAvailableLead(lead))
       .map((lead) => ({
         id: lead.id,
         name: lead.businessName || lead.name || "Unnamed business",
-        phone: lead.phone || null,
+        phone: null,
         category: lead.category || null,
         status: lead.status || null,
         work: [lead.category, lead.status].filter(Boolean).join(" · ") || "Business lead",

@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 
 export const runtime = "nodejs";
 
-const sender = "contact@webglut.in";
+const sender =
+  process.env.AUTH_EMAIL_FROM || process.env.ZOHO_SMTP_USER || "contact@webglut.in";
 const genericMessage =
   "If an account exists for that email, the requested message is on its way. Check your inbox and spam folder.";
 
@@ -27,6 +29,13 @@ export async function POST(request: NextRequest) {
     request.headers.get("x-real-ip") ||
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     "unknown";
+  const durableRate = await enforceFirestoreRateLimit(adminServices().db, `auth-mail:${ip}`, 5, 60 * 60 * 1000);
+  if (!durableRate.allowed) {
+    return NextResponse.json(
+      { error: "Too many email requests. Please try again later." },
+      { status: 429, headers: { "Retry-After": String(durableRate.retryAfter) } },
+    );
+  }
   const rate = enforceRateLimit(`auth-mail:${ip}`, 5, 60 * 60 * 1000);
   if (!rate.allowed) {
     return NextResponse.json(
@@ -85,7 +94,7 @@ export async function POST(request: NextRequest) {
       type === "reset"
         ? firebaseLink.replace(
             "https://leadglut.firebaseapp.com/__/auth/action",
-            "https://www.webglut.me/reset-password",
+            `${(process.env.APP_URL || "https://www.webglut.me").replace(/\/+$/, "")}/reset-password`,
           )
         : firebaseLink;
 
@@ -102,10 +111,14 @@ export async function POST(request: NextRequest) {
       ? "If you didn't ask to reset your password, you can safely ignore this email."
       : "If you didn't create a LeadGlut account, you can safely ignore this email.";
 
+    const smtpPort = Number(process.env.ZOHO_SMTP_PORT || 465);
+    const smtpSecure = process.env.ZOHO_SMTP_SECURE === undefined
+      ? smtpPort === 465
+      : process.env.ZOHO_SMTP_SECURE === "true";
     const transporter = nodemailer.createTransport({
-      host: "smtp.zoho.in",
-      port: 465,
-      secure: true,
+      host: process.env.ZOHO_SMTP_HOST || "smtp.zoho.in",
+      port: smtpPort,
+      secure: smtpSecure,
       auth: { user: sender, pass: password },
     });
 

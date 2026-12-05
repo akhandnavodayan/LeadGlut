@@ -1,7 +1,13 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "../../../lib/api-auth";
 import { adminServices } from "../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../lib/rate-limit";
+import {
+  getWalletBalancePaise,
+  rupeesToPaise,
+  walletBalanceFields,
+} from "../../../lib/wallet-ledger";
 
 type AdminAction =
   | { action: "updateSettings"; welcomeBonus?: number; leadPrice?: number }
@@ -11,6 +17,7 @@ type AdminAction =
       discountPercent?: number;
       creditAmount?: number;
       maxUses?: number;
+      expiresAt?: string;
     }
   | { action: "toggleCoupon"; id?: string; active?: boolean }
   | {
@@ -247,13 +254,14 @@ export async function GET(request: NextRequest) {
     );
     return NextResponse.json({
       settings: {
+        ...(settingsSnapshot.data() || {}),
         welcomeBonus: 10,
         leadPrice: 1,
-        ...(settingsSnapshot.data() || {}),
       },
       coupons: couponsSnapshot.docs.map((item) => ({
         id: item.id,
         ...item.data(),
+        expiresAt: dateValue(item.get("expiresAt"))?.toISOString() || null,
       })),
       leads: leadsSnapshot.docs
         .map((item) => ({ id: item.id, ...item.data() }))
@@ -309,9 +317,9 @@ export async function POST(request: NextRequest) {
     if (body.action === "updateSettings") {
       const welcomeBonus = numberValue(body.welcomeBonus, 10);
       const leadPrice = numberValue(body.leadPrice, 1);
-      if (welcomeBonus < 0 || leadPrice <= 0)
+      if (welcomeBonus !== 10 || leadPrice !== 1)
         throw new Error(
-          "Bonus must be 0 or more and lead price must be positive.",
+          "The first-recharge bonus is fixed at ₹10 and each lead unlock costs exactly ₹1.",
         );
       await db
         .collection("settings")
@@ -331,6 +339,10 @@ export async function POST(request: NextRequest) {
       const discountPercent = numberValue(body.discountPercent);
       const creditAmount = numberValue(body.creditAmount);
       const maxUses = numberValue(body.maxUses, 0);
+      const expiryInput = body.expiresAt?.trim();
+      const expiresAt = expiryInput && /^\d{4}-\d{2}-\d{2}$/.test(expiryInput)
+        ? new Date(`${expiryInput}T23:59:59.999Z`)
+        : null;
       if (
         !code ||
         !/^[A-Z0-9_-]{3,32}$/.test(code) ||
@@ -341,18 +353,27 @@ export async function POST(request: NextRequest) {
         discountPercent < 0 ||
         creditAmount < 0 ||
         !Number.isInteger(maxUses) ||
-        maxUses < 0
+        maxUses < 0 ||
+        !expiresAt ||
+        Number.isNaN(expiresAt.getTime()) ||
+        expiresAt.getTime() <= now.getTime()
       ) {
-        throw new Error("Enter a code and a valid discount or credit amount.");
+        throw new Error("Enter a code, valid offer details, and a future expiry date.");
       }
-      const ref = await db
-        .collection("coupons")
-        .add({
+      const existingCoupon = await db.collection("coupons")
+        .where("code", "==", code)
+        .limit(1)
+        .get();
+      if (!existingCoupon.empty) throw new Error("A coupon with that code already exists.");
+      const ref = db.collection("coupons").doc(code);
+      await ref.set({
           code,
           discountPercent,
           creditAmount,
           maxUses,
+          expiresAt,
           uses: 0,
+          reservedUses: 0,
           active: true,
           createdAt: now,
           createdBy: admin.email,
@@ -508,24 +529,26 @@ export async function POST(request: NextRequest) {
         throw new Error("Enter a promo amount between ₹1 and ₹100000.");
       const note = text(body.note, 500) || "Admin promotional credit";
       const userRef = db.collection("users").doc(body.uid);
-      const transactionRef = userRef
-        .collection("transactions")
-        .doc(`promo_${Date.now()}`);
+      const entryId = `promo_${crypto.randomUUID()}`;
+      const ledgerRef = userRef.collection("ledger").doc(entryId);
+      const transactionRef = userRef.collection("transactions").doc(entryId);
+      const amountPaise = rupeesToPaise(amount);
       await db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(userRef);
-        const balance = Number(snapshot.data()?.walletBalance ?? 0) + amount;
-        transaction.set(
-          userRef,
-          { walletBalance: balance, updatedAt: now },
-          { merge: true },
-        );
-        transaction.set(transactionRef, {
+        if (!snapshot.exists) throw new Error("User account was not found.");
+        const balancePaise = getWalletBalancePaise(snapshot.data() || {}) + amountPaise;
+        const entry = {
           type: "admin_promo",
           amount,
+          amountPaise,
+          balanceAfterPaise: balancePaise,
           note,
           createdAt: now,
           createdBy: admin.email,
-        });
+        };
+        transaction.set(userRef, walletBalanceFields(balancePaise, now), { merge: true });
+        transaction.set(ledgerRef, entry);
+        transaction.set(transactionRef, entry);
       });
       return NextResponse.json({ message: "Promo cash added." });
     }

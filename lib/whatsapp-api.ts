@@ -18,7 +18,7 @@ function serviceUrl() {
   const value = process.env.NEXT_PUBLIC_WHATSAPP_SERVER_URL?.trim();
   if (!value) {
     throw new Error(
-      "WhatsApp service URL is missing. Set NEXT_PUBLIC_WHATSAPP_SERVER_URL to your Render service URL and restart the app.",
+      "WhatsApp service URL is missing. Set NEXT_PUBLIC_WHATSAPP_SERVER_URL and rebuild the app.",
     );
   }
   try {
@@ -31,7 +31,7 @@ function serviceUrl() {
     }
   } catch {
     throw new Error(
-      "NEXT_PUBLIC_WHATSAPP_SERVER_URL must be a valid HTTPS Render URL.",
+      "NEXT_PUBLIC_WHATSAPP_SERVER_URL must be a valid HTTPS URL (or localhost during development).",
     );
   }
   return value.replace(/\/+$/, "");
@@ -41,7 +41,7 @@ async function readStatusResponse(response: Response): Promise<WhatsAppStatus> {
   const contentType = response.headers.get("content-type") || "";
   if (!contentType.includes("application/json")) {
     throw new Error(
-      `WhatsApp service returned a non-JSON response (HTTP ${response.status}). Check that NEXT_PUBLIC_WHATSAPP_SERVER_URL points to the Render service URL.`,
+      `WhatsApp service returned a non-JSON response (HTTP ${response.status}). Check the WhatsApp status proxy and NEXT_PUBLIC_WHATSAPP_SERVER_URL.`,
     );
   }
 
@@ -54,7 +54,7 @@ async function readStatusResponse(response: Response): Promise<WhatsAppStatus> {
   if (!response.ok) {
     if (response.status === 401) {
       throw new Error(
-        "WhatsApp service rejected the sign-in token. Verify that Render uses Firebase project leadglut and matching Firebase Admin credentials, then sign in again.",
+        "WhatsApp service rejected the sign-in token. Verify that it uses the same Firebase project and matching Firebase Admin credentials, then sign in again.",
       );
     }
     throw new Error(result.error || "WhatsApp status could not be loaded.");

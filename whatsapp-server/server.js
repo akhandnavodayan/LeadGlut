@@ -9,10 +9,21 @@ const chromium = require("@sparticuz/chromium").default;
 const mongoose = require("mongoose");
 const { cert, getApps, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
+const { getFirestore } = require("firebase-admin/firestore");
 const { Client, RemoteAuth } = require("whatsapp-web.js");
+const { rateLimit } = require("express-rate-limit");
 const { MongoStore } = require("wwebjs-mongo");
+const {
+  claimNextWhatsAppJob,
+  completeWhatsAppJob,
+  heartbeatWhatsAppJob,
+  markWhatsAppDeliveryStarted,
+  retryWhatsAppJob,
+  whatsappJobId,
+} = require("./job-queue");
 
 const port = Number(process.env.PORT) || 10000;
+const host = process.env.HOST || "0.0.0.0";
 const apiKey = process.env.WHATSAPP_SERVER_API_KEY;
 const mongoUri = process.env.MONGODB_URI;
 const mongoDb = process.env.MONGODB_DB || "leadglut";
@@ -49,8 +60,11 @@ const firebaseApp =
     credential: cert({ projectId, clientEmail, privateKey }),
   });
 const firebaseAuth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
 const mongoStore = new MongoStore({ mongoose });
 const clients = new Map();
+let queueTimer;
+let queueBusy = false;
 
 fs.mkdirSync(authPath, { recursive: true });
 
@@ -174,7 +188,7 @@ function createWhatsAppClient(uid) {
   })().catch((error) => {
     runtime.state = "disconnected";
     runtime.qrDataUrl = null;
-    runtime.error = "WhatsApp could not start. Check the Render service logs and try again.";
+    runtime.error = "WhatsApp could not start. Check the service logs and try again.";
     console.error(`WhatsApp initialization failed for ${clientId}:`, error);
   });
 
@@ -207,6 +221,79 @@ function hasValidApiKey(request) {
   return supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
 }
 
+function httpError(message, status, retryable = false) {
+  const error = new Error(message);
+  error.status = status;
+  error.retryable = retryable;
+  return error;
+}
+
+async function connectedClient(uid) {
+  const hasRemoteSession = await mongoStore.sessionExists({
+    session: remoteSessionName(uid),
+  });
+  if (!hasRemoteSession) {
+    throw httpError("WhatsApp is not connected for this account. Connect it once before sending.", 409, false);
+  }
+  let runtime = clients.get(uid);
+  if (!runtime || runtime.state === "disconnected") runtime = createWhatsAppClient(uid);
+  const deadline = Date.now() + 120000;
+  while (Date.now() < deadline) {
+    if (runtime.state === "connected" && runtime.client) return runtime.client;
+    if (runtime.state === "disconnected") {
+      throw httpError(runtime.error || "WhatsApp could not restore its saved session.", 503, true);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  throw httpError("WhatsApp session is still starting. The job will be retried.", 503, true);
+}
+
+async function processWhatsAppJob(job) {
+  let deliveryStarted = false;
+  const heartbeat = setInterval(() => {
+    void heartbeatWhatsAppJob(db, job)
+      .then((active) => {
+        if (!active) console.warn(`WhatsApp job ${job.id} lost its lease.`);
+      })
+      .catch((error) => console.error(`WhatsApp heartbeat failed for ${job.id}:`, error));
+  }, 30000);
+  try {
+    const client = await connectedClient(job.userId);
+    const recipient = await client.getNumberId(job.number);
+    if (!recipient) throw httpError("This number is not registered on WhatsApp.", 400, false);
+
+    const started = await markWhatsAppDeliveryStarted(db, job);
+    if (!started) return;
+    deliveryStarted = true;
+    const sent = await client.sendMessage(recipient._serialized, job.message);
+    await completeWhatsAppJob(db, job, sent.id?._serialized || null);
+  } catch (error) {
+    await retryWhatsAppJob(db, job, error, {
+      retryable: error?.retryable !== false,
+      deliveryStarted,
+    });
+    console.error(`WhatsApp send job ${job.id} failed:`, error);
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+
+async function pollWhatsAppJobs() {
+  if (queueBusy) return;
+  queueBusy = true;
+  try {
+    const job = await claimNextWhatsAppJob(
+      db,
+      process.env.WHATSAPP_WORKER_ID || `whatsapp-${process.pid}`,
+    );
+    if (job) await processWhatsAppJob(job);
+  } catch (error) {
+    console.error("WhatsApp job queue polling failed:", error);
+  } finally {
+    queueBusy = false;
+  }
+}
+
 const app = express();
 app.disable("x-powered-by");
 app.use((request, response, next) => {
@@ -223,6 +310,13 @@ app.use((request, response, next) => {
   next();
 });
 app.use(express.json({ limit: "16kb" }));
+app.use("/api/whatsapp", rateLimit({
+  windowMs: 60 * 1000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "WhatsApp service rate limit reached." },
+}));
 
 app.get("/health", (_request, response) => {
   response.json({ ok: true });
@@ -293,38 +387,138 @@ app.post("/api/whatsapp/send", async (request, response) => {
     return response.status(401).json({ error: "Unauthorized." });
   }
 
-  const { userId, number, message } = request.body || {};
+  const { userId, leadId, message, idempotencyKey } = request.body || {};
   if (
     typeof userId !== "string" ||
     !userId ||
-    typeof number !== "string" ||
+    typeof leadId !== "string" ||
+    !leadId.trim() ||
+    leadId.length > 1500 ||
+    leadId.includes("/") ||
     typeof message !== "string" ||
     !message.trim() ||
-    message.length > 2000
+    message.length > 2000 ||
+    typeof idempotencyKey !== "string" ||
+    !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)
   ) {
-    return response.status(400).json({ error: "A userId, valid number, and message of 1–2,000 characters are required." });
-  }
-
-  const normalizedNumber = normalizeNumber(number);
-  if (!normalizedNumber) {
-    return response.status(400).json({ error: "The recipient number is invalid." });
-  }
-
-  const runtime = clients.get(userId);
-  if (!runtime || runtime.state !== "connected") {
-    return response.status(409).json({ error: "This user's WhatsApp session is not connected. Scan the QR code first." });
+    return response.status(400).json({ error: "A userId, purchased lead, message, and idempotency key are required." });
   }
 
   try {
-    const recipient = await runtime.client.getNumberId(normalizedNumber);
-    if (!recipient) {
-      return response.status(400).json({ error: "This number is not registered on WhatsApp." });
-    }
-    const sent = await runtime.client.sendMessage(recipient._serialized, message.trim());
-    return response.json({ sent: true, messageId: sent.id?._serialized || null });
+    const jobId = whatsappJobId(userId, idempotencyKey);
+    const jobRef = db.collection("whatsapp_send_jobs").doc(jobId);
+    const userRef = db.collection("users").doc(userId);
+    const savedRef = userRef.collection("savedLeads").doc(leadId.trim());
+    const payloadHash = crypto.createHash("sha256")
+      .update(`${leadId.trim()}\n${message.trim()}`)
+      .digest("hex");
+    const day = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const result = await db.runTransaction(async (transaction) => {
+      const [jobSnapshot, userSnapshot, savedSnapshot] = await Promise.all([
+        transaction.get(jobRef),
+        transaction.get(userRef),
+        transaction.get(savedRef),
+      ]);
+      if (jobSnapshot.exists) {
+        if (jobSnapshot.get("payloadHash") !== payloadHash) {
+          throw httpError("Idempotency key was already used for a different message.", 409, false);
+        }
+        return { jobId, status: jobSnapshot.get("status"), attemptCount: jobSnapshot.get("attemptCount") || 0 };
+      }
+      if (!userSnapshot.exists) throw httpError("User account was not found.", 404, false);
+      if (!savedSnapshot.exists || !savedSnapshot.get("purchasedAt")) {
+        throw httpError("This lead must be purchased before contacting it.", 403, false);
+      }
+
+      const saved = savedSnapshot.data() || {};
+      if (saved.contactedAt || saved.contactStatus === "sent") {
+        throw httpError("This lead has already been contacted.", 409, false);
+      }
+      if (saved.contactStatus === "uncertain") {
+        throw httpError("The previous send has an uncertain outcome. Check WhatsApp before retrying.", 409, false);
+      }
+      if (saved.contactInProgress && saved.contactJobId) {
+        const activeRef = db.collection("whatsapp_send_jobs").doc(saved.contactJobId);
+        const activeSnapshot = await transaction.get(activeRef);
+        if (activeSnapshot.exists && ["queued", "running", "retrying", "sending"].includes(activeSnapshot.get("status"))) {
+          return {
+            jobId: activeSnapshot.id,
+            status: activeSnapshot.get("status"),
+            attemptCount: activeSnapshot.get("attemptCount") || 0,
+          };
+        }
+      }
+
+      const number = normalizeNumber(String(saved.phone || ""));
+      if (!number) throw httpError("This lead does not have a valid WhatsApp number.", 400, false);
+      const user = userSnapshot.data() || {};
+      const contactCount = user.contactDay === day ? Number(user.contactCount ?? 0) : 0;
+      if (contactCount >= 20) {
+        throw httpError("Daily WhatsApp contact limit of 20 leads has been reached.", 429, false);
+      }
+
+      transaction.create(jobRef, {
+        id: jobId,
+        userId,
+        leadId: leadId.trim(),
+        number,
+        message: message.trim(),
+        payloadHash,
+        status: "queued",
+        attemptCount: 0,
+        maxAttempts: 5,
+        nextAttemptAt: now,
+        contactDay: day,
+        createdAt: now,
+        updatedAt: now,
+      });
+      transaction.set(savedRef, {
+        contactInProgress: true,
+        contactJobId: jobId,
+        contactStatus: "queued",
+      }, { merge: true });
+      transaction.set(userRef, {
+        contactDay: day,
+        contactCount: contactCount + 1,
+        updatedAt: now,
+      }, { merge: true });
+      return { jobId, status: "queued", attemptCount: 0 };
+    });
+    return response.status(202).json(result);
   } catch (error) {
-    console.error("WhatsApp message send failed:", error);
-    return response.status(502).json({ error: "WhatsApp could not send the message. Please try again." });
+    const status = Number(error?.status) || 500;
+    return response.status(status).json({ error: error?.message || "WhatsApp job could not be queued." });
+  }
+});
+
+app.get("/api/whatsapp/jobs/:jobId", async (request, response) => {
+  if (!hasValidApiKey(request)) {
+    return response.status(401).json({ error: "Unauthorized." });
+  }
+  const { jobId } = request.params;
+  const userId = request.query.userId;
+  if (!/^[a-f\d]{64}$/i.test(jobId) || typeof userId !== "string" || !userId) {
+    return response.status(400).json({ error: "A valid userId and jobId are required." });
+  }
+  try {
+    const snapshot = await db.collection("whatsapp_send_jobs").doc(jobId).get();
+    if (!snapshot.exists || snapshot.get("userId") !== userId) {
+      return response.status(404).json({ error: "WhatsApp job was not found." });
+    }
+    const job = snapshot.data() || {};
+    response.setHeader("Cache-Control", "no-store");
+    return response.json({
+      jobId: snapshot.id,
+      status: job.status,
+      attemptCount: job.attemptCount || 0,
+      error: job.error || null,
+      createdAt: job.createdAt?.toDate?.().toISOString() || null,
+      finishedAt: job.finishedAt?.toDate?.().toISOString() || null,
+    });
+  } catch (error) {
+    console.error("WhatsApp job status lookup failed:", error);
+    return response.status(500).json({ error: "WhatsApp job status could not be loaded." });
   }
 });
 
@@ -341,15 +535,20 @@ let server;
 async function startServer() {
   await mongoose.connect(mongoUri, { dbName: mongoDb });
   console.info("WhatsApp session store connected to MongoDB.");
-  server = app.listen(port, "0.0.0.0", () => {
+  queueTimer = setInterval(() => void pollWhatsAppJobs(), 2000);
+  queueTimer.unref();
+  void pollWhatsAppJobs();
+  server = app.listen(port, host, () => {
     console.info(`WhatsApp service listening on port ${port}.`);
     console.info("WhatsApp sessions are backed up to MongoDB.");
     console.info("WhatsApp sessions will use the bundled Chromium binary.");
+    console.info("WhatsApp send jobs are polled from Firestore.");
   });
 }
 
 async function shutdown(signal) {
   console.info(`${signal} received; closing WhatsApp sessions.`);
+  if (queueTimer) clearInterval(queueTimer);
   if (server) {
     await new Promise((resolve) => server.close(resolve));
   }

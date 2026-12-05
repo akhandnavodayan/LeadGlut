@@ -1,53 +1,86 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { canonicalEmail } from "../../../../lib/email-identity";
+import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request);
-    const { code } = await request.json() as { code?: string };
     const { db } = adminServices();
-    const normalizedCode = code?.trim().toUpperCase();
-    if (!normalizedCode) return NextResponse.json({ error: "Enter a coupon code." }, { status: 400 });
-    const couponSnapshot = await db.collection("coupons").where("code", "==", normalizedCode).where("active", "==", true).limit(1).get();
+    const rate = await enforceFirestoreRateLimit(db, `coupon-preview:${user.uid}`, 20, 60 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Coupon request limit reached. Try again later." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
+      );
+    }
+    const body = await request.json().catch(() => ({})) as { code?: string };
+    const normalizedCode = body.code?.trim().toUpperCase();
+    if (!normalizedCode) {
+      return NextResponse.json({ error: "Enter a coupon code." }, { status: 400 });
+    }
+
+    const couponSnapshot = await db.collection("coupons")
+      .where("code", "==", normalizedCode)
+      .where("active", "==", true)
+      .limit(1)
+      .get();
     if (couponSnapshot.empty) {
       return NextResponse.json({ error: "Invalid coupon code." }, { status: 400 });
     }
-    const couponRef = couponSnapshot.docs[0].ref;
-    const coupon = couponSnapshot.docs[0].data();
-    const maxUses = Number(coupon.maxUses ?? 0);
-    if (maxUses > 0 && Number(coupon.uses ?? 0) >= maxUses) return NextResponse.json({ error: "This coupon has reached its usage limit." }, { status: 400 });
-    const creditAmount = Number(coupon.creditAmount ?? 0);
-    if (creditAmount > 0) {
-      const userRef = db.collection("users").doc(user.uid);
-      const redemptionRef = userRef.collection("transactions").doc(`coupon_${couponRef.id}`);
-      const result = await db.runTransaction(async (transaction) => {
-        const userSnapshot = await transaction.get(userRef);
-        const redemptionSnapshot = await transaction.get(redemptionRef);
-        const currentCouponSnapshot = await transaction.get(couponRef);
-        const currentCoupon = currentCouponSnapshot.data();
-        const currentUses = Number(currentCoupon?.uses ?? 0);
-        if (redemptionSnapshot.exists) {
-          return { balance: Number(userSnapshot.data()?.walletBalance ?? 0), alreadyRedeemed: true };
-        }
-        if (Number(currentCoupon?.maxUses ?? 0) > 0 && currentUses >= Number(currentCoupon?.maxUses)) {
-          throw new Error("This coupon has reached its usage limit.");
-        }
-        const balance = Number(userSnapshot.data()?.walletBalance ?? 0) + creditAmount;
-        transaction.set(userRef, { walletBalance: balance, updatedAt: new Date() }, { merge: true });
-        transaction.set(redemptionRef, { type: "coupon", amount: creditAmount, coupon: normalizedCode, createdAt: new Date() });
-        transaction.update(couponRef, { uses: currentUses + 1, updatedAt: new Date() });
-        return { balance, alreadyRedeemed: false };
-      });
-      return NextResponse.json({
-        balance: result.balance,
-        creditAmount,
-        message: result.alreadyRedeemed ? "This coupon has already been redeemed." : `₹${creditAmount} added to your wallet.`,
-      }, { status: result.alreadyRedeemed ? 409 : 200 });
+
+    const couponDocument = couponSnapshot.docs[0];
+    const coupon = couponDocument.data();
+    const normalizedEmail = canonicalEmail(user.email);
+    if (user.email_verified !== true || !normalizedEmail) {
+      return NextResponse.json({ error: "Verify your email before using a coupon." }, { status: 403 });
     }
-    return NextResponse.json({ discountPercent: Number(coupon.discountPercent ?? 0), creditAmount: 0, message: "Coupon applied." });
+    const expiresAt = coupon.expiresAt?.toDate
+      ? coupon.expiresAt.toDate()
+      : coupon.expiresAt
+        ? new Date(coupon.expiresAt)
+        : null;
+    if (!expiresAt || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+      return NextResponse.json({ error: "This coupon has expired." }, { status: 400 });
+    }
+    const canonicalEmailId = crypto.createHash("sha256").update(normalizedEmail).digest("hex");
+    const [userRedemption, emailRedemption] = await Promise.all([
+      couponDocument.ref.collection("userRedemptions").doc(user.uid).get(),
+      couponDocument.ref.collection("canonicalRedemptions").doc(canonicalEmailId).get(),
+    ]);
+    if (userRedemption.exists || emailRedemption.exists) {
+      return NextResponse.json({ error: "This coupon has already been used by this account or email." }, { status: 409 });
+    }
+    const maxUses = Number(coupon.maxUses ?? 0);
+    const uses = Number(coupon.uses ?? 0);
+    const reservedUses = Number(coupon.reservedUses ?? 0);
+    if (maxUses > 0 && uses + reservedUses >= maxUses) {
+      return NextResponse.json({ error: "This coupon has reached its usage limit." }, { status: 400 });
+    }
+    const discountPercent = Number(coupon.discountPercent ?? 0);
+    const creditAmount = Number(coupon.creditAmount ?? 0);
+    if (
+      !Number.isInteger(discountPercent) ||
+      discountPercent < 0 ||
+      discountPercent > 100 ||
+      !Number.isInteger(creditAmount) ||
+      creditAmount < 0 ||
+      (discountPercent === 0 && creditAmount === 0)
+    ) {
+      return NextResponse.json({ error: "Coupon configuration is invalid." }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      discountPercent,
+      creditAmount,
+      message: creditAmount > 0
+        ? `Coupon applied: ${discountPercent ? `${discountPercent}% off and ` : ""}₹${creditAmount} wallet bonus after successful payment.`
+        : `Coupon applied: ${discountPercent}% off after successful payment.`,
+    });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Coupon could not be redeemed.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    const message = error instanceof Error ? error.message : "Coupon could not be applied.";
+    return NextResponse.json({ error: message }, { status: 401 });
   }
 }

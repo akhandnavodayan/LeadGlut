@@ -3,75 +3,98 @@ import crypto from "node:crypto";
 import { requireUser } from "../../../../lib/api-auth";
 import Razorpay from "razorpay";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { recordSuspiciousActivity } from "../../../../lib/security-activity";
+import { WalletOperationError, creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
 
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request);
+    const { db } = adminServices();
+    const durableRate = await enforceFirestoreRateLimit(db, `payment-verify:${user.uid}`, 30, 60 * 60 * 1000);
+    if (!durableRate.allowed) {
+      return NextResponse.json(
+        { error: "Payment verification rate limit reached." },
+        { status: 429, headers: { "Retry-After": String(durableRate.retryAfter) } },
+      );
+    }
     const rate = enforceRateLimit(`payment-verify:${user.uid}`, 30, 60 * 60 * 1000);
     if (!rate.allowed) {
-      await recordSuspiciousActivity(adminServices().db, user.uid, 5, "Repeated payment verification requests");
+      await recordSuspiciousActivity(db, user.uid, 5, "Repeated payment verification requests");
       return NextResponse.json(
         { error: "Payment verification rate limit reached." },
         { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
       );
     }
-    const body = await request.json() as { razorpay_order_id?: string; razorpay_payment_id?: string; razorpay_signature?: string };
+
+    const body = await request.json() as {
+      razorpay_order_id?: string;
+      razorpay_payment_id?: string;
+      razorpay_signature?: string;
+    };
+    const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = body;
     const secret = process.env.RAZORPAY_KEY_SECRET;
-    if (!secret || !body.razorpay_order_id || !body.razorpay_payment_id || !body.razorpay_signature) {
+    const keyId = process.env.RAZORPAY_KEY_ID;
+    if (
+      !secret ||
+      !keyId ||
+      typeof orderId !== "string" ||
+      typeof paymentId !== "string" ||
+      typeof signature !== "string" ||
+      orderId.length > 200 ||
+      paymentId.length > 200 ||
+      !/^[a-f\d]{64}$/i.test(signature)
+    ) {
       return NextResponse.json({ error: "Incomplete payment verification request." }, { status: 400 });
     }
-    const expected = crypto.createHmac("sha256", secret).update(`${body.razorpay_order_id}|${body.razorpay_payment_id}`).digest("hex");
-    const received = Buffer.from(body.razorpay_signature);
-    if (received.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(expected), received)) {
+
+    const expected = crypto.createHmac("sha256", secret)
+      .update(`${orderId}|${paymentId}`)
+      .digest();
+    const received = Buffer.from(signature, "hex");
+    if (received.length !== expected.length || !crypto.timingSafeEqual(expected, received)) {
       await recordSuspiciousActivity(adminServices().db, user.uid, 8, "Invalid Razorpay payment signature");
       return NextResponse.json({ error: "Invalid payment signature." }, { status: 400 });
     }
-    const paymentId = body.razorpay_payment_id;
-    const orderId = body.razorpay_order_id;
-    const keyId = process.env.RAZORPAY_KEY_ID;
-    if (!keyId) {
-      return NextResponse.json({ error: "Razorpay is not configured on the server." }, { status: 503 });
-    }
+
     const razorpay = new Razorpay({ key_id: keyId, key_secret: secret });
-    const order = await razorpay.orders.fetch(orderId);
-    if (order.notes?.firebaseUid !== user.uid) return NextResponse.json({ error: "Payment order does not belong to this user." }, { status: 403 });
-    const payment = await razorpay.payments.fetch(paymentId);
-    if (payment.order_id !== orderId || payment.status !== "captured") {
-      return NextResponse.json({ error: "Payment has not been captured." }, { status: 400 });
+    const [order, payment] = await Promise.all([
+      razorpay.orders.fetch(orderId),
+      razorpay.payments.fetch(paymentId),
+    ]);
+    const orderAmountPaise = Number(order.amount);
+    const paymentAmountPaise = Number(payment.amount);
+    if (order.notes?.firebaseUid !== user.uid) {
+      return NextResponse.json({ error: "Payment order does not belong to this user." }, { status: 403 });
     }
-    const amount = Number(order.notes?.walletAmount);
-    if (!Number.isInteger(amount) || amount < 1) return NextResponse.json({ error: "Invalid wallet amount in payment order." }, { status: 400 });
-    const discount = Number(order.notes?.discount ?? 0);
-    const expectedAmount = Math.max(100, (amount - discount) * 100);
-    if (Number(order.amount) !== expectedAmount || Number(payment.amount) !== expectedAmount) {
-      return NextResponse.json({ error: "Payment amount does not match the order." }, { status: 400 });
+    if (
+      payment.order_id !== orderId ||
+      payment.status !== "captured" ||
+      payment.currency !== "INR" ||
+      order.currency !== "INR" ||
+      !Number.isSafeInteger(orderAmountPaise) ||
+      !Number.isSafeInteger(paymentAmountPaise) ||
+      paymentAmountPaise !== orderAmountPaise
+    ) {
+      return NextResponse.json({ error: "Payment has not been captured for the expected order amount." }, { status: 400 });
     }
-    const { db } = adminServices();
-    const ref = db.collection("users").doc(user.uid);
-    const balance = await db.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(ref);
-      const paymentRef = ref.collection("transactions").doc(paymentId);
-      const paymentSnapshot = await transaction.get(paymentRef);
-      const current = Number(snapshot.data()?.walletBalance ?? 0);
-      if (paymentSnapshot.exists) return current;
-      const updated = current + amount;
-      transaction.set(ref, { walletBalance: updated, updatedAt: new Date() }, { merge: true });
-      transaction.set(paymentRef, {
-        type: "topup",
-        amount,
-        discount,
-        coupon: order.notes?.coupon || null,
-        paymentId,
-        orderId,
-        createdAt: new Date(),
-      });
-      return updated;
+
+    const result = await creditVerifiedWalletOrder(db, {
+      uid: user.uid,
+      orderId,
+      paymentId,
+      gatewayAmountPaise: paymentAmountPaise,
+      gatewayCurrency: payment.currency,
     });
-    return NextResponse.json({ balance });
+    return NextResponse.json({
+      balance: result.balancePaise / 100,
+      credited: result.credited,
+      firstRechargeBonusGranted: result.firstRechargeBonusGranted === true,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to verify payment.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const status = error instanceof WalletOperationError ? error.status : 500;
+    return NextResponse.json({ error: message }, { status });
   }
 }

@@ -38,6 +38,7 @@ type AdminData = {
     creditAmount?: number;
     uses?: number;
     maxUses?: number;
+    expiresAt?: string | null;
     active?: boolean;
   }>;
   leads: Array<Record<string, unknown> & { id: string }>;
@@ -131,6 +132,7 @@ export default function AdminPage() {
     discountPercent: "10",
     creditAmount: "0",
     maxUses: "0",
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
   });
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -446,6 +448,7 @@ export default function AdminPage() {
         discountPercent: "10",
         creditAmount: "0",
         maxUses: "0",
+        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
       });
       await loadData();
       setMessage("Coupon created.");
@@ -851,19 +854,13 @@ export default function AdminPage() {
                 Welcome bonus (₹)
                 <input
                   type="number"
-                  min="0"
+                  min="10"
+                  max="10"
+                  readOnly
                   value={data.settings.welcomeBonus}
-                  onChange={(event) =>
-                    setData({
-                      ...data,
-                      settings: {
-                        ...data.settings,
-                        welcomeBonus: Number(event.target.value),
-                      },
-                    })
-                  }
                 />
               </label>
+              <p className="admin-help">₹10 after a verified phone and a captured ₹100+ first recharge; one claim per canonical email and phone.</p>
               <label>
                 Price per lead (₹)
                 <input
@@ -942,6 +939,17 @@ export default function AdminPage() {
                   value={coupon.maxUses}
                   onChange={(event) =>
                     setCoupon({ ...coupon, maxUses: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Expires (UTC)
+                <input
+                  type="date"
+                  required
+                  value={coupon.expiresAt}
+                  onChange={(event) =>
+                    setCoupon({ ...coupon, expiresAt: event.target.value })
                   }
                 />
               </label>
@@ -1812,6 +1820,9 @@ export default function AdminPage() {
                       ? `₹${item.creditAmount} credit`
                       : `${item.discountPercent || 0}% off`}{" "}
                     · {item.uses || 0}/{item.maxUses || "∞"} uses
+                    {item.expiresAt
+                      ? ` · expires ${new Date(item.expiresAt).toLocaleDateString()}`
+                      : " · no expiry set"}
                   </span>
                   <button
                     type="button"

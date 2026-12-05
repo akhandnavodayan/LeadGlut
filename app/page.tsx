@@ -5,16 +5,22 @@ import Script from "next/script";
 import {
   browserLocalPersistence,
   createUserWithEmailAndPassword,
+  ConfirmationResult,
+  FacebookAuthProvider,
   GoogleAuthProvider,
   onAuthStateChanged,
+  RecaptchaVerifier,
   reload,
   setPersistence,
+  linkWithPhoneNumber,
   signInWithPopup,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
   updateProfile,
 } from "firebase/auth";
 import { auth } from "../lib/firebase";
+import { canonicalEmail, isDisposableEmail } from "../lib/email-identity";
+import { normalizePhoneToE164 } from "../lib/phone-identity";
 import { OverviewPage } from "../components/pages/OverviewPage";
 import { FindLeadsPage } from "../components/pages/FindLeadsPage";
 import { SavedLeadsPage } from "../components/pages/SavedLeadsPage";
@@ -22,6 +28,8 @@ import { WalletPage } from "../components/pages/WalletPage";
 import { SettingsPage } from "../components/pages/SettingsPage";
 import { LandingPage } from "../components/pages/LandingPage";
 import { AutoShowcase } from "../components/pages/AutoShowcase";
+import { LandingHeroVisual } from "../components/pages/LandingHeroVisual";
+import { LiveLeadPreview } from "../components/pages/LiveLeadPreview";
 import { ActionFeedback } from "../components/ActionFeedback";
 import { registerPushNotifications } from "../lib/push-notifications";
 import { sendCustomAuthEmail } from "../lib/custom-auth-email";
@@ -40,6 +48,8 @@ type Lead = {
   category?: string;
   status?: string;
   contactedAt?: unknown;
+  contactJobId?: string | null;
+  contactStatus?: string | null;
 };
 type Popup = {
   id: string;
@@ -71,7 +81,8 @@ type MaintenanceSettings = {
   message: string;
 };
 type DiscoveryJob = {
-  status: "running" | "complete" | "failed";
+  id: string;
+  status: "queued" | "running" | "retrying" | "complete" | "failed";
   mode: "manual" | "auto";
   category: string;
   city: string;
@@ -132,7 +143,8 @@ declare global {
 const navItems = ["Overview", "Find leads", "Saved leads", "Wallet"];
 
 function historyLabel(type: string) {
-  if (type === "welcome_bonus") return "Welcome bonus";
+  if (type === "welcome_bonus") return "Legacy welcome bonus";
+  if (type === "first_recharge_bonus") return "First-recharge bonus";
   if (type === "coupon") return "Coupon credit";
   if (type === "lead_purchase") return "Lead purchased";
   return "Wallet top-up";
@@ -166,6 +178,13 @@ export default function Home() {
   const [leadCount, setLeadCount] = useState(25);
   const [balance, setBalance] = useState(0);
   const [walletReady, setWalletReady] = useState(false);
+  const [phoneVerified, setPhoneVerified] = useState(false);
+  const [phoneE164, setPhoneE164] = useState("");
+  const [phoneInput, setPhoneInput] = useState("");
+  const [phoneOtp, setPhoneOtp] = useState("");
+  const [phoneOtpSent, setPhoneOtpSent] = useState(false);
+  const [phoneVerificationLoading, setPhoneVerificationLoading] = useState(false);
+  const [phoneVerificationError, setPhoneVerificationError] = useState("");
   const [generated, setGenerated] = useState(false);
   const [userName, setUserName] = useState("Akhand");
   const [authError, setAuthError] = useState("");
@@ -212,6 +231,8 @@ export default function Home() {
   const [leadSearch, setLeadSearch] = useState("");
   const [leadCategory, setLeadCategory] = useState("All industries");
   const [leadLocation, setLeadLocation] = useState("All locations");
+  const phoneConfirmationRef = useRef<ConfirmationResult | null>(null);
+  const phoneVerifierRef = useRef<RecaptchaVerifier | null>(null);
   const [discoveryCategory, setDiscoveryCategory] = useState("");
   const [discoveryCity, setDiscoveryCity] = useState("");
   const [discoveryLimit, setDiscoveryLimit] = useState(20);
@@ -222,7 +243,7 @@ export default function Home() {
   const [discoveryError, setDiscoveryError] = useState("");
   const [toast, setToast] = useState("");
   const [actionFeedback, setActionFeedback] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const actionBusy = Boolean(authLoading || paymentLoading || couponLoading || discoveryStarting || contactingLead || unlockingLeadId || whatsappConnecting);
+  const actionBusy = Boolean(paymentLoading || couponLoading || discoveryStarting || contactingLead || unlockingLeadId || whatsappConnecting);
   const previousActionBusy = useRef(false);
   useEffect(() => {
     if (actionBusy && !previousActionBusy.current) setActionFeedback("loading");
@@ -259,6 +280,8 @@ export default function Home() {
   const autoContactScheduledRef = useRef(new Set<string>());
   const autoContactDailyRef = useRef({ day: "", count: 0 });
   const autoDiscoveryRunningRef = useRef(false);
+  const discoveryIdempotencyRef = useRef<string | null>(null);
+  const discoveryRequestSignatureRef = useRef<string | null>(null);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -279,26 +302,33 @@ export default function Home() {
     if (savedNav && [...navItems, "Settings"].includes(savedNav))
       setActiveNav(savedNav);
     let unsubscribe = () => {};
+    const fetchMaintenance = async () => {
+      try {
+        const response = await fetch("/api/maintenance", {
+          cache: "no-store",
+        });
+        if (!response.ok) return maintenance;
+        const result = (
+          (await response.json()) as { maintenance: MaintenanceSettings }
+        ).maintenance;
+        setMaintenance(result);
+        return result;
+      } catch {
+        return maintenance;
+      }
+    };
+    const initialMaintenance = fetchMaintenance();
+    let firstAuthState = true;
     void setPersistence(auth, browserLocalPersistence)
       .then(() => {
         unsubscribe = onAuthStateChanged(auth, async (user) => {
-          let maintenanceConfig = maintenance;
-          try {
-            const maintenanceResponse = await fetch("/api/maintenance", {
-              cache: "no-store",
-            });
-            if (maintenanceResponse.ok) {
-              maintenanceConfig = (
-                (await maintenanceResponse.json()) as {
-                  maintenance: MaintenanceSettings;
-                }
-              ).maintenance;
-              setMaintenance(maintenanceConfig);
-            }
-          } catch {
-            // Keep the public page available if maintenance status is temporarily unavailable.
-          }
+          const maintenanceConfig = firstAuthState
+            ? await initialMaintenance
+            : await fetchMaintenance();
+          firstAuthState = false;
           if (user) {
+            setWhatsappStatusReady(false);
+            setWhatsappError("");
             const isPasswordUser = user.providerData.some(
               (provider) => provider.providerId === "password",
             );
@@ -324,12 +354,27 @@ export default function Home() {
             ) {
               setView("landing");
               setAuthReady(true);
+              setMaintenanceNoticeOpen(true);
               return;
             }
-            const accountResponse = await fetch("/api/account/status", {
-              headers: { Authorization: `Bearer ${await user.getIdToken()}` },
-              cache: "no-store",
-            });
+            let accountResponse: Response;
+            try {
+              const token = await user.getIdToken();
+              accountResponse = await fetch("/api/account/status", {
+                headers: { Authorization: `Bearer ${token}` },
+                cache: "no-store",
+              });
+            } catch {
+              await firebaseSignOut(auth);
+              setAuthError(
+                "We couldn't verify your account. Check your connection and sign in again.",
+              );
+              setAuthMode("signin");
+              setAuthOpen(true);
+              setView("landing");
+              setAuthReady(true);
+              return;
+            }
             if (accountResponse.ok) {
               const accountStatus = (await accountResponse.json()) as {
                 blocked?: boolean;
@@ -340,6 +385,8 @@ export default function Home() {
               if (accountStatus.isAdmin) {
                 await firebaseSignOut(auth);
                 setAuthError("This admin account can only access the admin panel.");
+                setAuthMode("signin");
+                setAuthOpen(true);
                 setView("landing");
                 setAuthReady(true);
                 return;
@@ -353,9 +400,19 @@ export default function Home() {
                 setAuthReady(true);
                 return;
               }
-            } else if (accountResponse.status === 401) {
+            } else {
+              const accountStatusError = (await accountResponse.json()) as {
+                error?: string;
+              };
               await firebaseSignOut(auth);
-              setAuthError("Your session has expired. Please sign in again.");
+              setAuthError(
+                accountStatusError.error ||
+                  (accountResponse.status === 401
+                    ? "Your session has expired. Please sign in again."
+                    : "Your account could not be verified. Please try again."),
+              );
+              setAuthMode("signin");
+              setAuthOpen(true);
               setView("landing");
               setAuthReady(true);
               return;
@@ -369,6 +426,8 @@ export default function Home() {
               if (response.ok) {
                 const wallet = (await response.json()) as {
                   balance: number;
+                  phoneVerified?: boolean;
+                  phoneE164?: string | null;
                   history?: Array<{
                     type: string;
                     amount: number;
@@ -376,6 +435,9 @@ export default function Home() {
                   }>;
                 };
                 setBalance(wallet.balance);
+                setPhoneVerified(wallet.phoneVerified === true);
+                setPhoneE164(wallet.phoneE164 || "");
+                setPhoneInput(wallet.phoneE164 || "");
                 setWalletHistory(wallet.history ?? []);
               }
               const leadHeaders = { Authorization: `Bearer ${token}` };
@@ -402,29 +464,36 @@ export default function Home() {
                   ]),
                 ]);
               }
-              try {
-                const whatsapp = await fetchWhatsAppStatus({ restore: true });
-                const ready = whatsapp.state === "ready";
+            } catch {
+              setPaymentError("Wallet data could not be loaded.");
+            } finally {
+              setWalletReady(true);
+            }
+            setView("dashboard");
+            setAuthReady(true);
+            void fetchWhatsAppStatus({ restore: true })
+              .then((whatsapp) => {
                 setWhatsappState(whatsapp.state || "disconnected");
-                setWhatsappConnected(ready);
-                setWhatsappStatusReady(true);
+                setWhatsappConnected(whatsapp.state === "ready");
                 if (whatsapp.error) setWhatsappError(whatsapp.error);
-              } catch (error) {
+              })
+              .catch((error) => {
                 setWhatsappError(
                   error instanceof Error
                     ? error.message
                     : "WhatsApp status could not be loaded.",
                 );
-              }
-            } catch {
-              setPaymentError("Wallet data could not be loaded.");
-            } finally {
-              setWalletReady(true);
-              setWhatsappStatusReady(true);
-            }
-            setView("dashboard");
-            setAuthReady(true);
+              })
+              .finally(() => setWhatsappStatusReady(true));
           } else {
+            phoneVerifierRef.current?.clear();
+            phoneVerifierRef.current = null;
+            phoneConfirmationRef.current = null;
+            setPhoneVerified(false);
+            setPhoneE164("");
+            setPhoneInput("");
+            setPhoneOtp("");
+            setPhoneOtpSent(false);
             setView("landing");
             setAuthReady(true);
           }
@@ -740,10 +809,18 @@ export default function Home() {
       }
 
       setAuthReady(false);
+      if (authMode === "signup") {
+        if (!canonicalEmail(authEmail)) {
+          throw new Error("Enter a valid email address.");
+        }
+        if (isDisposableEmail(authEmail)) {
+          throw new Error("Disposable email addresses are not supported.");
+        }
+      }
       const credential =
         authMode === "signup"
-          ? await createUserWithEmailAndPassword(auth, authEmail, authPassword)
-          : await signInWithEmailAndPassword(auth, authEmail, authPassword);
+          ? await createUserWithEmailAndPassword(auth, authEmail.trim().toLowerCase(), authPassword)
+          : await signInWithEmailAndPassword(auth, authEmail.trim().toLowerCase(), authPassword);
       const roleResponse = await fetch("/api/account/status", {
         headers: { Authorization: `****** credential.user.getIdToken()}` },
         cache: "no-store",
@@ -810,7 +887,10 @@ export default function Home() {
     }
   };
 
-  const signInWithGoogle = async () => {
+  const signInWithSocialProvider = async (
+    provider: GoogleAuthProvider | FacebookAuthProvider,
+    providerName: "Google" | "Facebook",
+  ) => {
     if (
       maintenance.fullWebsite ||
       maintenance.blockLogin ||
@@ -826,7 +906,11 @@ export default function Home() {
     setAuthMessage("");
     setAuthReady(false);
     try {
-      const credential = await signInWithPopup(auth, new GoogleAuthProvider());
+      const credential = await signInWithPopup(auth, provider);
+      if (isDisposableEmail(credential.user.email)) {
+        await firebaseSignOut(auth);
+        throw new Error("Disposable email addresses are not supported.");
+      }
       pendingVerificationRef.current = false;
       setUserName(
         credential.user.displayName ||
@@ -838,23 +922,34 @@ export default function Home() {
       const code =
         error instanceof Error && "code" in error ? String(error.code) : "";
       const messages: Record<string, string> = {
-        "auth/popup-closed-by-user": "Google sign-in was cancelled.",
-        "auth/popup-blocked": "Your browser blocked the Google sign-in popup.",
+        "auth/popup-closed-by-user": `${providerName} sign-in was cancelled.`,
+        "auth/popup-blocked": `Your browser blocked the ${providerName} sign-in popup.`,
         "auth/account-exists-with-different-credential":
           "An account already exists with another sign-in method.",
-        "auth/operation-not-allowed":
-          "Enable Google as a sign-in provider in Firebase Authentication.",
+        "auth/operation-not-allowed": `Enable ${providerName} as a sign-in provider in Firebase Authentication.`,
         "auth/unauthorized-domain":
-          "This domain is not enabled for Google sign-in in Firebase.",
+          "This domain is not enabled for sign-in in Firebase Authentication.",
       };
       setAuthError(
-        messages[code] || "Google sign-in failed. Please try again.",
+        messages[code] ||
+          (error instanceof Error && !code
+            ? error.message
+            : `${providerName} sign-in failed. Please try again.`),
       );
       setAuthReady(true);
       setView("landing");
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const signInWithGoogle = () =>
+    signInWithSocialProvider(new GoogleAuthProvider(), "Google");
+
+  const signInWithFacebook = () => {
+    const provider = new FacebookAuthProvider();
+    provider.addScope("email");
+    return signInWithSocialProvider(provider, "Facebook");
   };
 
   const resendVerificationEmail = async () => {
@@ -969,9 +1064,9 @@ export default function Home() {
   }, [whatsappConnectOpen]);
 
   useEffect(() => {
-    if (discoveryJob?.status !== "running") return;
+    if (view !== "dashboard" || discoveryJob) return;
     let active = true;
-    const poll = async () => {
+    const restoreLatestJob = async () => {
       try {
         const user = auth.currentUser;
         if (!user) return;
@@ -979,6 +1074,34 @@ export default function Home() {
           headers: { Authorization: `Bearer ${await user.getIdToken()}` },
           cache: "no-store",
         });
+        if (!response.ok) return;
+        const result = (await response.json()) as { job?: DiscoveryJob | null };
+        if (active && result.job) setDiscoveryJob(result.job);
+      } catch {
+        return;
+      }
+    };
+    void restoreLatestJob();
+    return () => { active = false; };
+  }, [view, discoveryJob]);
+
+  useEffect(() => {
+    if (
+      !discoveryJob ||
+      !["queued", "running", "retrying"].includes(discoveryJob.status)
+    ) return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const user = auth.currentUser;
+        if (!user) return;
+        const response = await fetch(
+          `/api/leads/discover?jobId=${encodeURIComponent(discoveryJob.id)}`,
+          {
+          headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+          cache: "no-store",
+          },
+        );
         const result = (await response.json()) as {
           job?: DiscoveryJob;
           error?: string;
@@ -990,7 +1113,7 @@ export default function Home() {
           );
         if (result.job) {
           setDiscoveryJob(result.job);
-          if (result.job.status !== "running") {
+          if (!["queued", "running", "retrying"].includes(result.job.status)) {
             const token = await user.getIdToken();
             const [leadsResponse, savedResponse, walletResponse] =
               await Promise.all([
@@ -1049,7 +1172,7 @@ export default function Home() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [discoveryJob?.status]);
+  }, [discoveryJob?.id, discoveryJob?.status]);
 
   useEffect(() => {
     const handleButtonClick = (event: MouseEvent) => {
@@ -1096,35 +1219,76 @@ export default function Home() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${await user.getIdToken()}`,
         },
-        body: JSON.stringify({ phone: number, message, leadId }),
+        body: JSON.stringify({
+          message,
+          leadId,
+          idempotencyKey: crypto.randomUUID(),
+        }),
       });
-      const result = (await response.json()) as { error?: string };
-      if (response.status === 409) {
-        setSavedLeads((current) =>
-          current.map((lead) =>
-            lead.id === leadId ? { ...lead, contactedAt: true } : lead,
-          ),
-        );
-        setContactedLeads((current) =>
-          current.includes(name) ? current : [...current, name],
-        );
-        return;
-      }
+      const result = (await response.json()) as {
+        jobId?: string;
+        status?: string;
+        error?: string;
+      };
       if (!response.ok)
-        throw new Error(result.error || "WhatsApp message could not be sent.");
-      const next = contactedLeads.includes(name)
-        ? contactedLeads
-        : [...contactedLeads, name];
-      setContactedLeads(next);
+        throw new Error(result.error || "WhatsApp message could not be queued.");
+      if (!result.jobId) throw new Error("WhatsApp worker returned no job ID.");
+      setSavedLeads((current) => current.map((savedLead) =>
+        savedLead.id === leadId
+          ? { ...savedLead, contactJobId: result.jobId, contactStatus: result.status || "queued" }
+          : savedLead,
+      ));
       setAutoContactDailyCount((count) => Math.min(20, count + 1));
       autoContactDailyRef.current.count = Math.min(
         20,
         autoContactDailyRef.current.count + 1,
       );
-      window.localStorage.setItem(
-        "leadglut-contacted-leads",
-        JSON.stringify(next),
-      );
+      showToast("WhatsApp message queued. The background worker will send it.");
+      void (async () => {
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 3000));
+          try {
+            const statusResponse = await fetch(
+              `/api/whatsapp/send?jobId=${encodeURIComponent(result.jobId!)}`,
+              {
+                headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+                cache: "no-store",
+              },
+            );
+            const status = await statusResponse.json() as {
+              status?: string;
+              error?: string;
+            };
+            if (!statusResponse.ok) throw new Error(status.error || "Send status unavailable.");
+            if (status.status === "complete") {
+              setSavedLeads((current) => current.map((savedLead) =>
+                savedLead.id === leadId
+                  ? { ...savedLead, contactedAt: new Date(), contactStatus: "sent" }
+                  : savedLead,
+              ));
+              setContactedLeads((current) => {
+                const next = current.includes(name) ? current : [...current, name];
+                window.localStorage.setItem("leadglut-contacted-leads", JSON.stringify(next));
+                return next;
+              });
+              return;
+            }
+            if (status.status === "failed" || status.status === "uncertain") {
+              setSavedLeads((current) => current.map((savedLead) =>
+                savedLead.id === leadId
+                  ? { ...savedLead, contactJobId: null, contactStatus: status.status || "failed" }
+                  : savedLead,
+              ));
+              setAutoContactDailyCount((count) => Math.max(0, count - 1));
+              autoContactDailyRef.current.count = Math.max(0, autoContactDailyRef.current.count - 1);
+              setPaymentError(status.error || "WhatsApp send did not complete.");
+              return;
+            }
+          } catch {
+            continue;
+          }
+        }
+      })();
     } catch (error) {
       setPaymentError(
         error instanceof Error
@@ -1155,6 +1319,7 @@ export default function Home() {
           lead.phone &&
           !contactedLeads.includes(lead.name) &&
           !lead.contactedAt &&
+          !lead.contactJobId &&
           !autoContactScheduledRef.current.has(lead.id),
       )
       .slice(0, Math.max(0, 20 - autoContactDailyRef.current.count));
@@ -1222,7 +1387,10 @@ export default function Home() {
   };
 
   const startDiscovery = async (mode: "manual" | "auto" | "configured") => {
-    if (discoveryJob?.status === "running" || discoveryStarting) return;
+    if (
+      (discoveryJob && ["queued", "running", "retrying"].includes(discoveryJob.status)) ||
+      discoveryStarting
+    ) return;
     if (
       mode === "manual" &&
       (!discoveryCategory.trim() || !discoveryCity.trim())
@@ -1233,6 +1401,17 @@ export default function Home() {
     setDiscoveryStarting(mode);
     setDiscoveryError("");
     try {
+      const requestSignature = JSON.stringify({
+        mode,
+        category: discoveryCategory.trim(),
+        city: discoveryCity.trim(),
+        limit: discoveryLimit,
+      });
+      if (discoveryRequestSignatureRef.current !== requestSignature) {
+        discoveryRequestSignatureRef.current = requestSignature;
+        discoveryIdempotencyRef.current = null;
+      }
+      discoveryIdempotencyRef.current ||= crypto.randomUUID();
       const user = auth.currentUser;
       if (!user) throw new Error("Please sign in again before finding leads.");
       const token = await user.getIdToken();
@@ -1247,6 +1426,7 @@ export default function Home() {
           category: discoveryCategory,
           city: discoveryCity,
           limit: discoveryLimit,
+          idempotencyKey: discoveryIdempotencyRef.current,
         }),
       });
       const result = (await response.json()) as {
@@ -1263,6 +1443,8 @@ export default function Home() {
       }
       if (!response.ok || !result.job)
         throw new Error(result.error || "Lead discovery could not start.");
+      discoveryIdempotencyRef.current = null;
+      discoveryRequestSignatureRef.current = null;
       setDiscoveryJob(result.job);
     } catch (error) {
       setDiscoveryError(
@@ -1327,8 +1509,109 @@ export default function Home() {
     window.setTimeout(() => setToast(""), 4000);
   };
 
+  const sendPhoneOtp = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setPhoneVerificationLoading(true);
+    setPhoneVerificationError("");
+    try {
+      const user = auth.currentUser;
+      if (!user) throw new Error("Please sign in again before verifying your phone.");
+      const normalizedPhone = normalizePhoneToE164(phoneInput);
+      if (!normalizedPhone) throw new Error("Enter a valid Indian mobile number.");
+      const token = await user.getIdToken();
+      const rateResponse = await fetch("/api/auth/phone/otp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ phoneNumber: normalizedPhone }),
+      });
+      const rateResult = (await rateResponse.json()) as {
+        phoneE164?: string;
+        error?: string;
+      };
+      if (!rateResponse.ok || !rateResult.phoneE164) {
+        throw new Error(rateResult.error || "Phone verification could not start.");
+      }
+
+      const verifier = phoneVerifierRef.current
+        ?? new RecaptchaVerifier(auth, "phone-otp-recaptcha", { size: "invisible" });
+      phoneVerifierRef.current = verifier;
+      const confirmation = await linkWithPhoneNumber(
+        user,
+        rateResult.phoneE164,
+        verifier,
+      );
+      phoneConfirmationRef.current = confirmation;
+      setPhoneInput(rateResult.phoneE164);
+      setPhoneOtpSent(true);
+    } catch (error) {
+      phoneVerifierRef.current?.clear();
+      phoneVerifierRef.current = null;
+      setPhoneVerificationError(
+        error instanceof Error ? error.message : "Phone verification could not start.",
+      );
+    } finally {
+      setPhoneVerificationLoading(false);
+    }
+  };
+
+  const verifyPhoneOtp = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setPhoneVerificationLoading(true);
+    setPhoneVerificationError("");
+    try {
+      const confirmation = phoneConfirmationRef.current;
+      if (!confirmation) throw new Error("Request a verification code first.");
+      if (!/^\d{6}$/.test(phoneOtp.trim())) {
+        throw new Error("Enter the six-digit verification code.");
+      }
+      await confirmation.confirm(phoneOtp.trim());
+      const user = auth.currentUser;
+      if (!user) throw new Error("Please sign in again before verifying your phone.");
+      const response = await fetch("/api/auth/phone/verify", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${await user.getIdToken(true)}` },
+      });
+      const result = (await response.json()) as {
+        phoneE164?: string;
+        phoneVerified?: boolean;
+        error?: string;
+      };
+      if (!response.ok || result.phoneVerified !== true || !result.phoneE164) {
+        throw new Error(result.error || "Phone verification could not be saved.");
+      }
+
+      setPhoneVerified(true);
+      setPhoneE164(result.phoneE164);
+      setPhoneInput(result.phoneE164);
+      setPhoneOtp("");
+      setPhoneOtpSent(false);
+      phoneConfirmationRef.current = null;
+      phoneVerifierRef.current?.clear();
+      phoneVerifierRef.current = null;
+      showToast("Phone verified. Your first ₹100+ recharge can qualify for the ₹10 bonus.");
+    } catch (error) {
+      setPhoneVerificationError(
+        error instanceof Error ? error.message : "Phone verification could not be completed.",
+      );
+    } finally {
+      setPhoneVerificationLoading(false);
+    }
+  };
+
   const startTopUp = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!phoneVerified) {
+      setPaymentError("Verify your +91 phone number from the Wallet page before recharging.");
+      setActiveNav("Wallet");
+      return;
+    }
+    if (!Number.isInteger(topUpAmount) || topUpAmount < 100 || topUpAmount > 10000) {
+      setPaymentError("Recharge must be between ₹100 and ₹10,000.");
+      return;
+    }
     setPaymentLoading(true);
     setPaymentError("");
     try {
@@ -1370,7 +1653,7 @@ export default function Home() {
         amount: order.amount,
         currency: order.currency,
         name: "LeadGlut",
-        description: `Wallet top-up of ₹${topUpAmount}${couponApplied ? " (10% coupon applied)" : ""}`,
+        description: `Wallet top-up of ₹${topUpAmount}${couponApplied ? " (coupon applied)" : ""}`,
         order_id: order.orderId,
         theme: { color: "#17211d" },
         handler: async (response) => {
@@ -1384,6 +1667,7 @@ export default function Home() {
           });
           const result = (await verification.json()) as {
             balance?: number;
+            firstRechargeBonusGranted?: boolean;
             error?: string;
           };
           if (!verification.ok || result.balance === undefined) {
@@ -1391,6 +1675,9 @@ export default function Home() {
             return;
           }
           setBalance(result.balance);
+          if (result.firstRechargeBonusGranted) {
+            showToast("₹10 first-recharge bonus added to your wallet.");
+          }
         },
       });
       checkout.open();
@@ -1433,7 +1720,7 @@ export default function Home() {
         throw new Error(result.error || "Coupon could not be applied.");
       if (result.balance !== undefined) setBalance(result.balance);
       setCouponApplied(
-        result.discountPercent !== undefined && result.discountPercent > 0,
+        (result.discountPercent ?? 0) > 0 || (result.creditAmount ?? 0) > 0,
       );
       setCouponMessage(result.message || "Coupon applied.");
     } catch (error) {
@@ -1912,8 +2199,8 @@ export default function Home() {
                       <div>
                         <span className="activity-dot green">✓</span>
                         <span>
-                          <strong>₹10 welcome bonus</strong>
-                          <small>Added on account creation</small>
+                          <strong>₹10 first-recharge bonus</strong>
+                          <small>For eligible accounts after phone verification and a ₹100+ recharge</small>
                         </span>
                         <b className="credit">+ ₹10</b>
                       </div>
@@ -1939,12 +2226,12 @@ export default function Home() {
                       <span>
                         <strong>Add money to wallet</strong>
                         <small>
-                          Recharge from ₹1 · Secure Razorpay checkout.
+                          Recharge from ₹100 · Secure Razorpay checkout.
                         </small>
                       </span>
                       <input
                         aria-label="Top-up amount"
-                        min="1"
+                        min="100"
                         max="10000"
                         step="1"
                         type="number"
@@ -2036,7 +2323,7 @@ export default function Home() {
                           className="button button-secondary launch-button"
                           type="button"
                           disabled={
-                            discoveryJob?.status === "running" ||
+                            Boolean(discoveryJob && ["queued", "running", "retrying"].includes(discoveryJob.status)) ||
                             discoveryStarting !== null
                           }
                           onClick={() => startDiscovery("manual")}
@@ -2056,7 +2343,7 @@ export default function Home() {
                           className="button button-primary launch-button"
                           type="button"
                           disabled={
-                            discoveryJob?.status === "running" ||
+                            Boolean(discoveryJob && ["queued", "running", "retrying"].includes(discoveryJob.status)) ||
                             discoveryStarting !== null
                           }
                           onClick={() => startDiscovery("auto")}
@@ -2086,7 +2373,9 @@ export default function Home() {
                             Discovery progress
                           </span>
                           <h2>
-                            {discoveryJob.status === "running"
+                            {discoveryJob.status === "queued" || discoveryJob.status === "retrying"
+                              ? "Discovery queued…"
+                              : discoveryJob.status === "running"
                               ? "Finding businesses…"
                               : discoveryJob.status === "complete"
                                 ? "Discovery complete"
@@ -2111,8 +2400,8 @@ export default function Home() {
                         </span>
                       </div>
                       <p className="job-message">
-                        {discoveryJob.status === "running"
-                          ? "Public business listings are being reviewed. Keep this page open."
+                        {["queued", "running", "retrying"].includes(discoveryJob.status)
+                          ? "The background worker is processing this search. You can leave this page."
                           : `${discoveryJob.found} found · ${discoveryJob.saved} new leads saved.`}
                         {discoveryJob.error ? ` ${discoveryJob.error}` : ""}
                         {discoveryJob.warning ? ` ${discoveryJob.warning}` : ""}
@@ -2344,10 +2633,85 @@ export default function Home() {
                     <span className="wallet-orb">◈</span>
                   </div>
                   <div className="wallet-grid">
+                    {phoneVerified && (
+                      <div className="wallet-card" style={{ gridColumn: "1 / -1" }}>
+                        <span>Phone verified</span>
+                        <strong>{phoneE164}</strong>
+                        <small>
+                          Eligible accounts receive the one-time bonus after
+                          their first captured recharge of at least ₹100.
+                        </small>
+                      </div>
+                    )}
+                    {!phoneVerified && (
+                      <div
+                        className="wallet-card"
+                        style={{ gridColumn: "1 / -1" }}
+                      >
+                        <span>Verify your phone for the first-recharge bonus</span>
+                        <small>
+                          Verify an Indian mobile number to qualify for a
+                          one-time ₹10 bonus after a first captured recharge of
+                          at least ₹100. Previous bonus claims may make an
+                          account ineligible.
+                        </small>
+                        <form onSubmit={sendPhoneOtp}>
+                          <input
+                            aria-label="Indian mobile number"
+                            autoComplete="tel"
+                            inputMode="tel"
+                            placeholder="+91 98765 43210"
+                            required
+                            type="tel"
+                            value={phoneInput}
+                            onChange={(event) => setPhoneInput(event.target.value)}
+                          />
+                          <button
+                            className="text-button"
+                            disabled={phoneVerificationLoading}
+                          >
+                            {phoneVerificationLoading
+                              ? "Sending..."
+                              : phoneOtpSent
+                                ? "Resend code"
+                                : "Send OTP"}
+                          </button>
+                        </form>
+                        {phoneOtpSent && (
+                          <form onSubmit={verifyPhoneOtp}>
+                            <input
+                              aria-label="Phone verification code"
+                              autoComplete="one-time-code"
+                              inputMode="numeric"
+                              maxLength={6}
+                              pattern="[0-9]{6}"
+                              placeholder="6-digit code"
+                              required
+                              type="text"
+                              value={phoneOtp}
+                              onChange={(event) => setPhoneOtp(event.target.value)}
+                            />
+                            <button
+                              className="primary-button"
+                              disabled={phoneVerificationLoading}
+                            >
+                              {phoneVerificationLoading ? "Verifying..." : "Verify phone"}
+                            </button>
+                          </form>
+                        )}
+                        <div id="phone-otp-recaptcha" />
+                        {phoneVerificationError && (
+                          <p className="auth-error">{phoneVerificationError}</p>
+                        )}
+                      </div>
+                    )}
                     <div className="wallet-card">
-                      <span>Welcome bonus</span>
+                      <span>First-recharge bonus</span>
                       <strong>₹10</strong>
-                      <small>One-time bonus on your first account setup.</small>
+                      <small>
+                        One time for eligible accounts after phone verification
+                        and a captured ₹100+ recharge.
+                      </small>
                     </div>
                     <form
                       className="wallet-card recharge-card"
@@ -2356,7 +2720,7 @@ export default function Home() {
                       <span>Recharge wallet</span>
                       <div>
                         <input
-                          min="1"
+                          min="100"
                           max="10000"
                           step="1"
                           type="number"
@@ -2373,7 +2737,7 @@ export default function Home() {
                           <span>→</span>
                         </button>
                       </div>
-                      <small>Secure Razorpay checkout · ₹1 minimum</small>
+                      <small>Verify your phone first · ₹100 minimum</small>
                     </form>
                     <form
                       className="wallet-card coupon-card"
@@ -2953,37 +3317,9 @@ export default function Home() {
                 </div>
               </div>
             </div>
-            <div className="hero-visual">
-              <div className="glow"></div>
-              <div className="float-card card-top">
-                <span className="mini-avatar coral">+</span>
-                <span>
-                  <b>New lead match</b>
-                  <small>Ready to review</small>
-                </span>
-                <span className="match">High intent</span>
-              </div>
-              <div className="orb">
-                <div className="orb-inner"></div>
-                <span className="orb-word">
-                  find
-                  <br />
-                  your
-                  <br />
-                  fit
-                </span>
-              </div>
-              <div className="float-card card-bottom">
-                <span className="check-circle">✓</span>
-                <span>
-                  <b>Workspace ready</b>
-                  <small>Start reviewing leads</small>
-                </span>
-              </div>
-              <div className="sparkle-one">✦</div>
-              <div className="sparkle-two">✦</div>
-            </div>
+            <LandingHeroVisual />
           </section>
+          <LiveLeadPreview />
           <section className="feature-strip">
             <div>
               <span className="feature-number">01</span>
@@ -3300,7 +3636,7 @@ export default function Home() {
               </p>
               <div className="pricing-points">
                 <span>✓ No monthly fee</span>
-                <span>✓ Start with ₹10 free</span>
+                <span>✓ ₹10 after phone verification and a ₹100+ recharge</span>
                 <span>✓ Pay only for what you use</span>
               </div>
             </div>
@@ -3368,8 +3704,8 @@ export default function Home() {
               <details>
                 <summary>Can I start before adding payment details?</summary>
                 <p>
-                  Yes. New workspaces start with ₹10 free credit so you can
-                  experience the workflow first.
+                  A one-time ₹10 bonus is credited after phone verification and
+                  your first captured recharge of at least ₹100.
                 </p>
               </details>
               <details>
@@ -3586,6 +3922,15 @@ export default function Home() {
                         >
                           <span className="google-mark">G</span>Continue with
                           Google
+                        </button>
+                        <button
+                          type="button"
+                          disabled={authLoading}
+                          className="facebook-button"
+                          onClick={signInWithFacebook}
+                        >
+                          <span className="facebook-mark">f</span>Continue with
+                          Facebook
                         </button>
                       </>
                     )}

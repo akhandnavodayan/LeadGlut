@@ -6,11 +6,13 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test test/*.test.cjs"
   },
   "dependencies": {
     "@sparticuz/chromium": "^153.0.0",
     "express": "^4.21.2",
+    "express-rate-limit": "^8.7.5",
     "firebase-admin": "^13.5.0",
     "mongoose": "^8.24.8",
     "qrcode": "^1.5.4",
