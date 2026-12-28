@@ -6,6 +6,7 @@ import {
   QUOTA_EXCEEDED_USER_MESSAGE,
   runFirestoreWithGuard,
 } from "./api-errors";
+import { validateGstin } from "./invoice";
 import { mongoCollection } from "./mongodb";
 import { getOrLoadCached, invalidateCachePrefix } from "./ttl-cache";
 
@@ -30,6 +31,9 @@ type StoredProfile = {
   displayName?: string | null;
   businessName?: string | null;
   photoUrl?: string | null;
+  billingCompany?: string | null;
+  gstin?: string | null;
+  billingAddress?: string | null;
   updatedAt?: Date;
 };
 
@@ -83,11 +87,50 @@ export function validateBusinessName(input: unknown): string | null | undefined 
   return trimmed;
 }
 
+export function validateBillingCompany(input: unknown): string | null | undefined {
+  if (input === undefined) return undefined;
+  if (input === null || input === "") return null;
+  if (typeof input !== "string") {
+    throw new ProfileValidationError("Enter a valid billing company name.");
+  }
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 120) {
+    throw new ProfileValidationError("Billing company name must be 120 characters or fewer.");
+  }
+  return trimmed;
+}
+
+export function validateBillingAddress(input: unknown): string | null | undefined {
+  if (input === undefined) return undefined;
+  if (input === null || input === "") return null;
+  if (typeof input !== "string") {
+    throw new ProfileValidationError("Enter a valid billing address.");
+  }
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 250) {
+    throw new ProfileValidationError("Billing address must be 250 characters or fewer.");
+  }
+  return trimmed;
+}
+
+export function validateBillingGstin(input: unknown): string | null | undefined {
+  const result = validateGstin(input);
+  if (result && typeof result === "object" && "error" in result) {
+    throw new ProfileValidationError(result.error, 400, "INVALID_GSTIN");
+  }
+  return result;
+}
+
 export async function loadUserProfile(db: Firestore, uid: string) {
   return getOrLoadCached(`profile:${uid}`, 20_000, async () => {
     let displayName: string | null = null;
     let businessName: string | null = null;
     let photoUrl: string | null = null;
+    let billingCompany: string | null = null;
+    let gstin: string | null = null;
+    let billingAddress: string | null = null;
 
     if (hasMongoConfigured()) {
       try {
@@ -97,7 +140,10 @@ export async function loadUserProfile(db: Firestore, uid: string) {
           displayName = typeof doc.displayName === "string" && doc.displayName.trim() ? doc.displayName.trim() : null;
           businessName = typeof doc.businessName === "string" && doc.businessName.trim() ? doc.businessName.trim() : null;
           photoUrl = typeof doc.photoUrl === "string" ? doc.photoUrl : null;
-          return { displayName, businessName, photoUrl };
+          billingCompany = typeof doc.billingCompany === "string" && doc.billingCompany.trim() ? doc.billingCompany.trim() : null;
+          gstin = typeof doc.gstin === "string" && doc.gstin.trim() ? doc.gstin.trim() : null;
+          billingAddress = typeof doc.billingAddress === "string" && doc.billingAddress.trim() ? doc.billingAddress.trim() : null;
+          return { displayName, businessName, photoUrl, billingCompany, gstin, billingAddress };
         }
       } catch (error) {
         console.warn("MongoDB profile load failed, trying Firestore:", error);
@@ -105,7 +151,7 @@ export async function loadUserProfile(db: Firestore, uid: string) {
     }
 
     if (isFirestoreQuotaOpen()) {
-      return { displayName: null, businessName: null, photoUrl: null, quotaDegraded: true };
+      return { displayName: null, businessName: null, photoUrl: null, billingCompany: null, gstin: null, billingAddress: null, quotaDegraded: true };
     }
 
     try {
@@ -114,21 +160,24 @@ export async function loadUserProfile(db: Firestore, uid: string) {
       displayName = typeof data.displayName === "string" && data.displayName.trim() ? data.displayName.trim() : null;
       businessName = typeof data.businessName === "string" && data.businessName.trim() ? data.businessName.trim() : null;
       photoUrl = typeof data.photoUrl === "string" ? data.photoUrl : null;
-      if (hasMongoConfigured() && (displayName || businessName || photoUrl)) {
+      billingCompany = typeof data.billingCompany === "string" && data.billingCompany.trim() ? data.billingCompany.trim() : null;
+      gstin = typeof data.gstin === "string" && data.gstin.trim() ? data.gstin.trim() : null;
+      billingAddress = typeof data.billingAddress === "string" && data.billingAddress.trim() ? data.billingAddress.trim() : null;
+      if (hasMongoConfigured() && (displayName || businessName || photoUrl || billingCompany || gstin || billingAddress)) {
         void mongoCollection<StoredProfile>("user_profiles")
           .then((col) =>
             col.updateOne(
               { _id: uid },
-              { $set: { uid, displayName, businessName, photoUrl, updatedAt: new Date() } },
+              { $set: { uid, displayName, businessName, photoUrl, billingCompany, gstin, billingAddress, updatedAt: new Date() } },
               { upsert: true },
             ),
           )
           .catch(() => undefined);
       }
-      return { displayName, businessName, photoUrl };
+      return { displayName, businessName, photoUrl, billingCompany, gstin, billingAddress };
     } catch (error) {
       if (isQuotaExceededError(error) || (error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")) {
-        return { displayName: null, businessName: null, photoUrl: null, quotaDegraded: true };
+        return { displayName: null, businessName: null, photoUrl: null, billingCompany: null, gstin: null, billingAddress: null, quotaDegraded: true };
       }
       throw error;
     }
@@ -139,7 +188,14 @@ export async function saveUserProfile(
   db: Firestore,
   auth: Auth,
   uid: string,
-  updates: { displayName?: string; businessName?: string | null; photoUrl?: string | null },
+  updates: {
+    displayName?: string;
+    businessName?: string | null;
+    photoUrl?: string | null;
+    billingCompany?: string | null;
+    gstin?: string | null;
+    billingAddress?: string | null;
+  },
   now = new Date(),
 ) {
   const firestorePayload: Record<string, unknown> = { updatedAt: now };
@@ -157,6 +213,18 @@ export async function saveUserProfile(
   if (updates.photoUrl !== undefined) {
     firestorePayload.photoUrl = updates.photoUrl;
     mongoPayload.photoUrl = updates.photoUrl;
+  }
+  if (updates.billingCompany !== undefined) {
+    firestorePayload.billingCompany = updates.billingCompany;
+    mongoPayload.billingCompany = updates.billingCompany;
+  }
+  if (updates.gstin !== undefined) {
+    firestorePayload.gstin = updates.gstin;
+    mongoPayload.gstin = updates.gstin;
+  }
+  if (updates.billingAddress !== undefined) {
+    firestorePayload.billingAddress = updates.billingAddress;
+    mongoPayload.billingAddress = updates.billingAddress;
   }
 
   let savedInMongo = false;

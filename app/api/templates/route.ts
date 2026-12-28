@@ -1,0 +1,101 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "../../../lib/api-auth";
+import { resolveApiError } from "../../../lib/api-errors";
+import { adminServices } from "../../../lib/firebase-admin";
+import { enforceRateLimit } from "../../../lib/rate-limit";
+import { resolveWorkspaceForUser } from "../../../lib/team-store";
+import {
+  deleteUserTemplate,
+  listUserTemplates,
+  upsertUserTemplate,
+} from "../../../lib/templates-store";
+
+export const runtime = "nodejs";
+
+export async function GET(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    const templates = await listUserTemplates(db, workspace.workspaceOwnerUid);
+    return NextResponse.json(
+      { templates },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    const resolved = resolveApiError(error, "Templates could not be loaded.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`templates-write:${user.uid}`, 60, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many template saves. Please wait a moment." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
+
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    if (workspace.isSubAccount && workspace.role === "telecaller") {
+      return NextResponse.json(
+        { error: "Only workspace owners and managers can edit shared templates." },
+        { status: 403 },
+      );
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const result = await upsertUserTemplate(db, workspace.workspaceOwnerUid, body);
+    return NextResponse.json(
+      {
+        template: result.template,
+        templates: result.templates,
+        message: "Outreach template saved.",
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    const resolved = resolveApiError(error, error instanceof Error ? error.message : "Could not save template.", 400);
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    if (workspace.isSubAccount && workspace.role === "telecaller") {
+      return NextResponse.json(
+        { error: "Only workspace owners and managers can delete shared templates." },
+        { status: 403 },
+      );
+    }
+
+    const id = request.nextUrl.searchParams.get("id") || "";
+    if (!id.trim()) {
+      return NextResponse.json({ error: "Template id is required." }, { status: 400 });
+    }
+    const templates = await deleteUserTemplate(db, workspace.workspaceOwnerUid, id);
+    return NextResponse.json(
+      { templates, message: "Template deleted." },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    const resolved = resolveApiError(error, "Could not delete template.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}

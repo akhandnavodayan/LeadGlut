@@ -7,6 +7,9 @@ import { resolveApiError } from "../../../../lib/api-errors";
 import { canonicalEmail, isDisposableEmail } from "../../../../lib/email-identity";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 
+import { adminServices } from "../../../../lib/firebase-admin";
+import { resolveWorkspaceForUser } from "../../../../lib/team-store";
+
 export async function GET(request: NextRequest) {
   try {
     const { user, access } = await verifyAndResolveUserAccess(request, {
@@ -25,12 +28,23 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "A supported email address is required." }, { status: 403 });
     }
 
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user).catch(() => ({
+      actorUid: user.uid,
+      workspaceOwnerUid: user.uid,
+      role: "owner" as const,
+      isSubAccount: false,
+      ownerBusinessName: null,
+      actorName: user.name || null,
+    }));
+
     return NextResponse.json(
       {
         blocked: access.blocked,
         permanentlyBlocked: access.permanentlyBlocked,
         blockedUntil: access.blockedUntilIso,
         isAdmin: isAdminEmail(user.email),
+        workspace,
         ...(access.quotaDegraded ? { quotaDegraded: true } : {}),
       },
       { headers: { "Cache-Control": "no-store" } },

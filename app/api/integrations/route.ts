@@ -18,6 +18,7 @@ import {
 import { isFirestoreQuotaOpen, isQuotaExceededError, resolveApiError, runFirestoreWithGuard } from "../../../lib/api-errors";
 import { isMongoConfigured, tryMongoCollection } from "../../../lib/mongo-client";
 import { loadMongoWalletAccount } from "../../../lib/wallet-mongo";
+import { resolveWorkspaceForUser } from "../../../lib/team-store";
 import {
   disconnectUserEmailIntegration,
   disconnectUserSmsIntegration,
@@ -52,7 +53,9 @@ export async function GET(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
-    const { email, privateEmail, instagram, privateInstagram, sms, privateSms } = await loadUserIntegrations(db, user.uid);
+    const workspace = await resolveWorkspaceForUser(db, user);
+    const ownerUid = workspace.workspaceOwnerUid;
+    const { email, privateEmail, instagram, privateInstagram, sms, privateSms } = await loadUserIntegrations(db, ownerUid);
     const emailSummary = email || (privateEmail ? {
       ...privateEmail,
       hasPassword: Boolean(privateEmail.encryptedPassword),
@@ -71,9 +74,9 @@ export async function GET(request: NextRequest) {
     if (isMongoConfigured()) {
       const [gmCol, mongoAccount] = await Promise.all([
         tryMongoCollection<Record<string, unknown>>("google_messages_sessions"),
-        loadMongoWalletAccount(user.uid).catch(() => null),
+        loadMongoWalletAccount(ownerUid).catch(() => null),
       ]);
-      const gmSession = gmCol ? await gmCol.findOne({ _id: user.uid } as never).catch(() => null) : null;
+      const gmSession = gmCol ? await gmCol.findOne({ _id: ownerUid } as never).catch(() => null) : null;
       const day = new Date().toISOString().slice(0, 10);
       const usedToday = mongoAccount?.smsDay === day ? Number(mongoAccount.smsCount ?? 0) : 0;
       const dailyLimit = 100;
@@ -126,6 +129,13 @@ export async function POST(request: NextRequest) {
     }
 
     const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    if (workspace.isSubAccount) {
+      return NextResponse.json(
+        { error: "Only the workspace owner can modify integrations and credentials." },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const body = await request.json().catch(() => ({})) as Record<string, unknown>;
     const provider = typeof body.provider === "string" ? body.provider.trim().toLowerCase() : "";
     const now = new Date();

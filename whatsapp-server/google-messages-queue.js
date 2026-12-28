@@ -241,7 +241,7 @@ async function enqueueGoogleMessagesJob(
   };
 }
 
-async function claimNextGoogleMessagesJob(mongoDb, workerId, now = new Date(), leaseMs = 120_000) {
+async function claimNextGoogleMessagesJob(mongoDb, workerId, now = new Date(), leaseMs = 120_000, { skipUserIds = null } = {}) {
   if (!mongoDb) return { job: null, nextWaitMs: null };
   const jobsCol = mongoDb.collection("google_messages_jobs");
   const walletCol = mongoDb.collection("wallet_accounts");
@@ -264,6 +264,7 @@ async function claimNextGoogleMessagesJob(mongoDb, workerId, now = new Date(), l
   for (const current of candidates) {
     const jobId = String(current.id || current._id || "");
     if (!jobId || activeRunningUsers.has(current.userId)) continue;
+    if (skipUserIds && skipUserIds.has(current.userId)) continue;
 
     const nextAttemptAt = asDate(current.nextAttemptAt);
     const leaseExpiresAt = asDate(current.leaseExpiresAt);

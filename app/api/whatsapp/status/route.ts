@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { resolveApiError } from "../../../../lib/api-errors";
+import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { resolveWorkspaceForUser } from "../../../../lib/team-store";
 
 export const runtime = "nodejs";
 
@@ -28,9 +30,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
     const { url, apiKey } = whatsappService();
     const workerUrl = new URL(`${url}/api/whatsapp/status`);
-    workerUrl.searchParams.set("userId", user.uid);
+    workerUrl.searchParams.set("userId", workspace.workspaceOwnerUid);
     const { searchParams } = request.nextUrl;
     if (searchParams.get("start") === "1") workerUrl.searchParams.set("start", "1");
     if (searchParams.get("restore") === "1") workerUrl.searchParams.set("restore", "1");

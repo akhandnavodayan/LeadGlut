@@ -3,12 +3,17 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import Script from "next/script";
 import {
+  Activity,
   ArrowUpRight,
+  Calendar,
   Check,
   Copy,
+  Download,
+  FileText,
   Globe,
   Headset,
   Mail,
+  MessageCircle,
   MessageSquare,
   Phone,
   Smartphone,
@@ -16,6 +21,42 @@ import {
   Trash2,
 } from "lucide-react";
 import { selectPriorityWhatsAppLeads } from "../lib/lead-priority";
+import {
+  CRM_STAGES,
+  auditLeadWebsite,
+  buildTelHref,
+  isFollowUpDue,
+  stageLabel,
+  type CallOutcomeId,
+  type CrmStageId,
+} from "../lib/lead-crm";
+import {
+  renderOutreachTemplate,
+  type OutreachTemplate,
+  type OutreachTemplateChannel,
+} from "../lib/outreach-templates";
+import {
+  DEFAULT_OUTREACH_AUTOMATION_SETTINGS,
+  type OutreachAutomationSettings,
+} from "../lib/sequence-config";
+import type { OutreachAnalyticsResult } from "../lib/analytics";
+import { LeadCrmModal } from "../components/dashboard/LeadCrmModal";
+import {
+  OutreachQueueModal,
+  type QueueSummaryState,
+} from "../components/dashboard/OutreachQueueModal";
+import { OutreachTemplatesPanel } from "../components/dashboard/OutreachTemplatesPanel";
+import {
+  OverviewAnalyticsSection,
+  type WorkspaceAlertItem,
+} from "../components/dashboard/OverviewAnalyticsSection";
+import {
+  BillingGstinCard,
+  ReferralWalletCard,
+  TeamManagementCard,
+  type ReferralSummaryView,
+  type TeamMemberView,
+} from "../components/dashboard/TeamAndBillingPanels";
 import {
   browserLocalPersistence,
   createUserWithEmailAndPassword,
@@ -104,6 +145,21 @@ type Lead = {
   instagramInProgress?: boolean;
   instagramTargetHandle?: string | null;
   instagramError?: string | null;
+  crmStage?: string | null;
+  crmNotes?: string | null;
+  followUpAt?: string | null;
+  lastCallOutcome?: string | null;
+  lastCallAt?: string | null;
+  callCount?: number;
+  whatsappReplied?: boolean;
+  whatsappRepliedAt?: string | null;
+  lastReplyText?: string | null;
+  lastReplyAt?: string | null;
+  unreadReply?: boolean;
+  assignedToUid?: string | null;
+  assignedToEmail?: string | null;
+  assignedToName?: string | null;
+  purchasedAt?: string | null;
 };
 type Popup = {
   id: string;
@@ -259,32 +315,13 @@ function removeLegacyAttribution(template: string) {
 }
 
 function renderWhatsAppTemplate(template: string, lead: Lead) {
-  const values: Record<string, string> = {
-    Number: lead.phone || "",
-    Name: lead.name,
-    B_Name: lead.name,
-    Location: lead.location || "",
-    Loacatio: lead.location || "",
-  };
-  const message = removeLegacyAttribution(template).replace(
-    /<(Number|Name|B_Name|Location|Loacatio)>/g,
-    (_, key: string) => values[key] ?? "",
-  );
-  return `${message}${message ? "\n\n" : ""}${WHATSAPP_SIGNATURE}`;
+  return renderOutreachTemplate(template, lead, {
+    signature: WHATSAPP_SIGNATURE,
+  });
 }
 
 function renderSmsTemplate(template: string, lead: Lead) {
-  const values: Record<string, string> = {
-    Number: lead.phone || "",
-    Name: lead.name,
-    B_Name: lead.name,
-    Location: lead.location || "",
-    Loacatio: lead.location || "",
-  };
-  return template.replace(
-    /<(Number|Name|B_Name|Location|Loacatio)>/g,
-    (_, key: string) => values[key] ?? "",
-  ).trim();
+  return renderOutreachTemplate(template, lead);
 }
 
 type RazorpayOptions = {
@@ -333,6 +370,7 @@ function historyLabel(type: string) {
   if (type === "first_recharge_bonus") return "First-recharge bonus";
   if (type === "admin_promo") return "Admin promo credit";
   if (type === "coupon") return "Coupon credit";
+  if (type === "referral_bonus") return "Referral bonus credit";
   if (type === "lead_purchase") return "Lead unlocked";
   if (type === "discovery_search") return "Lead discovery search";
   if (type === "discovery_refund") return "Discovery refund";
@@ -753,9 +791,46 @@ export default function Home() {
   const [openLeadMenuId, setOpenLeadMenuId] = useState<string | null>(null);
   const [savedLeadSearch, setSavedLeadSearch] = useState("");
   const [savedLeadFilter, setSavedLeadFilter] = useState<
-    "all" | "ready" | "whatsapp_sent" | "ig_active"
+    "all" | "ready" | "whatsapp_sent" | "ig_active" | "replied" | "followup" | "no_website"
   >("all");
   const [savedLeadCategory, setSavedLeadCategory] = useState("all");
+  const [savedLeadStageFilter, setSavedLeadStageFilter] = useState("all");
+  const [savedPage, setSavedPage] = useState(1);
+  const [savedPageSize, setSavedPageSize] = useState(25);
+  const [crmModalLead, setCrmModalLead] = useState<Lead | null>(null);
+  const [crmSaving, setCrmSaving] = useState(false);
+  const [workspaceContext, setWorkspaceContext] = useState<{
+    role: "owner" | "manager" | "telecaller";
+    isSubAccount: boolean;
+    ownerBusinessName?: string | null;
+  }>({ role: "owner", isSubAccount: false, ownerBusinessName: null });
+  const [teamMembers, setTeamMembers] = useState<TeamMemberView[]>([]);
+  const [teamLoading, setTeamLoading] = useState(false);
+  const [assignTargetEmail, setAssignTargetEmail] = useState("");
+  const [userTemplates, setUserTemplates] = useState<OutreachTemplate[]>([]);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [selectedTemplateByChannel, setSelectedTemplateByChannel] = useState<{
+    whatsapp: string;
+    sms: string;
+    email: string;
+  }>({ whatsapp: "", sms: "", email: "" });
+  const [previewOutreachOpen, setPreviewOutreachOpen] = useState(false);
+  const [automationSettings, setAutomationSettings] = useState<OutreachAutomationSettings>(
+    DEFAULT_OUTREACH_AUTOMATION_SETTINGS,
+  );
+  const [savingAutomation, setSavingAutomation] = useState(false);
+  const [queueModalOpen, setQueueModalOpen] = useState(false);
+  const [queueSummary, setQueueSummary] = useState<QueueSummaryState | null>(null);
+  const [queueLoading, setQueueLoading] = useState(false);
+  const [queueActing, setQueueActing] = useState(false);
+  const [overviewAnalytics, setOverviewAnalytics] = useState<OutreachAnalyticsResult | null>(null);
+  const [workspaceAlerts, setWorkspaceAlerts] = useState<WorkspaceAlertItem[]>([]);
+  const [billingCompany, setBillingCompany] = useState("");
+  const [billingGstin, setBillingGstin] = useState("");
+  const [billingAddress, setBillingAddress] = useState("");
+  const [billingSaving, setBillingSaving] = useState(false);
+  const [referralSummary, setReferralSummary] = useState<ReferralSummaryView | null>(null);
+  const [referralApplying, setReferralApplying] = useState(false);
   const [integrationSaving, setIntegrationSaving] = useState<string | null>(null);
   const [integrationError, setIntegrationError] = useState("");
   const [emailingLeadIds, setEmailingLeadIds] = useState<string[]>([]);
@@ -810,7 +885,7 @@ export default function Home() {
   const [discoveryError, setDiscoveryError] = useState("");
   const [toast, setToast] = useState("");
   const [actionFeedback, setActionFeedback] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const actionBusy = Boolean(paymentLoading || couponLoading || discoveryStarting || contactingLeadIds.length > 0 || unlockingLeadId || whatsappConnecting || whatsappDisconnecting || emailingLeadIds.length > 0 || sendingSmsLeadIds.length > 0 || batchSendingChannel || deletingLeads || followingLeadId || integrationSaving);
+  const actionBusy = Boolean(paymentLoading || couponLoading || discoveryStarting || contactingLeadIds.length > 0 || unlockingLeadId || whatsappConnecting || whatsappDisconnecting || emailingLeadIds.length > 0 || sendingSmsLeadIds.length > 0 || batchSendingChannel || deletingLeads || crmSaving || teamLoading || savingTemplate || savingAutomation || queueActing || billingSaving || referralApplying || followingLeadId || integrationSaving);
   const previousActionBusy = useRef(false);
   useEffect(() => {
     setSelectedSavedLeadIds((current) => {
@@ -901,9 +976,11 @@ export default function Home() {
       const token = tokenOverride || (await user.getIdToken());
       const leadHeaders = { Authorization: `Bearer ${token}` };
       const freshSuffix = fresh ? "&fresh=1" : "";
-      const [leadsOutcome, savedOutcome] = await Promise.allSettled([
+      const [leadsOutcome, savedOutcome, analyticsOutcome, alertsOutcome] = await Promise.allSettled([
         fetchWithTimeout(`/api/leads${fresh ? "?fresh=1" : ""}`, { headers: leadHeaders, cache: "no-store" }, 10_000),
         fetchWithTimeout(`/api/leads?saved=1${freshSuffix}`, { headers: leadHeaders, cache: "no-store" }, 10_000),
+        fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store" }, 10_000),
+        fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store" }, 10_000),
       ]);
 
       let availableOk = false;
@@ -928,6 +1005,7 @@ export default function Home() {
         const parsedSaved = await readApiJson<{
           leads?: Lead[];
           instagramQuota?: typeof instagramFollowQuota;
+          workspace?: typeof workspaceContext;
           quotaDegraded?: boolean;
         }>(savedOutcome.value);
         const savedResult = parsedSaved.data;
@@ -942,6 +1020,21 @@ export default function Home() {
           if (savedResult.instagramQuota) {
             setInstagramFollowQuota(savedResult.instagramQuota);
           }
+          if (savedResult.workspace) {
+            setWorkspaceContext(savedResult.workspace);
+          }
+        }
+      }
+      if (analyticsOutcome.status === "fulfilled") {
+        const parsedAn = await readApiJson<{ analytics?: OutreachAnalyticsResult }>(analyticsOutcome.value);
+        if (parsedAn.ok && parsedAn.data.analytics) {
+          setOverviewAnalytics(parsedAn.data.analytics);
+        }
+      }
+      if (alertsOutcome.status === "fulfilled") {
+        const parsedAlerts = await readApiJson<{ alerts?: WorkspaceAlertItem[] }>(alertsOutcome.value);
+        if (parsedAlerts.ok && Array.isArray(parsedAlerts.data.alerts)) {
+          setWorkspaceAlerts(parsedAlerts.data.alerts);
         }
       }
       if (availableOk && savedOk) {
@@ -1278,6 +1371,9 @@ export default function Home() {
             displayName?: string | null;
             businessName?: string | null;
             photoUrl?: string | null;
+            billingCompany?: string | null;
+            gstin?: string | null;
+            billingAddress?: string | null;
           }>(profileOutcome.value);
           if (parsedProfile.ok) {
             const resolvedPhoto = parsedProfile.data.photoUrl ?? currentUser.photoURL ?? null;
@@ -1290,6 +1386,9 @@ export default function Home() {
             setBusinessName(resolvedBusinessName);
             setBusinessNameInput(resolvedBusinessName);
             setProfilePhotoUrl(resolvedPhoto);
+            setBillingCompany(parsedProfile.data.billingCompany || "");
+            setBillingGstin(parsedProfile.data.gstin || "");
+            setBillingAddress(parsedProfile.data.billingAddress || "");
             try {
               window.localStorage.setItem(
                 `leadglut-profile:${currentUser.uid}`,
@@ -1304,6 +1403,53 @@ export default function Home() {
             }
           }
         }
+
+        // Load templates, sequences, analytics, alerts, team, referral, queue asynchronously
+        void Promise.allSettled([
+          fetchWithTimeout("/api/templates", { headers: leadHeaders, cache: "no-store" }, 10_000),
+          fetchWithTimeout("/api/sequences", { headers: leadHeaders, cache: "no-store" }, 10_000),
+          fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store" }, 10_000),
+          fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store" }, 10_000),
+          fetchWithTimeout("/api/team", { headers: leadHeaders, cache: "no-store" }, 10_000),
+          fetchWithTimeout("/api/wallet/referral", { headers: leadHeaders, cache: "no-store" }, 10_000),
+          fetchWithTimeout("/api/outreach/queue", { headers: leadHeaders, cache: "no-store" }, 10_000),
+        ]).then(async ([tplRes, seqRes, anRes, alRes, tmRes, refRes, qRes]) => {
+          if (!mounted || auth.currentUser?.uid !== currentUser.uid) return;
+          if (tplRes.status === "fulfilled") {
+            const p = await readApiJson<{ templates?: OutreachTemplate[] }>(tplRes.value);
+            if (p.ok && Array.isArray(p.data.templates)) setUserTemplates(p.data.templates);
+          }
+          if (seqRes.status === "fulfilled") {
+            const p = await readApiJson<{ settings?: OutreachAutomationSettings }>(seqRes.value);
+            if (p.ok && p.data.settings) setAutomationSettings(p.data.settings);
+          }
+          if (anRes.status === "fulfilled") {
+            const p = await readApiJson<{ analytics?: OutreachAnalyticsResult }>(anRes.value);
+            if (p.ok && p.data.analytics) setOverviewAnalytics(p.data.analytics);
+          }
+          if (alRes.status === "fulfilled") {
+            const p = await readApiJson<{ alerts?: WorkspaceAlertItem[] }>(alRes.value);
+            if (p.ok && Array.isArray(p.data.alerts)) setWorkspaceAlerts(p.data.alerts);
+          }
+          if (tmRes.status === "fulfilled") {
+            const p = await readApiJson<{
+              workspace?: typeof workspaceContext;
+              members?: TeamMemberView[];
+            }>(tmRes.value);
+            if (p.ok) {
+              if (p.data.workspace) setWorkspaceContext(p.data.workspace);
+              if (Array.isArray(p.data.members)) setTeamMembers(p.data.members);
+            }
+          }
+          if (refRes.status === "fulfilled") {
+            const p = await readApiJson<ReferralSummaryView>(refRes.value);
+            if (p.ok && p.data.myCode) setReferralSummary(p.data as ReferralSummaryView);
+          }
+          if (qRes.status === "fulfilled") {
+            const p = await readApiJson<QueueSummaryState>(qRes.value);
+            if (p.ok && typeof p.data.whatsappQueued === "number") setQueueSummary(p.data as QueueSummaryState);
+          }
+        });
 
         if (snapshotBalance !== undefined) {
           try {
@@ -1378,9 +1524,25 @@ export default function Home() {
             setLeads([]);
             setSavedLeads([]);
             setSavedLeadCategory("all");
+            setSavedLeadStageFilter("all");
+            setSavedPage(1);
+            setCrmModalLead(null);
             setSelectedSavedLeadIds([]);
             setDeleteConfirmLeadIds(null);
             setDeletingLeads(false);
+            setWorkspaceContext({ role: "owner", isSubAccount: false, ownerBusinessName: null });
+            setTeamMembers([]);
+            setUserTemplates([]);
+            setSelectedTemplateByChannel({ whatsapp: "", sms: "", email: "" });
+            setPreviewOutreachOpen(false);
+            setQueueSummary(null);
+            setQueueModalOpen(false);
+            setOverviewAnalytics(null);
+            setWorkspaceAlerts([]);
+            setBillingCompany("");
+            setBillingGstin("");
+            setBillingAddress("");
+            setReferralSummary(null);
             setContactingLeadIds([]);
             setEmailingLeadIds([]);
             setSendingSmsLeadIds([]);
@@ -2930,18 +3092,22 @@ export default function Home() {
       <ProfileGlyph size={size} />
     );
 
+  const getSelectedChannelTemplate = (channel: OutreachTemplateChannel) => {
+    const pickedId = selectedTemplateByChannel[channel];
+    if (pickedId) {
+      const found = userTemplates.find((tpl) => tpl.id === pickedId && tpl.channel === channel);
+      if (found) return found;
+    }
+    return userTemplates.find((tpl) => tpl.channel === channel && tpl.isDefault) || null;
+  };
+
   const renderEmailForLead = (lead: Lead) => {
-    const firstName = lead.name.split(" ")[0] || lead.name || "there";
-    const locationText = lead.location || "your city";
+    const customTpl = getSelectedChannelTemplate("email");
+    const rawSubject = customTpl?.subject?.trim() ? customTpl.subject : emailTemplateSubject;
+    const rawBody = customTpl?.body?.trim() ? customTpl.body : emailTemplateBody;
     return {
-      subject: emailTemplateSubject
-        .replace(/<Name>/gi, firstName)
-        .replace(/<B_Name>/gi, lead.name)
-        .replace(/<Location>/gi, locationText),
-      text: emailTemplateBody
-        .replace(/<Name>/gi, firstName)
-        .replace(/<B_Name>/gi, lead.name)
-        .replace(/<Location>/gi, locationText),
+      subject: renderOutreachTemplate(rawSubject, lead),
+      text: renderOutreachTemplate(rawBody, lead),
     };
   };
 
@@ -3139,7 +3305,8 @@ export default function Home() {
       return;
     }
 
-    const text = renderSmsTemplate(smsTemplateBody, lead);
+    const customSmsTpl = getSelectedChannelTemplate("sms");
+    const text = renderSmsTemplate(customSmsTpl?.body || smsTemplateBody, lead);
     if (text.length < 2) {
       setPaymentError("SMS message content cannot be empty. Update your SMS template in Settings -> Outreach.");
       setSettingsTab("outreach");
@@ -3269,11 +3436,12 @@ export default function Home() {
 
     const batchLeads = eligibleLeads.slice(0, 50);
     const truncated = eligibleLeads.length > batchLeads.length;
+    const customSmsTpl = getSelectedChannelTemplate("sms");
     const items = batchLeads
       .map((lead) => ({
         leadId: lead.id,
         to: lead.phone || "",
-        text: renderSmsTemplate(smsTemplateBody, lead),
+        text: renderSmsTemplate(customSmsTpl?.body || smsTemplateBody, lead),
         idempotencyKey: `sms_${lead.id}_${crypto.randomUUID().slice(0, 8)}`.slice(0, 120),
       }))
       .filter((item) => item.text.length >= 2);
@@ -3900,7 +4068,8 @@ export default function Home() {
         phone: number,
         location,
       };
-      const message = renderWhatsAppTemplate(whatsappTemplate, lead);
+      const customWaTpl = getSelectedChannelTemplate("whatsapp");
+      const message = renderWhatsAppTemplate(customWaTpl?.body || whatsappTemplate, lead);
       const user = auth.currentUser;
       if (!user)
         throw new Error("Please sign in again before contacting a lead.");
@@ -4000,11 +4169,12 @@ export default function Home() {
 
     const batchLeads = selectPriorityWhatsAppLeads(eligibleLeads, 20);
     const prioritizedSubset = eligibleLeads.length > batchLeads.length;
+    const customWaTpl = getSelectedChannelTemplate("whatsapp");
     const items = batchLeads
       .map((lead) => {
         const number = normalizePhoneToE164(lead.phone) || lead.phone || "";
         const message = number
-          ? renderWhatsAppTemplate(whatsappTemplate, { ...lead, phone: number })
+          ? renderWhatsAppTemplate(customWaTpl?.body || whatsappTemplate, { ...lead, phone: number })
           : "";
         return {
           leadId: lead.id,
@@ -4178,6 +4348,505 @@ export default function Home() {
       setPaymentError(sanitizeUiError(error, "Selected leads could not be deleted."));
     } finally {
       setDeletingLeads(false);
+    }
+  };
+
+  const refreshAnalyticsAndAlerts = async (tokenOverride?: string) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+      const token = tokenOverride || (await user.getIdToken());
+      const headers = { Authorization: `Bearer ${token}` };
+      const [anRes, alRes] = await Promise.allSettled([
+        fetchWithTimeout("/api/analytics", { headers, cache: "no-store" }, 10_000),
+        fetchWithTimeout("/api/alerts", { headers, cache: "no-store" }, 10_000),
+      ]);
+      if (anRes.status === "fulfilled") {
+        const p = await readApiJson<{ analytics?: OutreachAnalyticsResult }>(anRes.value);
+        if (p.ok && p.data.analytics) setOverviewAnalytics(p.data.analytics);
+      }
+      if (alRes.status === "fulfilled") {
+        const p = await readApiJson<{ alerts?: WorkspaceAlertItem[] }>(alRes.value);
+        if (p.ok && Array.isArray(p.data.alerts)) setWorkspaceAlerts(p.data.alerts);
+      }
+    } catch {
+      // Optional refresh
+    }
+  };
+
+  const saveLeadCrmUpdate = async (payload: {
+    leadId: string;
+    crmStage: CrmStageId;
+    crmNotes: string;
+    followUpAt: string | null;
+    lastCallOutcome?: CallOutcomeId | null;
+    logCall?: boolean;
+    markReplyRead?: boolean;
+  }) => {
+    const user = auth.currentUser;
+    if (!user || crmSaving) return;
+    setCrmSaving(true);
+    setPaymentError("");
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/leads", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      }, 15_000);
+      const parsed = await readApiJson<{ updatedCount?: number }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Lead CRM details could not be updated.");
+      }
+      setSavedLeads((current) =>
+        current.map((item) =>
+          item?.id === payload.leadId
+            ? {
+                ...item,
+                crmStage: payload.crmStage,
+                crmNotes: payload.crmNotes,
+                followUpAt: payload.followUpAt,
+                ...(payload.lastCallOutcome ? { lastCallOutcome: payload.lastCallOutcome, lastCallAt: new Date().toISOString() } : {}),
+                ...(payload.logCall ? { callCount: (item.callCount || 0) + 1 } : {}),
+                ...(payload.markReplyRead ? { unreadReply: false } : {}),
+              }
+            : item,
+        ),
+      );
+      setCrmModalLead(null);
+      showToast("Lead CRM details saved.");
+      void refreshAnalyticsAndAlerts(token);
+    } catch (error) {
+      setPaymentError(sanitizeUiError(error, "Lead CRM details could not be saved."));
+    } finally {
+      setCrmSaving(false);
+    }
+  };
+
+  const quickUpdateLeadsCrm = async (
+    leadIds: string[],
+    fields: { crmStage?: CrmStageId; lastCallOutcome?: CallOutcomeId; logCall?: boolean; markReplyRead?: boolean },
+    successText: string,
+  ) => {
+    const user = auth.currentUser;
+    if (!user || !leadIds.length) return;
+    setCrmSaving(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/leads", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ leadIds, ...fields }),
+      }, 15_000);
+      const parsed = await readApiJson<{ updatedCount?: number }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "CRM update failed.");
+      }
+      const idSet = new Set(leadIds);
+      setSavedLeads((current) =>
+        current.map((item) =>
+          item?.id && idSet.has(item.id)
+            ? {
+                ...item,
+                ...(fields.crmStage ? { crmStage: fields.crmStage } : {}),
+                ...(fields.lastCallOutcome ? { lastCallOutcome: fields.lastCallOutcome, lastCallAt: new Date().toISOString() } : {}),
+                ...(fields.logCall ? { callCount: (item.callCount || 0) + 1 } : {}),
+                ...(fields.markReplyRead ? { unreadReply: false } : {}),
+              }
+            : item,
+        ),
+      );
+      showToast(successText);
+      void refreshAnalyticsAndAlerts(token);
+    } catch (error) {
+      setPaymentError(sanitizeUiError(error, "CRM update failed."));
+    } finally {
+      setCrmSaving(false);
+    }
+  };
+
+  const exportSavedLeadsCsv = async (onlySelected: boolean) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const ids = onlySelected && selectedSavedLeadIds.length > 0 ? selectedSavedLeadIds : undefined;
+      const response = await fetchWithTimeout(
+        "/api/leads/export",
+        ids
+          ? {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({ leadIds: ids }),
+            }
+          : {
+              method: "GET",
+              headers: { Authorization: `Bearer ${token}` },
+            },
+        20_000,
+      );
+      if (!response.ok) {
+        const errPayload = await response.json().catch(() => ({}));
+        throw new Error((errPayload as { error?: string }).error || "Could not export leads.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `leadglut-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      showToast(ids ? `Exported ${ids.length} selected leads to CSV.` : "Exported saved leads to CSV.");
+    } catch (error) {
+      setPaymentError(sanitizeUiError(error, "CSV export failed."));
+    }
+  };
+
+  const assignSelectedLeadsToMember = async () => {
+    const user = auth.currentUser;
+    if (!user || !selectedSavedLeadIds.length || teamLoading) return;
+    setTeamLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/team", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: "assign",
+          leadIds: selectedSavedLeadIds,
+          assigneeEmail: assignTargetEmail,
+        }),
+      }, 15_000);
+      const parsed = await readApiJson<{ message?: string }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not assign leads.");
+      }
+      const member = teamMembers.find((m) => m.memberEmail === assignTargetEmail);
+      const selectedSet = new Set(selectedSavedLeadIds);
+      setSavedLeads((current) =>
+        current.map((item) =>
+          item?.id && selectedSet.has(item.id)
+            ? {
+                ...item,
+                assignedToUid: member?.memberUid || null,
+                assignedToEmail: member?.memberEmail || null,
+                assignedToName: member?.name || null,
+              }
+            : item,
+        ),
+      );
+      showToast(parsed.data.message || "Leads updated.");
+    } catch (error) {
+      setPaymentError(sanitizeUiError(error, "Could not assign leads."));
+    } finally {
+      setTeamLoading(false);
+    }
+  };
+
+  const inviteTeamMember = async (payload: { email: string; name: string; role: "telecaller" | "manager" }) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setTeamLoading(true);
+    setSettingsMessage("");
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/team", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: "invite", ...payload }),
+      }, 12_000);
+      const parsed = await readApiJson<{ members?: TeamMemberView[]; message?: string }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not invite team member.");
+      }
+      if (Array.isArray(parsed.data.members)) setTeamMembers(parsed.data.members);
+      showToast(parsed.data.message || "Team member added.");
+    } catch (error) {
+      setProfileError(sanitizeUiError(error, "Could not invite team member."));
+    } finally {
+      setTeamLoading(false);
+    }
+  };
+
+  const revokeTeamMember = async (id: string) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setTeamLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout(`/api/team?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      }, 12_000);
+      const parsed = await readApiJson<{ members?: TeamMemberView[]; message?: string }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not revoke seat.");
+      }
+      if (Array.isArray(parsed.data.members)) setTeamMembers(parsed.data.members);
+      showToast(parsed.data.message || "Team seat revoked.");
+    } catch (error) {
+      setProfileError(sanitizeUiError(error, "Could not revoke seat."));
+    } finally {
+      setTeamLoading(false);
+    }
+  };
+
+  const saveOutreachTemplateItem = async (payload: {
+    id?: string;
+    name: string;
+    categoryTag: string;
+    channel: OutreachTemplateChannel;
+    subject?: string;
+    body: string;
+    isDefault?: boolean;
+  }) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setSavingTemplate(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/templates", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      }, 12_000);
+      const parsed = await readApiJson<{ templates?: OutreachTemplate[]; message?: string }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not save template.");
+      }
+      if (Array.isArray(parsed.data.templates)) setUserTemplates(parsed.data.templates);
+      showToast(parsed.data.message || "Template saved.");
+    } catch (error) {
+      setIntegrationError(sanitizeUiError(error, "Could not save template."));
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  const deleteOutreachTemplateItem = async (id: string) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setSavingTemplate(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout(`/api/templates?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      }, 12_000);
+      const parsed = await readApiJson<{ templates?: OutreachTemplate[]; message?: string }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not delete template.");
+      }
+      if (Array.isArray(parsed.data.templates)) setUserTemplates(parsed.data.templates);
+      showToast(parsed.data.message || "Template deleted.");
+    } catch (error) {
+      setIntegrationError(sanitizeUiError(error, "Could not delete template."));
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  const saveOutreachAutomationRules = async (nextSettings: OutreachAutomationSettings) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setSavingAutomation(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/sequences", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(nextSettings),
+      }, 12_000);
+      const parsed = await readApiJson<{ settings?: OutreachAutomationSettings; message?: string }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not save automation rules.");
+      }
+      if (parsed.data.settings) setAutomationSettings(parsed.data.settings);
+      setSettingsMessage(parsed.data.message || "Automation rules saved.");
+      showToast(parsed.data.message || "Automation rules saved.");
+    } catch (error) {
+      setIntegrationError(sanitizeUiError(error, "Could not save automation rules."));
+    } finally {
+      setSavingAutomation(false);
+    }
+  };
+
+  const refreshQueueSummary = async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setQueueLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/outreach/queue", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      }, 10_000);
+      const parsed = await readApiJson<QueueSummaryState>(response);
+      if (parsed.ok && typeof parsed.data.whatsappQueued === "number") {
+        setQueueSummary(parsed.data as QueueSummaryState);
+      }
+    } finally {
+      setQueueLoading(false);
+    }
+  };
+
+  const runQueueControlAction = async (action: "pause" | "resume" | "cancel_queued") => {
+    const user = auth.currentUser;
+    if (!user || queueActing) return;
+    setQueueActing(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/outreach/queue", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action }),
+      }, 15_000);
+      const parsed = await readApiJson<QueueSummaryState & { message?: string }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Queue control action failed.");
+      }
+      if (typeof parsed.data.whatsappQueued === "number") {
+        setQueueSummary(parsed.data as QueueSummaryState);
+      }
+      showToast(parsed.data.message || "Queue updated.");
+      if (action === "cancel_queued") {
+        void refreshWorkspaceLeads(token, true);
+      }
+    } catch (error) {
+      setPaymentError(sanitizeUiError(error, "Queue control action failed."));
+    } finally {
+      setQueueActing(false);
+    }
+  };
+
+  const saveBillingGstinDetails = async (payload: {
+    billingCompany: string;
+    gstin: string;
+    billingAddress: string;
+  }) => {
+    const user = auth.currentUser;
+    if (!user || billingSaving) return;
+    setBillingSaving(true);
+    setProfileError("");
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/profile", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      }, 10_000);
+      const parsed = await readApiJson<{
+        billingCompany?: string | null;
+        gstin?: string | null;
+        billingAddress?: string | null;
+      }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Billing details could not be saved.");
+      }
+      setBillingCompany(parsed.data.billingCompany || "");
+      setBillingGstin(parsed.data.gstin || "");
+      setBillingAddress(parsed.data.billingAddress || "");
+      setSettingsMessage("Billing & GSTIN details saved.");
+      showToast("Billing & GSTIN details saved.");
+    } catch (error) {
+      setProfileError(sanitizeUiError(error, "Billing details could not be saved."));
+    } finally {
+      setBillingSaving(false);
+    }
+  };
+
+  const applyReferralCodeHandler = async (code: string) => {
+    const user = auth.currentUser;
+    if (!user || referralApplying) return;
+    setReferralApplying(true);
+    setCouponMessage("");
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/wallet/referral", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ code }),
+      }, 12_000);
+      const parsed = await readApiJson<{
+        message?: string;
+        summary?: ReferralSummaryView;
+      }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not apply referral code.");
+      }
+      if (parsed.data.summary) setReferralSummary(parsed.data.summary);
+      showToast(parsed.data.message || "Referral code applied.");
+    } catch (error) {
+      setPaymentError(sanitizeUiError(error, "Could not apply referral code."));
+    } finally {
+      setReferralApplying(false);
+    }
+  };
+
+  const downloadGstInvoice = async (txId: string) => {
+    const user = auth.currentUser;
+    if (!user || !txId) return;
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout(
+        `/api/wallet/invoice?txId=${encodeURIComponent(txId)}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        },
+        15_000,
+      );
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error((err as { error?: string }).error || "Could not open invoice.");
+      }
+      const html = await response.text();
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const win = window.open(url, "_blank", "noopener,noreferrer");
+      if (!win) {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `leadglut-invoice-${txId.slice(-8)}.html`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (error) {
+      setPaymentError(sanitizeUiError(error, "Could not open GST invoice."));
     }
   };
 
@@ -5503,6 +6172,8 @@ export default function Home() {
         lead.email,
         lead.instagram,
         lead.category,
+        lead.crmNotes,
+        lead.lastReplyText,
       ]
         .filter(Boolean)
         .join(" ")
@@ -5511,6 +6182,10 @@ export default function Home() {
     }
     if (savedLeadCategory !== "all" && normalizeLeadCategoryLabel(lead) !== savedLeadCategory) {
       return false;
+    }
+    if (savedLeadStageFilter !== "all") {
+      const currentStage = lead.crmStage || (lead.whatsappReplied ? "replied" : (isLeadConnected(lead) || isLeadSmsSent(lead) || isLeadEmailSent(lead) ? "contacted" : "new"));
+      if (currentStage !== savedLeadStageFilter) return false;
     }
     if (savedLeadFilter === "whatsapp_sent") return isLeadConnected(lead);
     if (savedLeadFilter === "ig_active") {
@@ -5523,8 +6198,46 @@ export default function Home() {
     if (savedLeadFilter === "ready") {
       return !isLeadConnected(lead) || (Boolean(lead.instagram) && !isLeadFollowed(lead));
     }
+    if (savedLeadFilter === "replied") {
+      return Boolean(lead.whatsappReplied || lead.crmStage === "replied");
+    }
+    if (savedLeadFilter === "followup") {
+      const due = isFollowUpDue(lead.followUpAt);
+      return due === "overdue" || due === "today" || lead.crmStage === "followup";
+    }
+    if (savedLeadFilter === "no_website") {
+      const audit = auditLeadWebsite(lead.website, lead.instagram);
+      return audit.tag === "no_website" || audit.tag === "social_only";
+    }
     return true;
   });
+
+  const savedTotalPages = savedPageSize > 0
+    ? Math.max(1, Math.ceil(filteredSavedLeads.length / savedPageSize))
+    : 1;
+  const safeSavedPage = Math.min(savedPage, savedTotalPages);
+  const paginatedSavedLeads = savedPageSize > 0
+    ? filteredSavedLeads.slice((safeSavedPage - 1) * savedPageSize, safeSavedPage * savedPageSize)
+    : filteredSavedLeads;
+
+  const isTelecallerSeat = workspaceContext.isSubAccount && workspaceContext.role === "telecaller";
+  const repliedLeadCount = savedLeads.filter((lead) => Boolean(lead.whatsappReplied || lead.crmStage === "replied")).length;
+  const followupDueCount = savedLeads.filter((lead) => {
+    const due = isFollowUpDue(lead.followUpAt);
+    return due === "overdue" || due === "today" || lead.crmStage === "followup";
+  }).length;
+  const selectUncontactedSavedLeads = () => {
+    const ids = filteredSavedLeads
+      .filter((lead) => Boolean(lead?.id) && !isLeadConnected(lead) && !isLeadSmsSent(lead) && !isLeadEmailSent(lead))
+      .map((lead) => lead.id);
+    setSelectedSavedLeadIds(Array.from(new Set(ids)));
+    showToast(ids.length > 0 ? `Selected ${ids.length} uncontacted lead(s).` : "No uncontacted leads match the current filter.");
+  };
+  const selectAllMatchingSavedLeads = () => {
+    const ids = filteredSavedLeads.map((lead) => lead?.id).filter((id): id is string => Boolean(id));
+    setSelectedSavedLeadIds(ids);
+    showToast(`Selected all ${ids.length} matching lead(s).`);
+  };
 
   const selectedSavedLeadSet = new Set(selectedSavedLeadIds);
   const visibleSelectableIds = filteredSavedLeads
@@ -5652,12 +6365,20 @@ export default function Home() {
               </span>
               <span>
                 <strong>{workspaceTitle}</strong>
-                <small>{businessName ? "Business workspace" : "Personal workspace"}</small>
+                <small>
+                  {isTelecallerSeat
+                    ? `Telecaller (${workspaceContext.ownerBusinessName || "Team"})`
+                    : businessName
+                      ? "Business workspace"
+                      : "Personal workspace"}
+                </small>
               </span>
               <span className="chevron">⌄</span>
             </div>
             <nav className="side-nav" aria-label="Dashboard navigation">
-              {navItems.map(({ label, icon: Icon }) => (
+              {navItems
+                .filter(({ label }) => !isTelecallerSeat || ["Overview", "Saved leads"].includes(label))
+                .map(({ label, icon: Icon }) => (
                 <button
                   className={
                     activeNav === label
@@ -5771,6 +6492,25 @@ export default function Home() {
                   </span>
                 </button>
                 <button
+                  type="button"
+                  className="macos-control queue-pill-btn"
+                  aria-label="Open Outreach Queue Monitor"
+                  title="Monitor & pause queued WhatsApp / SMS / Instagram tasks"
+                  onClick={() => {
+                    setQueueModalOpen(true);
+                    void refreshQueueSummary();
+                  }}
+                >
+                  <Activity size={14} />
+                  <span>
+                    {queueSummary?.paused
+                      ? "Queue Paused"
+                      : queueSummary?.totalQueued
+                        ? `Queue (${queueSummary.totalQueued})`
+                        : "Queue"}
+                  </span>
+                </button>
+                <button
                   className="icon-button macos-control"
                   aria-label="Contact and support"
                   title="Contact and support"
@@ -5839,11 +6579,32 @@ export default function Home() {
                     <strong>{savedLeads.length}</strong>
                     <span className="stat-meta">
                       {savedLeads.length
-                        ? "Purchased for your workspace"
+                        ? `${repliedLeadCount} replied · ${followupDueCount} follow-ups`
                         : "No leads saved yet"}
                     </span>
                   </article>
                 </div>
+                <OverviewAnalyticsSection
+                  analytics={overviewAnalytics}
+                  alerts={workspaceAlerts}
+                  isTelecaller={isTelecallerSeat}
+                  onAlertAction={(target) => {
+                    if (target === "wallet") changeSection("Wallet");
+                    else if (target === "integrations") openSettingsIntegrations();
+                    else if (target === "saved_replied") {
+                      setSavedLeadFilter("replied");
+                      changeSection("Saved leads");
+                    } else if (target === "saved_followup") {
+                      setSavedLeadFilter("followup");
+                      changeSection("Saved leads");
+                    }
+                  }}
+                  onOpenLeadCrm={(leadId) => {
+                    const found = savedLeads.find((l) => l.id === leadId);
+                    if (found) setCrmModalLead(found);
+                    else changeSection("Saved leads");
+                  }}
+                />
                 <div
                   className={
                     autoLeadSettings.enabled
@@ -5939,6 +6700,16 @@ export default function Home() {
                             <b className={debit ? "debit" : "credit"}>
                               {debit ? "−" : "+"} ₹{formatHistoryRupees(item.amount)}
                             </b>
+                            {!debit && Number(item.amount) > 0 && item.id && (
+                              <button
+                                type="button"
+                                className="text-button macos-control invoice-row-btn"
+                                title="View / Print GST Tax Invoice"
+                                onClick={() => void downloadGstInvoice(item.id || "")}
+                              >
+                                <FileText size={13} /> Invoice
+                              </button>
+                            )}
                           </div>
                         );
                       })}
@@ -6478,6 +7249,20 @@ export default function Home() {
                             : ""}
                         </span>
                       )}
+                      {repliedLeadCount > 0 && (
+                        <span className="saved-summary-pill reply">
+                          Replies: {repliedLeadCount}
+                        </span>
+                      )}
+                      {filteredSavedLeads.length > 0 && (
+                        <button
+                          type="button"
+                          className="text-button macos-control export-csv-top-btn"
+                          onClick={() => void exportSavedLeadsCsv(false)}
+                        >
+                          <Download size={13} /> Export CSV
+                        </button>
+                      )}
                     </div>
                   </div>
                   {savedLeads.length > 0 && (
@@ -6487,8 +7272,11 @@ export default function Home() {
                         <input
                           className="macos-input"
                           value={savedLeadSearch}
-                          onChange={(event) => setSavedLeadSearch(event.target.value)}
-                          placeholder="Search saved leads by name, city, phone, email, or @instagram..."
+                          onChange={(event) => {
+                            setSavedLeadSearch(event.target.value);
+                            setSavedPage(1);
+                          }}
+                          placeholder="Search saved leads by name, city, phone, email, notes, or reply..."
                           aria-label="Search saved leads"
                         />
                       </label>
@@ -6497,6 +7285,9 @@ export default function Home() {
                           [
                             ["all", "All"],
                             ["ready", "Ready"],
+                            ["replied", `Hot / Replied (${repliedLeadCount})`],
+                            ["followup", `Follow-ups (${followupDueCount})`],
+                            ["no_website", "No Website"],
                             ["whatsapp_sent", "WhatsApp sent"],
                             ["ig_active", "IG queued / followed"],
                           ] as const
@@ -6507,18 +7298,24 @@ export default function Home() {
                             role="tab"
                             aria-selected={savedLeadFilter === filterKey}
                             className={`saved-filter-pill macos-control${savedLeadFilter === filterKey ? " active" : ""}`}
-                            onClick={() => setSavedLeadFilter(filterKey)}
+                            onClick={() => {
+                              setSavedLeadFilter(filterKey);
+                              setSavedPage(1);
+                            }}
                           >
                             {label}
                           </button>
                         ))}
                       </div>
-                      {savedCategoryOptions.length > 0 && (
-                        <div className="saved-category-bar">
+                      <div className="saved-category-bar">
+                        {savedCategoryOptions.length > 0 && (
                           <select
                             className="macos-input saved-category-select"
                             value={savedLeadCategory}
-                            onChange={(event) => setSavedLeadCategory(event.target.value)}
+                            onChange={(event) => {
+                              setSavedLeadCategory(event.target.value);
+                              setSavedPage(1);
+                            }}
                             aria-label="Filter saved leads by category"
                           >
                             <option value="all">All categories ({savedLeads.length})</option>
@@ -6528,31 +7325,127 @@ export default function Home() {
                               </option>
                             ))}
                           </select>
-                          <div className="saved-category-pills" aria-label="Quick category filter">
+                        )}
+                        <select
+                          className="macos-input saved-category-select"
+                          value={savedLeadStageFilter}
+                          onChange={(event) => {
+                            setSavedLeadStageFilter(event.target.value);
+                            setSavedPage(1);
+                          }}
+                          aria-label="Filter saved leads by CRM stage"
+                        >
+                          <option value="all">All CRM stages</option>
+                          {CRM_STAGES.map((stage) => (
+                            <option key={stage.id} value={stage.id}>
+                              Stage: {stage.label}
+                            </option>
+                          ))}
+                        </select>
+                        {userTemplates.length > 0 && (
+                          <select
+                            className="macos-input saved-category-select"
+                            value={selectedTemplateByChannel.whatsapp}
+                            onChange={(event) =>
+                              setSelectedTemplateByChannel((prev) => ({
+                                ...prev,
+                                whatsapp: event.target.value,
+                              }))
+                            }
+                            aria-label="Choose WhatsApp template"
+                          >
+                            <option value="">WA Template: Settings Default</option>
+                            {userTemplates
+                              .filter((tpl) => tpl.channel === "whatsapp")
+                              .map((tpl) => (
+                                <option key={tpl.id} value={tpl.id}>
+                                  WA: {tpl.name} ({tpl.categoryTag})
+                                </option>
+                              ))}
+                          </select>
+                        )}
+                        {userTemplates.some((tpl) => tpl.channel === "sms") && (
+                          <select
+                            className="macos-input saved-category-select"
+                            value={selectedTemplateByChannel.sms}
+                            onChange={(event) =>
+                              setSelectedTemplateByChannel((prev) => ({
+                                ...prev,
+                                sms: event.target.value,
+                              }))
+                            }
+                            aria-label="Choose SMS template"
+                          >
+                            <option value="">SMS Template: Settings Default</option>
+                            {userTemplates
+                              .filter((tpl) => tpl.channel === "sms")
+                              .map((tpl) => (
+                                <option key={tpl.id} value={tpl.id}>
+                                  SMS: {tpl.name} ({tpl.categoryTag})
+                                </option>
+                              ))}
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          className="saved-filter-pill macos-control"
+                          onClick={() => setPreviewOutreachOpen((v) => !v)}
+                        >
+                          {previewOutreachOpen ? "Hide Preview" : "Live Preview"}
+                        </button>
+                      </div>
+                      {savedCategoryOptions.length > 0 && (
+                        <div className="saved-category-pills" aria-label="Quick category filter">
+                          <button
+                            type="button"
+                            className={`saved-filter-pill macos-control${savedLeadCategory === "all" ? " active" : ""}`}
+                            onClick={() => {
+                              setSavedLeadCategory("all");
+                              setSavedPage(1);
+                            }}
+                          >
+                            All ({savedLeads.length})
+                          </button>
+                          {quickSavedCategoryOptions.map((cat) => (
                             <button
+                              key={cat.label}
                               type="button"
-                              className={`saved-filter-pill macos-control${savedLeadCategory === "all" ? " active" : ""}`}
-                              onClick={() => setSavedLeadCategory("all")}
+                              className={`saved-filter-pill macos-control${savedLeadCategory === cat.label ? " active" : ""}`}
+                              onClick={() => {
+                                setSavedLeadCategory((current) =>
+                                  current === cat.label ? "all" : cat.label,
+                                );
+                                setSavedPage(1);
+                              }}
                             >
-                              All ({savedLeads.length})
+                              {cat.label} ({cat.count})
                             </button>
-                            {quickSavedCategoryOptions.map((cat) => (
-                              <button
-                                key={cat.label}
-                                type="button"
-                                className={`saved-filter-pill macos-control${savedLeadCategory === cat.label ? " active" : ""}`}
-                                onClick={() =>
-                                  setSavedLeadCategory((current) =>
-                                    current === cat.label ? "all" : cat.label,
-                                  )
-                                }
-                              >
-                                {cat.label} ({cat.count})
-                              </button>
-                            ))}
-                          </div>
+                          ))}
                         </div>
                       )}
+                      {previewOutreachOpen && (filteredSavedLeads[0] || selectedSavedLeadObjects[0]) && (() => {
+                        const sampleLead = selectedSavedLeadObjects[0] || filteredSavedLeads[0];
+                        const waBody = getSelectedChannelTemplate("whatsapp")?.body || whatsappTemplate;
+                        const smsBody = getSelectedChannelTemplate("sms")?.body || smsTemplateBody;
+                        return (
+                          <div className="outreach-live-preview">
+                            <div className="preview-header">
+                              <strong>Live Preview for: {sampleLead.name}</strong>
+                              <small>{[sampleLead.category, sampleLead.location].filter(Boolean).join(" · ")}</small>
+                            </div>
+                            <div className="preview-columns">
+                              <div>
+                                <span>WhatsApp</span>
+                                <pre>{renderWhatsAppTemplate(waBody, sampleLead)}</pre>
+                              </div>
+                              <div>
+                                <span>SMS</span>
+                                <pre>{renderSmsTemplate(smsBody, sampleLead)}</pre>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                   {(filteredSavedLeads.length > 0 || selectedSavedLeadIds.length > 0) && (
@@ -6580,6 +7473,22 @@ export default function Home() {
                               : `Select all (${visibleSelectableIds.length})`}
                           </span>
                         </label>
+                        <button
+                          type="button"
+                          className="saved-batch-clear macos-control"
+                          onClick={selectUncontactedSavedLeads}
+                        >
+                          Select Uncontacted
+                        </button>
+                        {filteredSavedLeads.length > paginatedSavedLeads.length && (
+                          <button
+                            type="button"
+                            className="saved-batch-clear macos-control"
+                            onClick={selectAllMatchingSavedLeads}
+                          >
+                            All Matching ({filteredSavedLeads.length})
+                          </button>
+                        )}
                         {selectedSavedLeadIds.length > 0 && (
                           <button
                             type="button"
@@ -6652,27 +7561,70 @@ export default function Home() {
                             ? "Sending Emails…"
                             : `Send Email (${selectedEmailEligibleCount})`}
                         </button>
-                        <button
-                          type="button"
-                          className="lead-delete-button macos-control"
-                          onClick={() => setDeleteConfirmLeadIds([...selectedSavedLeadIds])}
-                          disabled={deletingLeads || selectedSavedLeadIds.length === 0}
-                          title={
-                            selectedSavedLeadIds.length === 0
-                              ? "Select leads to delete"
-                              : `Delete ${selectedSavedLeadIds.length} selected lead(s)`
-                          }
-                        >
-                          <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
-                          {deletingLeads
-                            ? "Deleting…"
-                            : `Delete (${selectedSavedLeadIds.length})`}
-                        </button>
+                        {selectedSavedLeadIds.length > 0 && (
+                          <button
+                            type="button"
+                            className="text-button macos-control"
+                            onClick={() => void exportSavedLeadsCsv(true)}
+                            title="Export selected leads to CSV"
+                          >
+                            <Download size={14} /> CSV ({selectedSavedLeadIds.length})
+                          </button>
+                        )}
+                        {!isTelecallerSeat && teamMembers.some((m) => m.status === "active") && selectedSavedLeadIds.length > 0 && (
+                          <div className="assign-batch-group">
+                            <select
+                              className="macos-input assign-select"
+                              value={assignTargetEmail}
+                              onChange={(event) => setAssignTargetEmail(event.target.value)}
+                              aria-label="Assign selected leads to team member"
+                            >
+                              <option value="">Assign / Unassign…</option>
+                              {teamMembers
+                                .filter((m) => m.status === "active")
+                                .map((m) => (
+                                  <option key={m.id} value={m.memberEmail}>
+                                    {m.name || m.memberEmail} ({m.role})
+                                  </option>
+                                ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="text-button macos-control"
+                              disabled={teamLoading}
+                              onClick={() => void assignSelectedLeadsToMember()}
+                            >
+                              Assign
+                            </button>
+                          </div>
+                        )}
+                        {!isTelecallerSeat && (
+                          <button
+                            type="button"
+                            className="lead-delete-button macos-control"
+                            onClick={() => setDeleteConfirmLeadIds([...selectedSavedLeadIds])}
+                            disabled={deletingLeads || selectedSavedLeadIds.length === 0}
+                            title={
+                              selectedSavedLeadIds.length === 0
+                                ? "Select leads to delete"
+                                : `Delete ${selectedSavedLeadIds.length} selected lead(s)`
+                            }
+                          >
+                            <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
+                            {deletingLeads
+                              ? "Deleting…"
+                              : `Delete (${selectedSavedLeadIds.length})`}
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
                   <div className="saved-leads-list">
-                    {filteredSavedLeads.filter((lead) => Boolean(lead?.id)).map((lead) => {
+                    {paginatedSavedLeads.filter((lead) => Boolean(lead?.id)).map((lead) => {
+                      const websiteAudit = auditLeadWebsite(lead.website, lead.instagram);
+                      const leadStageId = lead.crmStage || (lead.whatsappReplied ? "replied" : (isLeadConnected(lead) || isLeadSmsSent(lead) || isLeadEmailSent(lead) ? "contacted" : "new"));
+                      const followDue = isFollowUpDue(lead.followUpAt);
+                      const telHref = buildTelHref(lead.phone);
                       const igDisplay = lead.instagram
                         ? lead.instagram
                             .replace(/^https?:\/\/(www\.|m\.)?instagram\.com\//i, "@")
@@ -6708,6 +7660,29 @@ export default function Home() {
                                   {[lead.work, lead.location].filter(Boolean).join(" · ")}
                                 </span>
                               )}
+                              <span className={`crm-stage-pill stage-${leadStageId}`}>
+                                {stageLabel(leadStageId)}
+                              </span>
+                              {websiteAudit.tag !== "has_website" && (
+                                <span className={`audit-pill ${websiteAudit.tag}`}>
+                                  {websiteAudit.label}
+                                </span>
+                              )}
+                              {followDue && (
+                                <span className={`due-badge ${followDue}`}>
+                                  <Calendar size={10} />{" "}
+                                  {followDue === "overdue"
+                                    ? "Follow-up Overdue"
+                                    : followDue === "today"
+                                      ? "Follow-up Today"
+                                      : `Follow-up ${new Date(lead.followUpAt || "").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`}
+                                </span>
+                              )}
+                              {lead.assignedToName && (
+                                <span className="assigned-seat-pill">
+                                  @{lead.assignedToName}
+                                </span>
+                              )}
                             </div>
                             <div className="saved-lead-contacts">
                               <span className="saved-meta-chip phone">
@@ -6728,6 +7703,17 @@ export default function Home() {
                                 </span>
                               )}
                             </div>
+                            {lead.whatsappReplied && lead.lastReplyText && (
+                              <div className="lead-reply-snippet">
+                                <MessageCircle size={12} />{" "}
+                                <strong>Reply:</strong> &ldquo;{lead.lastReplyText}&rdquo;
+                              </div>
+                            )}
+                            {lead.crmNotes && (
+                              <p className="lead-crm-note-preview">
+                                Note: {lead.crmNotes}
+                              </p>
+                            )}
                             {lead.smsError &&
                               ["failed", "retrying", "uncertain"].includes(lead.smsStatus || "") && (
                                 <p
@@ -6740,6 +7726,14 @@ export default function Home() {
                           </div>
                         </div>
                         <div className="saved-lead-actions">
+                        <button
+                          type="button"
+                          className="crm-open-button macos-control"
+                          onClick={() => setCrmModalLead(lead)}
+                          title="Open CRM stage, notes, call logger & follow-up date"
+                        >
+                          CRM
+                        </button>
                         {isLeadConnected(lead) ? (
                           <span className="contacted-badge">✓ Connected</span>
                         ) : lead.contactStatus === "uncertain" ? (
@@ -6948,17 +7942,63 @@ export default function Home() {
                                 </button>
                               )}
                               <div className="lead-menu-divider" role="separator" />
+                              {telHref && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenLeadMenuId(null);
+                                    void quickUpdateLeadsCrm(
+                                      [lead.id],
+                                      { lastCallOutcome: "connected", logCall: true },
+                                      "Opening phone dialer…",
+                                    );
+                                    window.location.href = telHref;
+                                  }}
+                                >
+                                  <Phone size={13} strokeWidth={1.8} /> Call now
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 role="menuitem"
-                                className="lead-menu-danger"
                                 onClick={() => {
                                   setOpenLeadMenuId(null);
-                                  setDeleteConfirmLeadIds([lead.id]);
+                                  setCrmModalLead(lead);
                                 }}
                               >
-                                <Trash2 size={13} strokeWidth={1.8} /> Delete lead
+                                <Calendar size={13} strokeWidth={1.8} /> Edit CRM & Follow-up
                               </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setOpenLeadMenuId(null);
+                                  void quickUpdateLeadsCrm(
+                                    [lead.id],
+                                    { crmStage: "won", markReplyRead: true },
+                                    `${lead.name} marked as Deal Won.`,
+                                  );
+                                }}
+                              >
+                                <Check size={13} strokeWidth={1.8} /> Mark Deal Won
+                              </button>
+                              {!isTelecallerSeat && (
+                                <>
+                                  <div className="lead-menu-divider" role="separator" />
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="lead-menu-danger"
+                                    onClick={() => {
+                                      setOpenLeadMenuId(null);
+                                      setDeleteConfirmLeadIds([lead.id]);
+                                    }}
+                                  >
+                                    <Trash2 size={13} strokeWidth={1.8} /> Delete lead
+                                  </button>
+                                </>
+                              )}
                             </div>
                           )}
                         </div>
@@ -6979,10 +8019,52 @@ export default function Home() {
                             setSavedLeadSearch("");
                             setSavedLeadFilter("all");
                             setSavedLeadCategory("all");
+                            setSavedLeadStageFilter("all");
+                            setSavedPage(1);
                           }}
                         >
                           Show all saved leads <span>→</span>
                         </button>
+                      </div>
+                    )}
+                    {filteredSavedLeads.length > 25 && (
+                      <div className="saved-pagination-bar macos-card">
+                        <div className="pagination-info">
+                          Page {safeSavedPage} of {savedTotalPages} · Showing {paginatedSavedLeads.length} of{" "}
+                          {filteredSavedLeads.length}
+                        </div>
+                        <div className="pagination-controls">
+                          <select
+                            className="macos-input pagination-size-select"
+                            value={savedPageSize}
+                            onChange={(e) => {
+                              setSavedPageSize(Number(e.target.value));
+                              setSavedPage(1);
+                            }}
+                            aria-label="Leads per page"
+                          >
+                            <option value={25}>25 / page</option>
+                            <option value={50}>50 / page</option>
+                            <option value={100}>100 / page</option>
+                            <option value={0}>Show All</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="text-button macos-control"
+                            disabled={safeSavedPage <= 1 || savedPageSize === 0}
+                            onClick={() => setSavedPage((p) => Math.max(1, p - 1))}
+                          >
+                            ← Prev
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button macos-control"
+                            disabled={safeSavedPage >= savedTotalPages || savedPageSize === 0}
+                            onClick={() => setSavedPage((p) => Math.min(savedTotalPages, p + 1))}
+                          >
+                            Next →
+                          </button>
+                        </div>
                       </div>
                     )}
                     {savedLeads.length === 0 && (
@@ -7302,6 +8384,12 @@ export default function Home() {
                         <em className="coupon-message">{couponMessage}</em>
                       )}
                     </form>
+                    <ReferralWalletCard
+                      referral={referralSummary}
+                      applying={referralApplying}
+                      onApplyCode={applyReferralCodeHandler}
+                      onCopyCode={copyLeadValue}
+                    />
                   </div>
                   {paymentError && <p className="auth-error">{paymentError}</p>}
                   <div className="history-card panel wallet-activity-card macos-card">
@@ -7338,6 +8426,16 @@ export default function Home() {
                             <b className={debit ? "debit" : "credit"}>
                               {debit ? "−" : "+"} ₹{formatHistoryRupees(item.amount)}
                             </b>
+                            {!debit && Number(item.amount) > 0 && item.id && (
+                              <button
+                                type="button"
+                                className="text-button macos-control invoice-row-btn"
+                                title="View / Print GST Tax Invoice"
+                                onClick={() => void downloadGstInvoice(item.id || "")}
+                              >
+                                <FileText size={13} /> Invoice
+                              </button>
+                            )}
                           </div>
                         );
                       })}
@@ -7510,9 +8608,29 @@ export default function Home() {
                           <input type="checkbox" />
                         </label>
                       </div>
+                      {!isTelecallerSeat && (
+                        <BillingGstinCard
+                          key={`${billingCompany}-${billingGstin}`}
+                          billingCompany={billingCompany}
+                          gstin={billingGstin}
+                          billingAddress={billingAddress}
+                          saving={billingSaving}
+                          onSave={saveBillingGstinDetails}
+                        />
+                      )}
+                      <TeamManagementCard
+                        members={teamMembers}
+                        loading={teamLoading}
+                        isSubAccount={workspaceContext.isSubAccount}
+                        workspaceRole={workspaceContext.role}
+                        ownerBusinessName={workspaceContext.ownerBusinessName}
+                        onInvite={inviteTeamMember}
+                        onRemove={revokeTeamMember}
+                      />
                     </div>
                   )}
                   {settingsTab === "outreach" && (
+                    <>
                     <div className="settings-grid">
                       <div className="settings-card macos-card whatsapp-template-card">
                         <span className="panel-kicker">WhatsApp outreach</span>
@@ -7664,6 +8782,18 @@ export default function Home() {
                         </button>
                       </div>
                     </div>
+                    <OutreachTemplatesPanel
+                      key={`${automationSettings.smartFallbackEnabled}-${automationSettings.autoSequenceEnabled}-${automationSettings.respectSendWindow}-${automationSettings.lowBalanceAlertRupees}`}
+                      templates={userTemplates}
+                      automation={automationSettings}
+                      savingTemplate={savingTemplate}
+                      savingAutomation={savingAutomation}
+                      isTelecaller={isTelecallerSeat}
+                      onSaveTemplate={saveOutreachTemplateItem}
+                      onDeleteTemplate={deleteOutreachTemplateItem}
+                      onSaveAutomation={saveOutreachAutomationRules}
+                    />
+                  </>
                   )}
                   {settingsTab === "integrations" && (
                     <div className="settings-integrations-grid">
@@ -9756,6 +10886,22 @@ export default function Home() {
                 </div>
               </div>
             )}
+            <LeadCrmModal
+              key={crmModalLead?.id || "closed-crm"}
+              lead={crmModalLead}
+              saving={crmSaving}
+              onClose={() => setCrmModalLead(null)}
+              onSave={saveLeadCrmUpdate}
+            />
+            <OutreachQueueModal
+              open={queueModalOpen}
+              loading={queueLoading}
+              acting={queueActing}
+              summary={queueSummary}
+              onClose={() => setQueueModalOpen(false)}
+              onRefresh={refreshQueueSummary}
+              onAction={runQueueControlAction}
+            />
           </section>
           {toast && (
             <div className="app-toast" role="status">

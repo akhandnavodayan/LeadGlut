@@ -8,6 +8,7 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { recordSuspiciousActivity } from "../../../../lib/security-activity";
 import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
 
 export async function POST(request: NextRequest) {
@@ -98,6 +99,9 @@ export async function POST(request: NextRequest) {
       gatewayAmountPaise: paymentAmountPaise,
       gatewayCurrency: payment.currency,
     });
+    if (result.credited) {
+      await settleReferralOnFirstTopup(db, user.uid).catch(() => undefined);
+    }
     invalidateCachePrefix("admin:");
     return NextResponse.json({
       balance: result.balancePaise / 100,

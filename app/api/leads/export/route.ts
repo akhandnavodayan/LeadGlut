@@ -1,0 +1,78 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "../../../../lib/api-auth";
+import { resolveApiError } from "../../../../lib/api-errors";
+import { adminServices } from "../../../../lib/firebase-admin";
+import { buildLeadsCsv } from "../../../../lib/lead-export";
+import { listSavedLeadsWithFallback } from "../../../../lib/leads-store";
+import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { resolveWorkspaceForUser } from "../../../../lib/team-store";
+
+export const runtime = "nodejs";
+
+async function buildCsvResponse(request: NextRequest, leadIds?: string[]) {
+  const user = await requireUser(request, { allowQuotaFallback: true });
+  const rate = enforceRateLimit(`leads-export:${user.uid}`, 30, 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many export requests. Please wait a minute." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
+    );
+  }
+
+  const { db } = adminServices();
+  const workspace = await resolveWorkspaceForUser(db, user);
+  const saved = await listSavedLeadsWithFallback(db, workspace.workspaceOwnerUid, {
+    fresh: true,
+    ...(workspace.isSubAccount && workspace.role === "telecaller"
+      ? { assignedToUid: user.uid, assignedToEmail: workspace.actorEmail }
+      : {}),
+  });
+
+  const selectedSet = Array.isArray(leadIds) && leadIds.length > 0
+    ? new Set(leadIds.map((id) => String(id).trim()).filter(Boolean))
+    : null;
+  const rows = selectedSet
+    ? saved.leads.filter((lead) => selectedSet.has(String(lead.id)))
+    : saved.leads;
+
+  const csvContent = buildLeadsCsv(rows);
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const fileName = `leadglut-leads-${dateStamp}.csv`;
+
+  return new NextResponse(csvContent, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${fileName}"`,
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    return await buildCsvResponse(request);
+  } catch (error) {
+    const resolved = resolveApiError(error, "Could not export leads.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = (await request.json().catch(() => ({}))) as { leadIds?: unknown };
+    const leadIds = Array.isArray(body.leadIds)
+      ? body.leadIds.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 500)
+      : undefined;
+    return await buildCsvResponse(request, leadIds);
+  } catch (error) {
+    const resolved = resolveApiError(error, "Could not export leads.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
+  }
+}

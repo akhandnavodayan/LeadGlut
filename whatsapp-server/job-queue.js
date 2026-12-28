@@ -223,7 +223,7 @@ async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idemp
   return { jobId, status: "queued", attemptCount: 0, reused: false };
 }
 
-async function claimNextWhatsAppJobMongo(mongoDb, workerId, now = new Date(), leaseMs = 120000) {
+async function claimNextWhatsAppJobMongo(mongoDb, workerId, now = new Date(), leaseMs = 120000, skipUserIds = null) {
   const jobsCol = mongoDb.collection("whatsapp_send_jobs");
   const candidates = await jobsCol
     .find({ status: { $in: ["queued", "retrying", "running", "sending"] } })
@@ -232,6 +232,7 @@ async function claimNextWhatsAppJobMongo(mongoDb, workerId, now = new Date(), le
     .toArray();
 
   for (const current of candidates) {
+    if (skipUserIds && skipUserIds.has(current.userId)) continue;
     const jobId = String(current.id || current._id || "");
     if (!jobId) continue;
     const nextAttemptAt = asDate(current.nextAttemptAt);
@@ -311,9 +312,9 @@ async function claimNextWhatsAppJobMongo(mongoDb, workerId, now = new Date(), le
   return null;
 }
 
-async function claimNextWhatsAppJob(db, workerId, now = new Date(), leaseMs = 120000, { mongoDb = null, allowFirestore = true } = {}) {
+async function claimNextWhatsAppJob(db, workerId, now = new Date(), leaseMs = 120000, { mongoDb = null, allowFirestore = true, skipUserIds = null } = {}) {
   if (mongoDb) {
-    const mongoClaimed = await claimNextWhatsAppJobMongo(mongoDb, workerId, now, leaseMs);
+    const mongoClaimed = await claimNextWhatsAppJobMongo(mongoDb, workerId, now, leaseMs, skipUserIds);
     if (mongoClaimed) return mongoClaimed;
   }
   if (!db || !allowFirestore) return null;

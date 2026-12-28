@@ -77,6 +77,13 @@ function mergeOutreachSavedRecords(
     base.instagramError = null;
   }
 
+  if (mongoDoc.whatsappReplied || fsDoc.whatsappReplied) {
+    base.whatsappReplied = true;
+    base.whatsappRepliedAt = pickPreferredSavedValue(mongoDoc.whatsappRepliedAt, fsDoc.whatsappRepliedAt);
+    base.lastReplyText = pickPreferredSavedValue(mongoDoc.lastReplyText, fsDoc.lastReplyText) ?? null;
+    base.lastReplyAt = pickPreferredSavedValue(mongoDoc.lastReplyAt, fsDoc.lastReplyAt);
+  }
+
   return base;
 }
 
@@ -240,11 +247,15 @@ export async function listAvailableLeadsWithFallback(db: FirestoreDb, options: {
   });
 }
 
-export async function listSavedLeadsWithFallback(db: FirestoreDb, uid: string, options: { fresh?: boolean } = {}) {
+export async function listSavedLeadsWithFallback(
+  db: FirestoreDb,
+  uid: string,
+  options: { fresh?: boolean; assignedToUid?: string | null; assignedToEmail?: string | null } = {},
+) {
   if (options.fresh) {
     invalidateCachePrefix(`leads:saved:${uid}`);
   }
-  return getOrLoadCached(`leads:saved:${uid}`, 8_000, async () => {
+  const baseResult = await getOrLoadCached(`leads:saved:${uid}`, 8_000, async () => {
     const savedById = new Map<string, StoreRecord>();
     const ownedById = new Map<string, StoreRecord>();
     let mongoHasSaved = false;
@@ -420,6 +431,21 @@ export async function listSavedLeadsWithFallback(db: FirestoreDb, uid: string, o
         instagramInProgress: Boolean(!instagramFollowedAt && !["followed", "requested"].includes(String(instagramStatus || "")) && saved?.instagramInProgress === true),
         instagramTargetHandle: saved?.instagramTargetHandle || null,
         instagramError: saved?.instagramError || null,
+        crmStage: typeof saved?.crmStage === "string" && saved.crmStage ? saved.crmStage : (saved?.whatsappReplied ? "replied" : (contactedAt || smsSentAt || emailedAt ? "contacted" : "new")),
+        crmNotes: typeof saved?.crmNotes === "string" ? saved.crmNotes : "",
+        followUpAt: toIsoOrNull(saved?.followUpAt),
+        lastCallOutcome: typeof saved?.lastCallOutcome === "string" ? saved.lastCallOutcome : null,
+        lastCallAt: toIsoOrNull(saved?.lastCallAt),
+        callCount: Number(saved?.callCount ?? 0) || 0,
+        whatsappReplied: Boolean(saved?.whatsappReplied),
+        whatsappRepliedAt: toIsoOrNull(saved?.whatsappRepliedAt),
+        lastReplyText: typeof saved?.lastReplyText === "string" ? saved.lastReplyText : null,
+        lastReplyAt: toIsoOrNull(saved?.lastReplyAt),
+        unreadReply: Boolean(saved?.unreadReply),
+        assignedToUid: typeof saved?.assignedToUid === "string" ? saved.assignedToUid : null,
+        assignedToEmail: typeof saved?.assignedToEmail === "string" ? saved.assignedToEmail : null,
+        assignedToName: typeof saved?.assignedToName === "string" ? saved.assignedToName : null,
+        purchasedAt: toIsoOrNull(purchasedAt),
         _sortMs: sortMs,
       };
       records.push(record);
@@ -705,6 +731,23 @@ export async function listSavedLeadsWithFallback(db: FirestoreDb, uid: string, o
       },
     };
   });
+
+  if (!options.assignedToUid && !options.assignedToEmail) {
+    return baseResult;
+  }
+
+  const targetEmail = options.assignedToEmail?.trim().toLowerCase() || "";
+  return {
+    ...baseResult,
+    leads: baseResult.leads.filter((lead) => {
+      const matchUid = options.assignedToUid && lead.assignedToUid === options.assignedToUid;
+      const matchEmail =
+        targetEmail &&
+        typeof lead.assignedToEmail === "string" &&
+        lead.assignedToEmail.trim().toLowerCase() === targetEmail;
+      return Boolean(matchUid || matchEmail);
+    }),
+  };
 }
 
 export async function importAdminLeadsToStores(
@@ -895,12 +938,13 @@ export async function deleteSavedLeadsWithFallback(
   }
 
   if (isMongoConfigured()) {
-    const [savedCol, leadsCol, waJobsCol, gmJobsCol, igJobsCol] = await Promise.all([
+    const [savedCol, leadsCol, waJobsCol, gmJobsCol, igJobsCol, seqCol] = await Promise.all([
       tryMongoCollection("saved_leads"),
       tryMongoCollection("leads"),
       tryMongoCollection("whatsapp_send_jobs"),
       tryMongoCollection("google_messages_jobs"),
       tryMongoCollection("instagram_follow_jobs"),
+      tryMongoCollection("outreach_sequences"),
     ]);
     await Promise.all([
       savedCol
@@ -941,6 +985,14 @@ export async function deleteSavedLeadsWithFallback(
             )
             .catch(() => undefined)
         : Promise.resolve(),
+      seqCol
+        ? seqCol
+            .updateMany(
+              { userId: uid, leadId: { $in: deletedIds }, status: "active" },
+              { $set: { status: "cancelled", stoppedReason: "lead_deleted", updatedAt: now } },
+            )
+            .catch(() => undefined)
+        : Promise.resolve(),
     ]);
   }
 
@@ -973,4 +1025,138 @@ export async function deleteSavedLeadsWithFallback(
 
   invalidateCachePrefix(`leads:saved:${uid}`);
   return { deletedIds, deletedCount: deletedIds.length, quotaDegraded };
+}
+
+export async function updateSavedLeadsCrmWithFallback(
+  db: FirestoreDb,
+  uid: string,
+  params: {
+    leadIds: string[];
+    crmStage?: string;
+    crmNotes?: string;
+    followUpAt?: string | null;
+    lastCallOutcome?: string | null;
+    logCall?: boolean;
+    markReplyRead?: boolean;
+    assignedToUid?: string | null;
+    assignedToEmail?: string | null;
+    assignedToName?: string | null;
+    restrictToActor?: { actorUid: string; actorEmail: string | null } | null;
+  },
+  now = new Date(),
+) {
+  const uniqueIds = [...new Set(params.leadIds.map((id) => id.trim()).filter(Boolean))].slice(0, 200);
+  if (!uniqueIds.length) {
+    return { updatedIds: [] as string[], updatedCount: 0, quotaDegraded: false };
+  }
+
+  const savedResult = await listSavedLeadsWithFallback(db, uid, {
+    fresh: true,
+    ...(params.restrictToActor
+      ? {
+          assignedToUid: params.restrictToActor.actorUid,
+          assignedToEmail: params.restrictToActor.actorEmail,
+        }
+      : {}),
+  });
+  const ownedMap = new Map(savedResult.leads.map((lead) => [String(lead.id), lead]));
+  const targetIds = uniqueIds.filter((id) => ownedMap.has(id));
+  if (!targetIds.length) {
+    return { updatedIds: [] as string[], updatedCount: 0, quotaDegraded: false };
+  }
+
+  const updateFields: Record<string, unknown> = { updatedAt: now };
+  if (params.crmStage !== undefined) {
+    updateFields.crmStage = params.crmStage;
+  }
+  if (params.crmNotes !== undefined) {
+    updateFields.crmNotes = params.crmNotes;
+  }
+  if (params.followUpAt !== undefined) {
+    updateFields.followUpAt = params.followUpAt ? new Date(params.followUpAt) : null;
+  }
+  if (params.lastCallOutcome !== undefined) {
+    updateFields.lastCallOutcome = params.lastCallOutcome;
+    updateFields.lastCallAt = now;
+  }
+  if (params.markReplyRead) {
+    updateFields.unreadReply = false;
+  }
+  if (params.assignedToUid !== undefined) {
+    updateFields.assignedToUid = params.assignedToUid;
+  }
+  if (params.assignedToEmail !== undefined) {
+    updateFields.assignedToEmail = params.assignedToEmail;
+  }
+  if (params.assignedToName !== undefined) {
+    updateFields.assignedToName = params.assignedToName;
+  }
+
+  if (isMongoConfigured()) {
+    const [savedCol, seqCol] = await Promise.all([
+      tryMongoCollection("saved_leads"),
+      tryMongoCollection("outreach_sequences"),
+    ]);
+    if (savedCol) {
+      await savedCol.bulkWrite(
+        targetIds.map((id) => ({
+          updateOne: {
+            filter: { _id: `${uid}:${id}` } as never,
+            update: {
+              $set: {
+                userId: uid,
+                leadId: id,
+                id,
+                ...updateFields,
+              },
+              ...(params.logCall ? { $inc: { callCount: 1 } } : {}),
+              $setOnInsert: { createdAt: now },
+            },
+            upsert: true,
+          },
+        })),
+        { ordered: false },
+      ).catch(() => undefined);
+    }
+    if (seqCol && (params.crmStage === "won" || params.crmStage === "not_interested")) {
+      await seqCol
+        .updateMany(
+          { userId: uid, leadId: { $in: targetIds }, status: "active" },
+          { $set: { status: "stopped", stoppedReason: `stage_${params.crmStage}`, updatedAt: now } },
+        )
+        .catch(() => undefined);
+    }
+  }
+
+  let quotaDegraded = false;
+  if (!isFirestoreQuotaOpen()) {
+    try {
+      const userRef = db.collection("users").doc(uid);
+      for (let i = 0; i < targetIds.length; i += 200) {
+        const chunk = targetIds.slice(i, i + 200);
+        const batch = db.batch();
+        for (const id of chunk) {
+          const currentCallCount = Number(ownedMap.get(id)?.callCount ?? 0);
+          batch.set(
+            userRef.collection("savedLeads").doc(id),
+            {
+              ...updateFields,
+              ...(params.logCall ? { callCount: currentCallCount + 1 } : {}),
+            },
+            { merge: true },
+          );
+        }
+        await runFirestoreWithGuard(() => batch.commit(), 3000);
+      }
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        quotaDegraded = true;
+      } else {
+        throw error;
+      }
+    }
+  }
+
+  invalidateCachePrefix(`leads:saved:${uid}`);
+  return { updatedIds: targetIds, updatedCount: targetIds.length, quotaDegraded };
 }

@@ -65,6 +65,13 @@ const {
   markGoogleMessagesDeliveryStarted,
   retryOrFailGoogleMessagesJob,
 } = require("./google-messages-queue");
+const {
+  enrollLeadInOutreachSequence,
+  loadBlockedOutreachUserIds,
+  processDueOutreachSequences,
+  recordIncomingWhatsAppReply,
+  triggerSmartChannelFallback,
+} = require("./followups-service");
 
 for (const envPath of [
   path.resolve(__dirname, ".env"),
@@ -132,6 +139,7 @@ let igQueueIdleDelayMs = 3000;
 let gmQueueTimer;
 let gmQueueBusy = false;
 let gmQueueIdleDelayMs = 2500;
+let followupTimer;
 let watchdogTimer;
 
 function isFirestoreQuotaError(error) {
@@ -443,6 +451,13 @@ function createWhatsAppClient(uid, options = {}) {
       client.on("remote_session_saved", () => {
         console.info(`WhatsApp session backup saved to MongoDB for ${clientId}.`);
       });
+      client.on("message", (incomingMessage) => {
+        const currentMongoDb = activeMongoDb();
+        if (!currentMongoDb) return;
+        void recordIncomingWhatsAppReply(currentMongoDb, db, uid, incomingMessage).catch((err) => {
+          console.warn(`Incoming reply match warning for ${clientId}:`, err?.message || err);
+        });
+      });
       client.on("auth_failure", (message) => {
         if (runtime.manualUnlink) return;
         console.error(`WhatsApp authentication failed for ${clientId}:`, message);
@@ -599,13 +614,26 @@ async function processWhatsAppJob(job) {
     if (!started) return;
     deliveryStarted = true;
     const sent = await client.sendMessage(recipient._serialized, job.message);
-    await completeWhatsAppJob(db, job, sent?.id?._serialized || null, new Date(), { mongoDb: currentMongoDb });
+    const completed = await completeWhatsAppJob(db, job, sent?.id?._serialized || null, new Date(), { mongoDb: currentMongoDb });
+    if (completed && currentMongoDb) {
+      void enrollLeadInOutreachSequence(currentMongoDb, {
+        userId: job.userId,
+        leadId: job.leadId,
+        channel: "whatsapp",
+      }).catch(() => undefined);
+    }
   } catch (error) {
     await retryWhatsAppJob(db, job, error, {
       retryable: error?.retryable !== false,
       deliveryStarted,
       mongoDb: currentMongoDb,
     });
+    if (currentMongoDb && !deliveryStarted) {
+      const updatedJob = await currentMongoDb.collection("whatsapp_send_jobs").findOne({ _id: job.id }).catch(() => null);
+      if (updatedJob?.status === "failed") {
+        void triggerSmartChannelFallback(currentMongoDb, updatedJob).catch(() => undefined);
+      }
+    }
     console.error(`WhatsApp send job ${job.id} failed:`, error);
   } finally {
     clearInterval(heartbeat);
@@ -617,12 +645,13 @@ async function pollWhatsAppJobs() {
   queueBusy = true;
   try {
     const currentMongoDb = activeMongoDb();
+    const skipUserIds = currentMongoDb ? await loadBlockedOutreachUserIds(currentMongoDb) : null;
     const job = await claimNextWhatsAppJob(
       db,
       process.env.WHATSAPP_WORKER_ID || `whatsapp-${process.pid}`,
       new Date(),
       120000,
-      { mongoDb: currentMongoDb, allowFirestore: false },
+      { mongoDb: currentMongoDb, allowFirestore: false, skipUserIds },
     );
     if (job) {
       queueIdleDelayMs = 2000;
@@ -744,9 +773,13 @@ async function pollGoogleMessagesJobs() {
   let nextDelayMs = gmQueueIdleDelayMs;
   try {
     const currentMongoDb = activeMongoDb();
+    const skipUserIds = currentMongoDb ? await loadBlockedOutreachUserIds(currentMongoDb) : null;
     const claimed = await claimNextGoogleMessagesJob(
       currentMongoDb,
       process.env.WHATSAPP_WORKER_ID || `gm-${process.pid}`,
+      new Date(),
+      120_000,
+      { skipUserIds },
     );
     if (claimed?.job) {
       gmQueueIdleDelayMs = 2500;
@@ -1615,6 +1648,15 @@ async function startServer() {
   void pollWhatsAppJobs();
   void pollInstagramFollowJobs();
   void pollGoogleMessagesJobs();
+  const nextInternalUrl = process.env.NEXT_INTERNAL_URL || "http://127.0.0.1:3000";
+  followupTimer = setInterval(() => {
+    const currentMongoDb = activeMongoDb();
+    if (!currentMongoDb) return;
+    void processDueOutreachSequences(currentMongoDb, { nextInternalUrl, apiKey }).catch((err) => {
+      console.warn("Follow-up sequence runner warning:", err?.message || err);
+    });
+  }, 120_000);
+  followupTimer.unref?.();
   server = app.listen(port, host, () => {
     console.info(`WhatsApp service listening on port ${port}.`);
     console.info("WhatsApp, Instagram, and Google Messages sessions/queues are backed by MongoDB.");
@@ -1626,6 +1668,7 @@ async function shutdown(signal) {
   if (queueTimer) clearTimeout(queueTimer);
   if (igQueueTimer) clearTimeout(igQueueTimer);
   if (gmQueueTimer) clearTimeout(gmQueueTimer);
+  if (followupTimer) clearInterval(followupTimer);
   if (watchdogTimer) clearInterval(watchdogTimer);
   if (server) {
     await new Promise((resolve) => server.close(resolve));

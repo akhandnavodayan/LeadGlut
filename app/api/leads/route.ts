@@ -2,13 +2,21 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../lib/api-auth";
 import { adminServices } from "../../../lib/firebase-admin";
 import { resolveApiError } from "../../../lib/api-errors";
+import {
+  normalizeCallOutcome,
+  normalizeCrmStage,
+  normalizeFollowUpIso,
+  sanitizeCrmNotes,
+} from "../../../lib/lead-crm";
 import { enforceRateLimit } from "../../../lib/rate-limit";
 import {
   deleteSavedLeadsWithFallback,
   listAvailableLeadsWithFallback,
   listSavedLeadsWithFallback,
+  updateSavedLeadsCrmWithFallback,
 } from "../../../lib/leads-store";
 import { MAX_DELETE_BATCH_SIZE, isValidLeadId } from "../../../lib/outreach-batch";
+import { resolveWorkspaceForUser } from "../../../lib/team-store";
 
 export async function GET(request: NextRequest) {
   try {
@@ -29,11 +37,18 @@ export async function GET(request: NextRequest) {
     }
 
     if (savedOnly) {
-      const result = await listSavedLeadsWithFallback(db, user.uid, { fresh });
+      const workspace = await resolveWorkspaceForUser(db, user);
+      const result = await listSavedLeadsWithFallback(db, workspace.workspaceOwnerUid, {
+        fresh,
+        ...(workspace.isSubAccount && workspace.role === "telecaller"
+          ? { assignedToUid: user.uid, assignedToEmail: workspace.actorEmail }
+          : {}),
+      });
       return NextResponse.json(
         {
           leads: result.leads,
           instagramQuota: result.instagramQuota,
+          workspace,
           ...(result.quotaDegraded ? { quotaDegraded: true } : {}),
         },
         { headers: { "Cache-Control": "no-store" } },
@@ -57,9 +72,119 @@ export async function GET(request: NextRequest) {
   }
 }
 
+export async function PATCH(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`lead-crm:${user.uid}`, 120, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many CRM updates. Please wait a moment." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      leadId?: unknown;
+      leadIds?: unknown;
+      crmStage?: unknown;
+      crmNotes?: unknown;
+      followUpAt?: unknown;
+      lastCallOutcome?: unknown;
+      logCall?: unknown;
+      markReplyRead?: unknown;
+    };
+
+    const rawIds: unknown[] = Array.isArray(body.leadIds)
+      ? body.leadIds
+      : body.leadId !== undefined
+        ? [body.leadId]
+        : [];
+    const validIds = [...new Set(rawIds.filter(isValidLeadId).map((id) => id.trim()))];
+    if (!validIds.length) {
+      return NextResponse.json(
+        { error: "Select at least one valid saved lead to update." },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    if (validIds.length > MAX_DELETE_BATCH_SIZE) {
+      return NextResponse.json(
+        { error: `You can update up to ${MAX_DELETE_BATCH_SIZE} saved leads at once.` },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    const crmStage = body.crmStage !== undefined ? normalizeCrmStage(body.crmStage) : undefined;
+    const crmNotes = body.crmNotes !== undefined ? sanitizeCrmNotes(body.crmNotes) : undefined;
+    const followUpAt = body.followUpAt !== undefined ? normalizeFollowUpIso(body.followUpAt) : undefined;
+    const lastCallOutcome = body.lastCallOutcome !== undefined ? normalizeCallOutcome(body.lastCallOutcome) : undefined;
+    const logCall = Boolean(body.logCall || lastCallOutcome);
+    const markReplyRead = Boolean(body.markReplyRead);
+
+    if (
+      crmStage === undefined &&
+      crmNotes === undefined &&
+      followUpAt === undefined &&
+      lastCallOutcome === undefined &&
+      !logCall &&
+      !markReplyRead
+    ) {
+      return NextResponse.json({ error: "No valid CRM fields provided." }, { status: 400 });
+    }
+
+    const result = await updateSavedLeadsCrmWithFallback(db, workspace.workspaceOwnerUid, {
+      leadIds: validIds,
+      ...(crmStage !== undefined ? { crmStage } : {}),
+      ...(crmNotes !== undefined ? { crmNotes } : {}),
+      ...(followUpAt !== undefined ? { followUpAt } : {}),
+      ...(lastCallOutcome !== undefined ? { lastCallOutcome } : {}),
+      logCall,
+      markReplyRead,
+      restrictToActor:
+        workspace.isSubAccount && workspace.role === "telecaller"
+          ? { actorUid: user.uid, actorEmail: workspace.actorEmail }
+          : null,
+    });
+
+    if (result.updatedCount === 0) {
+      return NextResponse.json(
+        { error: "No accessible saved leads were found to update." },
+        { status: 404, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    return NextResponse.json(
+      {
+        updatedCount: result.updatedCount,
+        updatedIds: result.updatedIds,
+        ...(crmStage !== undefined ? { crmStage } : {}),
+        ...(crmNotes !== undefined ? { crmNotes } : {}),
+        ...(followUpAt !== undefined ? { followUpAt } : {}),
+        ...(lastCallOutcome !== undefined ? { lastCallOutcome } : {}),
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    const resolved = resolveApiError(error, "Lead CRM details could not be updated.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+
 export async function DELETE(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    if (workspace.isSubAccount && workspace.role === "telecaller") {
+      return NextResponse.json(
+        { error: "Telecaller accounts cannot delete leads from the workspace." },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const rate = enforceRateLimit(`lead-delete:${user.uid}`, 60, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
@@ -95,8 +220,7 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    const { db } = adminServices();
-    const result = await deleteSavedLeadsWithFallback(db, user.uid, validIds);
+    const result = await deleteSavedLeadsWithFallback(db, workspace.workspaceOwnerUid, validIds);
     if (result.deletedCount === 0) {
       return NextResponse.json(
         { error: "No matching saved leads were found to delete." },

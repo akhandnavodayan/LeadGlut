@@ -13,6 +13,8 @@ import {
 import { recordOutreachEvent } from "../../../../lib/outreach-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
+import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
 
 type WorkerWhatsAppResponse = {
   jobId?: string;
@@ -163,6 +165,9 @@ export async function POST(request: NextRequest) {
       idempotencyKey?: string;
       items?: unknown;
     };
+    const workspace = await resolveWorkspaceForUser(db, user);
+    const ownerUid = workspace.workspaceOwnerUid;
+    const isTelecaller = workspace.isSubAccount && workspace.role === "telecaller";
 
     if (Array.isArray(body.items)) {
       const parsedBatch = parseBatchRequestItems<
@@ -215,9 +220,21 @@ export async function POST(request: NextRequest) {
           item.code === "DAILY_WHATSAPP_LIMIT_REACHED",
         execute: async ({ leadId, value }) => {
           try {
+            if (isTelecaller) {
+              const ownership = await checkLeadOwnershipWithFallback(db, ownerUid, leadId);
+              if (!isLeadAssignedToMember(ownership.savedData, user.uid, workspace.actorEmail)) {
+                return {
+                  leadId,
+                  ok: false,
+                  status: 403,
+                  code: "NOT_ASSIGNED",
+                  error: "This lead is not assigned to your team seat.",
+                };
+              }
+            }
             const result = await enqueueWhatsAppLead({
               db,
-              userId: user.uid,
+              userId: ownerUid,
               url,
               apiKey,
               leadId,
@@ -292,13 +309,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "A valid idempotency key is required." }, { status: 400 });
     }
 
+    const cleanLeadId = body.leadId.trim();
+    if (isTelecaller) {
+      const ownership = await checkLeadOwnershipWithFallback(db, ownerUid, cleanLeadId);
+      if (!isLeadAssignedToMember(ownership.savedData, user.uid, workspace.actorEmail)) {
+        return NextResponse.json({ error: "This lead is not assigned to your team seat." }, { status: 403 });
+      }
+    }
     const { url, apiKey } = whatsappService();
     const result = await enqueueWhatsAppLead({
       db,
-      userId: user.uid,
+      userId: ownerUid,
       url,
       apiKey,
-      leadId: body.leadId.trim(),
+      leadId: cleanLeadId,
       message: body.message.trim(),
       idempotencyKey: body.idempotencyKey,
     });

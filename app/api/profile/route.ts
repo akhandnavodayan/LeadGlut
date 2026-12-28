@@ -7,6 +7,9 @@ import {
   ProfileValidationError,
   loadUserProfile,
   saveUserProfile,
+  validateBillingAddress,
+  validateBillingCompany,
+  validateBillingGstin,
   validateBusinessName,
   validateProfileDisplayName,
   validateProfilePhotoUrl,
@@ -24,6 +27,9 @@ export async function GET(request: NextRequest) {
         displayName: profile.displayName || user.name || null,
         businessName: profile.businessName ?? null,
         photoUrl: profile.photoUrl ?? null,
+        billingCompany: profile.billingCompany ?? null,
+        gstin: profile.gstin ?? null,
+        billingAddress: profile.billingAddress ?? null,
         ...(profile.quotaDegraded ? { quotaDegraded: true } : {}),
       },
       { headers: { "Cache-Control": "no-store" } },
@@ -52,12 +58,25 @@ export async function POST(request: NextRequest) {
       displayName?: unknown;
       businessName?: unknown;
       photoUrl?: unknown;
+      billingCompany?: unknown;
+      gstin?: unknown;
+      billingAddress?: unknown;
     };
     const displayName = validateProfileDisplayName(body.displayName);
     const businessName = validateBusinessName(body.businessName);
     const photoUrl = validateProfilePhotoUrl(body.photoUrl);
+    const billingCompany = validateBillingCompany(body.billingCompany);
+    const gstin = validateBillingGstin(body.gstin);
+    const billingAddress = validateBillingAddress(body.billingAddress);
 
-    if (displayName === undefined && businessName === undefined && photoUrl === undefined) {
+    if (
+      displayName === undefined &&
+      businessName === undefined &&
+      photoUrl === undefined &&
+      billingCompany === undefined &&
+      gstin === undefined &&
+      billingAddress === undefined
+    ) {
       return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
     }
 
@@ -66,6 +85,9 @@ export async function POST(request: NextRequest) {
       ...(displayName !== undefined ? { displayName } : {}),
       ...(businessName !== undefined ? { businessName } : {}),
       ...(photoUrl !== undefined ? { photoUrl } : {}),
+      ...(billingCompany !== undefined ? { billingCompany } : {}),
+      ...(gstin !== undefined ? { gstin } : {}),
+      ...(billingAddress !== undefined ? { billingAddress } : {}),
     });
 
     return NextResponse.json(
@@ -73,6 +95,9 @@ export async function POST(request: NextRequest) {
         displayName: displayName ?? user.name ?? null,
         ...(businessName !== undefined ? { businessName } : {}),
         ...(photoUrl !== undefined ? { photoUrl } : {}),
+        ...(billingCompany !== undefined ? { billingCompany } : {}),
+        ...(gstin !== undefined ? { gstin } : {}),
+        ...(billingAddress !== undefined ? { billingAddress } : {}),
         ...saveResult,
       },
       { headers: { "Cache-Control": "no-store" } },

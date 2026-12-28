@@ -19,6 +19,7 @@ import {
   checkLeadOwnershipWithFallback,
   recordOutreachEvent,
 } from "../../../../lib/outreach-store";
+import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
 
 export const runtime = "nodejs";
 
@@ -131,7 +132,10 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const { db } = adminServices();
-    const integrations = await loadUserIntegrations(db, user.uid);
+    const workspace = await resolveWorkspaceForUser(db, user);
+    const ownerUid = workspace.workspaceOwnerUid;
+    const isTelecaller = workspace.isSubAccount && workspace.role === "telecaller";
+    const integrations = await loadUserIntegrations(db, ownerUid);
     const config = integrations.privateEmail;
 
     if (Array.isArray(body.items)) {
@@ -185,9 +189,21 @@ export async function POST(request: NextRequest) {
           FATAL_EMAIL_CODES.has(item.code || ""),
         execute: async ({ leadId, value }) => {
           try {
+            if (isTelecaller) {
+              const ownership = await checkLeadOwnershipWithFallback(db, ownerUid, leadId);
+              if (!isLeadAssignedToMember(ownership.savedData, user.uid, workspace.actorEmail)) {
+                return {
+                  leadId,
+                  ok: false,
+                  status: 403,
+                  code: "NOT_ASSIGNED",
+                  error: "This lead is not assigned to your team seat.",
+                };
+              }
+            }
             const outcome = await sendSingleEmailLead({
               db,
-              userId: user.uid,
+              userId: ownerUid,
               config,
               leadId,
               rawTo: value.to,
@@ -263,10 +279,16 @@ export async function POST(request: NextRequest) {
     if (!leadId) {
       return NextResponse.json({ error: "A valid saved lead is required." }, { status: 400 });
     }
+    if (isTelecaller) {
+      const ownership = await checkLeadOwnershipWithFallback(db, ownerUid, leadId);
+      if (!isLeadAssignedToMember(ownership.savedData, user.uid, workspace.actorEmail)) {
+        return NextResponse.json({ error: "This lead is not assigned to your team seat." }, { status: 403 });
+      }
+    }
 
     const outcome = await sendSingleEmailLead({
       db,
-      userId: user.uid,
+      userId: ownerUid,
       config,
       leadId,
       rawTo: typeof body.to === "string" ? body.to : undefined,

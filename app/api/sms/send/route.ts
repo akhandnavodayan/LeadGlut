@@ -17,6 +17,7 @@ import {
   checkLeadOwnershipWithFallback,
   recordOutreachEvent,
 } from "../../../../lib/outreach-store";
+import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import {
   cleanSmsBody,
@@ -376,7 +377,10 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const { db } = adminServices();
-    const { smsConfig, encryptedSecret, useGoogleMessages } = await resolveSmsSenderContext(db, user.uid);
+    const workspace = await resolveWorkspaceForUser(db, user);
+    const ownerUid = workspace.workspaceOwnerUid;
+    const isTelecaller = workspace.isSubAccount && workspace.role === "telecaller";
+    const { smsConfig, encryptedSecret, useGoogleMessages } = await resolveSmsSenderContext(db, ownerUid);
 
     if (Array.isArray(body.items)) {
       const parsedBatch = parseBatchRequestItems<
@@ -433,9 +437,21 @@ export async function POST(request: NextRequest) {
           FATAL_SMS_CODES.has(item.code || ""),
         execute: async ({ leadId, value }) => {
           try {
+            if (isTelecaller) {
+              const ownership = await checkLeadOwnershipWithFallback(db, ownerUid, leadId);
+              if (!isLeadAssignedToMember(ownership.savedData, user.uid, workspace.actorEmail)) {
+                return {
+                  leadId,
+                  ok: false,
+                  status: 403,
+                  code: "NOT_ASSIGNED",
+                  error: "This lead is not assigned to your team seat.",
+                };
+              }
+            }
             const outcome = await dispatchSingleSmsLead({
               db,
-              userId: user.uid,
+              userId: ownerUid,
               leadId,
               rawPhone: value.rawPhone,
               text: value.text,
@@ -536,10 +552,16 @@ export async function POST(request: NextRequest) {
     if (text.length < 2) {
       return NextResponse.json({ error: "SMS message text cannot be empty." }, { status: 400 });
     }
+    if (isTelecaller) {
+      const ownership = await checkLeadOwnershipWithFallback(db, ownerUid, leadId);
+      if (!isLeadAssignedToMember(ownership.savedData, user.uid, workspace.actorEmail)) {
+        return NextResponse.json({ error: "This lead is not assigned to your team seat." }, { status: 403 });
+      }
+    }
 
     const outcome = await dispatchSingleSmsLead({
       db,
-      userId: user.uid,
+      userId: ownerUid,
       leadId,
       rawPhone: typeof body.to === "string" ? body.to : undefined,
       text,
