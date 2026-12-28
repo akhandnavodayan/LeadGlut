@@ -880,6 +880,7 @@ export default function Home() {
       phoneRecaptchaContainerRef.current.innerHTML = "";
     }
   };
+  const [finderMode, setFinderMode] = useState<"manual" | "auto">("manual");
   const [discoveryCategory, setDiscoveryCategory] = useState("");
   const [discoveryCity, setDiscoveryCity] = useState("");
   const [discoveryLimit, setDiscoveryLimit] = useState(20);
@@ -6951,138 +6952,291 @@ export default function Home() {
                 </div>
               </div>
             </OverviewPage>
-            {activeNav === "Find leads" && (
+            {activeNav === "Find leads" && (() => {
+              const isDiscoveryActive = Boolean(
+                discoveryJob && ["queued", "running", "retrying"].includes(discoveryJob.status),
+              );
+              const maxTarget = finderMode === "manual" ? 50 : 1000;
+              const targetCount =
+                Number.isFinite(discoveryLimit) && discoveryLimit > 0
+                  ? Math.min(maxTarget, Math.floor(discoveryLimit))
+                  : 1;
+              const balanceShortfall = Math.max(0, targetCount - balance);
+              const targetPresets =
+                finderMode === "manual" ? [10, 20, 35, 50] : [25, 100, 250, 500];
+              const quickNiches = [
+                "Medical Stores",
+                "Dental Clinics",
+                "Coaching Institutes",
+                "Restaurants",
+                "Gyms",
+                "Real Estate",
+                "Salons",
+              ];
+              const quickCities = [
+                "Delhi",
+                "Mumbai",
+                "Lucknow",
+                "Bengaluru",
+                "Pune",
+                "Jaipur",
+              ];
+              const hasPoolFilters =
+                Boolean(leadSearch.trim()) ||
+                leadCategory !== "All industries" ||
+                leadLocation !== "All locations";
+              return (
               <FindLeadsPage>
-                <section className="page-panel">
-                  <div className="page-hero macos-card">
-                    <span className="panel-kicker">Business discovery</span>
-                    <h2>Find local businesses automatically.</h2>
-                    <p>
-                      Enter a business category and location. We&apos;ll collect
-                      public business details and add new prospects to your
-                      available leads list.
-                    </p>
-                  </div>
-                  <div className="finder-panel panel macos-card">
-                    <div className="finder-intro">
-                      <span className="finder-illustration">
-                        <SearchGlyph size={20} />
-                      </span>
-                      <div>
-                        <h2>Build your prospect list</h2>
-                        <p>
-                          Search manually for a specific market or let the
-                          finder search multiple Indian cities.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="finder-form">
-                      <label>
-                        Business category<span>Manual search</span>
-                        <input
-                          className="macos-input"
-                          value={discoveryCategory}
-                          onChange={(event) =>
-                            setDiscoveryCategory(event.target.value)
-                          }
-                          maxLength={80}
-                          placeholder="e.g. Dental clinics, coaching centers"
-                        />
-                      </label>
-                      <label>
-                        City or location<span>Manual search</span>
-                        <input
-                          className="macos-input"
-                          value={discoveryCity}
-                          onChange={(event) =>
-                            setDiscoveryCity(event.target.value)
-                          }
-                          maxLength={80}
-                          placeholder="e.g. Pune, India"
-                        />
-                      </label>
-                      <div className="limit-row">
-                        <label>
-                          Lead target<span>1–50 manual · 1–1,000 auto</span>
-                          <input
-                            className="macos-input"
-                            type="number"
-                            min={1}
-                            max={1000}
-                            value={discoveryLimit}
-                            onChange={(event) => {
-                              const next = Number(event.target.value);
-                              setDiscoveryLimit(Number.isFinite(next) ? next : 1);
-                            }}
-                          />
-                        </label>
-                        <div className="limit-note">
-                          <strong>₹1 per lead · Balance: ₹{balance.toLocaleString("en-IN")}</strong>
-                          <p>
-                            Unavailable/invalid numbers and duplicates are skipped automatically while aiming for{" "}
-                            {Number.isFinite(discoveryLimit) && discoveryLimit > 0 ? Math.floor(discoveryLimit) : 1} new leads (₹
-                            {Number.isFinite(discoveryLimit) && discoveryLimit > 0 ? Math.floor(discoveryLimit) : 1}).
-                          </p>
-                        </div>
-                      </div>
-                      <div className="toggle-row discovery-autosave-toggle">
-                        <span>
-                          <strong>Saved directly to Saved leads · ₹1/lead deducted from wallet</strong>
-                          <small>
-                            Every newly discovered lead moves straight into your Saved leads list.
-                            The Available leads list below shows only leads added from Admin Panel.
-                          </small>
+                <section className="page-panel finder-workspace">
+                  <div className="saved-header-card macos-card">
+                    <div className="saved-header-main">
+                      <span className="panel-kicker">Lead discovery</span>
+                      <div className="saved-header-title-row">
+                        <h2>Find leads</h2>
+                        <span className="saved-count-badge">
+                          Balance: ₹{balance.toLocaleString("en-IN")}
                         </span>
                       </div>
-                      <div className="finder-actions">
+                      <div className="saved-inline-metrics">
+                        <span>
+                          Rate: <strong>₹1 / new lead</strong>
+                        </span>
+                        <span>· Auto-saved directly to Saved leads</span>
+                        <span>· Invalid numbers &amp; duplicates refunded</span>
+                      </div>
+                    </div>
+                    <div className="saved-header-actions">
+                      {balance < 50 && (
                         <button
-                          className="button button-secondary launch-button macos-control"
                           type="button"
-                          disabled={
-                            Boolean(discoveryJob && ["queued", "running", "retrying"].includes(discoveryJob.status)) ||
-                            discoveryStarting !== null
-                          }
-                          onClick={() => startDiscovery("manual")}
+                          className="saved-header-btn macos-control"
+                          onClick={() => changeSection("Wallet")}
                         >
-                          <span>
-                            {discoveryStarting === "manual" ? (
-                              <i className="loading-spinner" />
-                            ) : (
-                              <SearchGlyph size={15} />
-                            )}
-                          </span>{" "}
-                          {discoveryStarting === "manual"
-                            ? "Starting search…"
-                            : "Manual search"}
+                          Add Balance →
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="saved-header-btn macos-control"
+                        onClick={() => changeSection("Saved leads")}
+                      >
+                        Saved leads ({savedLeads.length}) →
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="finder-studio-card macos-card">
+                    <div className="finder-studio-head">
+                      <div className="saved-segment-track" role="tablist" aria-label="Discovery mode">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={finderMode === "manual"}
+                          className={`saved-segment-btn${finderMode === "manual" ? " active" : ""}`}
+                          onClick={() => {
+                            setFinderMode("manual");
+                            setDiscoveryLimit((prev) =>
+                              Number.isFinite(prev) && prev > 0 ? Math.min(50, Math.floor(prev)) : 20,
+                            );
+                          }}
+                        >
+                          Targeted Search
                         </button>
                         <button
-                          className="button button-primary launch-button macos-control"
                           type="button"
-                          disabled={
-                            Boolean(discoveryJob && ["queued", "running", "retrying"].includes(discoveryJob.status)) ||
-                            discoveryStarting !== null
-                          }
-                          onClick={() => startDiscovery("auto")}
+                          role="tab"
+                          aria-selected={finderMode === "auto"}
+                          className={`saved-segment-btn${finderMode === "auto" ? " active" : ""}`}
+                          onClick={() => setFinderMode("auto")}
                         >
-                          <span>
-                            {discoveryStarting === "auto" ? (
-                              <i className="loading-spinner" />
-                            ) : (
-                              <Sparkles size={15} strokeWidth={1.8} aria-hidden="true" />
-                            )}
-                          </span>{" "}
-                          {discoveryStarting === "auto"
-                            ? "Starting search…"
-                            : "Auto-find across India"}
+                          Auto-Find Pan-India
                         </button>
+                      </div>
+                      <span className="saved-template-caption">
+                        {finderMode === "manual"
+                          ? "Exact niche + city lookup (1–50 leads per run)"
+                          : "Curated multi-city sweep across India (1–1,000 leads per run)"}
+                      </span>
+                    </div>
+
+                    <div className="finder-studio-split">
+                      <div className="finder-inputs-col">
+                        {finderMode === "manual" ? (
+                          <>
+                            <div className="finder-field-group">
+                              <label className="saved-template-field">
+                                Business category
+                                <input
+                                  className="macos-input"
+                                  value={discoveryCategory}
+                                  onChange={(event) =>
+                                    setDiscoveryCategory(event.target.value)
+                                  }
+                                  maxLength={80}
+                                  placeholder="e.g. Medical stores, dental clinics, coaching"
+                                />
+                              </label>
+                              <div className="finder-quick-chips">
+                                {quickNiches.map((niche) => (
+                                  <button
+                                    key={niche}
+                                    type="button"
+                                    className={`finder-chip-btn${discoveryCategory.trim().toLowerCase() === niche.toLowerCase() ? " active" : ""}`}
+                                    onClick={() => setDiscoveryCategory(niche)}
+                                  >
+                                    {niche}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="finder-field-group">
+                              <label className="saved-template-field">
+                                City or location
+                                <input
+                                  className="macos-input"
+                                  value={discoveryCity}
+                                  onChange={(event) =>
+                                    setDiscoveryCity(event.target.value)
+                                  }
+                                  maxLength={80}
+                                  placeholder="e.g. Lucknow, Pune, Delhi NCR"
+                                />
+                              </label>
+                              <div className="finder-quick-chips">
+                                {quickCities.map((city) => (
+                                  <button
+                                    key={city}
+                                    type="button"
+                                    className={`finder-chip-btn${discoveryCity.trim().toLowerCase() === city.toLowerCase() ? " active" : ""}`}
+                                    onClick={() => setDiscoveryCity(city)}
+                                  >
+                                    {city}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="finder-auto-overview">
+                            <span className="panel-kicker">Pan-India rotation</span>
+                            <strong>12 verified high-intent business categories</strong>
+                            <p>
+                              Automatically cycles through Dental Clinics, Coaching Institutes, Real Estate, Gyms, Salons, Chartered Accountants, Restaurants, Schools &amp; more across top Indian cities.
+                            </p>
+                            <div className="finder-auto-tags">
+                              <span>Delhi · Dental</span>
+                              <span>Mumbai · Coaching</span>
+                              <span>Bengaluru · Real Estate</span>
+                              <span>Pune · Salons</span>
+                              <span>Lucknow · Labs</span>
+                              <span>+7 cities</span>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="finder-target-row">
+                          <label className="saved-template-field finder-target-input-wrap">
+                            Lead target (1–{maxTarget.toLocaleString("en-IN")})
+                            <input
+                              className="macos-input"
+                              type="number"
+                              min={1}
+                              max={maxTarget}
+                              value={discoveryLimit}
+                              onChange={(event) => {
+                                const next = Number(event.target.value);
+                                setDiscoveryLimit(Number.isFinite(next) ? next : 1);
+                              }}
+                            />
+                          </label>
+                          <div className="finder-preset-group">
+                            <span>Quick target:</span>
+                            <div className="finder-quick-chips">
+                              {targetPresets.map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  className={`finder-chip-btn${targetCount === preset ? " active" : ""}`}
+                                  onClick={() => setDiscoveryLimit(preset)}
+                                >
+                                  {preset} leads
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="outreach-preview-box finder-summary-box">
+                        <div className="outreach-preview-head">
+                          <strong>Run Summary</strong>
+                          <span className="finder-autosave-pill">Auto-save ON</span>
+                        </div>
+                        <div className="finder-summary-rows">
+                          <div>
+                            <span>Mode</span>
+                            <strong>
+                              {finderMode === "manual" ? "Targeted Market" : "Auto-Find India"}
+                            </strong>
+                          </div>
+                          <div>
+                            <span>Scope</span>
+                            <strong>
+                              {finderMode === "manual"
+                                ? discoveryCategory.trim() && discoveryCity.trim()
+                                  ? `${discoveryCategory.trim()} · ${discoveryCity.trim()}`
+                                  : "Enter category & city"
+                                : "12 Pan-India niches"}
+                            </strong>
+                          </div>
+                          <div>
+                            <span>Target yield</span>
+                            <strong>{targetCount} new verified mobiles</strong>
+                          </div>
+                          <div>
+                            <span>Estimated hold</span>
+                            <strong>₹{targetCount.toLocaleString("en-IN")}</strong>
+                          </div>
+                          <div>
+                            <span>Balance after hold</span>
+                            <strong className={balanceShortfall > 0 ? "finder-warn-val" : ""}>
+                              {balanceShortfall > 0
+                                ? `Need ₹${balanceShortfall.toLocaleString("en-IN")} more`
+                                : `₹${(balance - targetCount).toLocaleString("en-IN")}`}
+                            </strong>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="primary-button macos-control finder-launch-btn"
+                          disabled={isDiscoveryActive || discoveryStarting !== null}
+                          onClick={() => startDiscovery(finderMode)}
+                        >
+                          {discoveryStarting !== null ? (
+                            <>
+                              <i className="loading-spinner" /> Starting discovery…
+                            </>
+                          ) : isDiscoveryActive ? (
+                            "Discovery currently running…"
+                          ) : finderMode === "manual" ? (
+                            `Start Targeted Search (₹${targetCount}) →`
+                          ) : (
+                            `Launch Pan-India Search (₹${targetCount}) →`
+                          )}
+                        </button>
+                        <small className="finder-summary-foot">
+                          Invalid phones &amp; duplicates are skipped and unused ₹ is auto-refunded when finished.
+                        </small>
                       </div>
                     </div>
                   </div>
+
                   {discoveryError && (
                     <p className="auth-error finder-error">{discoveryError}</p>
                   )}
+
                   {discoveryJob && (
-                    <div className="panel job-panel macos-card">
+                    <div className="panel job-panel finder-job-card macos-card">
                       <div className="panel-heading">
                         <div>
                           <span className="panel-kicker">
@@ -7092,7 +7246,7 @@ export default function Home() {
                             {discoveryJob.status === "queued" || discoveryJob.status === "retrying"
                               ? "Discovery queued…"
                               : discoveryJob.status === "running"
-                              ? "Finding businesses…"
+                              ? "Finding verified businesses…"
                               : discoveryJob.status === "complete"
                                 ? "Discovery complete"
                                 : "Discovery stopped"}
@@ -7115,130 +7269,188 @@ export default function Home() {
                           {discoveryJob.saved} / {discoveryJob.target} new
                         </span>
                       </div>
-                      <p className="job-message">
-                        {["queued", "running", "retrying"].includes(discoveryJob.status)
-                          ? "The background worker is pulling across all configured providers to reach your exact new-lead target."
-                          : `${discoveryJob.saved} of ${discoveryJob.target} new leads saved directly to Saved leads${discoveryJob.refundedAmount ? ` · ₹${discoveryJob.refundedAmount} unused refunded` : ""}.`}
-                        {discoveryJob.error ? ` ${discoveryJob.error}` : ""}
-                        {discoveryJob.warning ? ` ${discoveryJob.warning}` : ""}
-                      </p>
+                      <div className="finder-job-foot">
+                        <p className="job-message">
+                          {["queued", "running", "retrying"].includes(discoveryJob.status)
+                            ? "Background worker is searching configured providers for verified mobile contacts."
+                            : `${discoveryJob.saved} of ${discoveryJob.target} new leads saved directly to Saved leads${discoveryJob.refundedAmount ? ` · ₹${discoveryJob.refundedAmount} unused refunded` : ""}.`}
+                          {discoveryJob.error ? ` ${discoveryJob.error}` : ""}
+                          {discoveryJob.warning ? ` ${discoveryJob.warning}` : ""}
+                        </p>
+                        {discoveryJob.saved > 0 && (
+                          <button
+                            type="button"
+                            className="saved-header-btn macos-control"
+                            onClick={() => changeSection("Saved leads")}
+                          >
+                            View Saved leads →
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
-                  <div className="lead-discovery macos-card">
-                    <label className="lead-search">
-                      <SearchGlyph size={16} />
-                      <input
-                        className="macos-input"
-                        id="lead-search-input"
-                        value={leadSearch}
-                        onChange={(event) => setLeadSearch(event.target.value)}
-                        placeholder="Search available leads..."
-                        aria-label="Search leads"
-                      />
-                    </label>
-                    <label>
-                      Industry
-                      <select
-                        className="macos-input"
-                        value={leadCategory}
-                        onChange={(event) =>
-                          setLeadCategory(event.target.value)
-                        }
-                      >
-                        <option>All industries</option>
-                        {categories.map((category) => (
-                          <option key={category}>{category}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Location
-                      <select
-                        className="macos-input"
-                        value={leadLocation}
-                        onChange={(event) =>
-                          setLeadLocation(event.target.value)
-                        }
-                      >
-                        <option>All locations</option>
-                        {locations.map((location) => (
-                          <option key={location}>{location}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <button
-                      className="text-button clear-filters macos-control"
-                      type="button"
-                      onClick={() => {
-                        setLeadSearch("");
-                        setLeadCategory("All industries");
-                        setLeadLocation("All locations");
-                      }}
-                    >
-                      Clear filters
-                    </button>
-                  </div>
-                  <div className="lead-results">
-                    <div className="results-summary">
-                      <span>
-                        <strong>{filteredLeads.length}</strong> matching leads
-                      </span>
-                      <small>{availableLeads.length} total available</small>
+
+                  <div className="finder-pool-section">
+                    <div className="finder-pool-head">
+                      <div>
+                        <span className="panel-kicker">Marketplace pool</span>
+                        <div className="saved-header-title-row">
+                          <h3>Available leads</h3>
+                          <span className="saved-count-badge">
+                            {filteredLeads.length === availableLeads.length
+                              ? availableLeads.length
+                              : `${filteredLeads.length} / ${availableLeads.length}`}
+                          </span>
+                        </div>
+                      </div>
+                      {hasPoolFilters && (
+                        <button
+                          type="button"
+                          className="saved-reset-link"
+                          onClick={() => {
+                            setLeadSearch("");
+                            setLeadCategory("All industries");
+                            setLeadLocation("All locations");
+                          }}
+                        >
+                          Reset filters
+                        </button>
+                      )}
                     </div>
-                    {availableLeads.length === 0 && (
-                      <p className="history-empty">
-                        No leads are available right now.
-                      </p>
-                    )}
-                    {availableLeads.length > 0 && filteredLeads.length === 0 && (
-                      <div className="empty-state macos-card">
-                        <span className="empty-icon">
-                          <SearchGlyph size={22} />
-                        </span>
-                        <strong>No matching leads</strong>
-                        <small>
-                          Try another keyword, industry or location.
-                        </small>
+
+                    {availableLeads.length > 0 && (
+                      <div className="saved-toolbar-card macos-card">
+                        <div className="saved-toolbar-top">
+                          <label className="lead-search saved-lead-search">
+                            <SearchGlyph size={15} />
+                            <input
+                              className="macos-input"
+                              id="lead-search-input"
+                              value={leadSearch}
+                              onChange={(event) => setLeadSearch(event.target.value)}
+                              placeholder="Search available leads by business, city, or email..."
+                              aria-label="Search leads"
+                            />
+                            {leadSearch && (
+                              <button
+                                type="button"
+                                className="saved-search-clear"
+                                aria-label="Clear search"
+                                onClick={() => setLeadSearch("")}
+                              >
+                                <X size={13} />
+                              </button>
+                            )}
+                          </label>
+                          <select
+                            className="macos-input saved-category-select"
+                            value={leadCategory}
+                            onChange={(event) => setLeadCategory(event.target.value)}
+                            aria-label="Filter marketplace leads by industry"
+                          >
+                            <option>All industries</option>
+                            {categories.map((category) => (
+                              <option key={category}>{category}</option>
+                            ))}
+                          </select>
+                          <select
+                            className="macos-input saved-category-select"
+                            value={leadLocation}
+                            onChange={(event) => setLeadLocation(event.target.value)}
+                            aria-label="Filter marketplace leads by location"
+                          >
+                            <option>All locations</option>
+                            {locations.map((location) => (
+                              <option key={location}>{location}</option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
                     )}
-                    {filteredLeads.filter((lead) => Boolean(lead?.id)).map((lead) => (
-                      <div className="lead-result macos-card" key={lead.id}>
-                        <span className="mini-avatar lead-avatar">
-                          {lead.name.slice(0, 2).toUpperCase()}
-                        </span>
-                        <div>
-                          <strong>{lead.name}</strong>
+
+                    <div className="saved-leads-list">
+                      {availableLeads.length === 0 && (
+                        <div className="empty-state macos-card">
+                          <strong>No admin marketplace leads right now</strong>
                           <small>
-                            {lead.work} · {lead.location}
-                          </small>
-                          {lead.phone && (
-                            <span className="lead-phone">
-                              +91 ••••••{lead.phone.slice(-4)}
-                            </span>
-                          )}
-                          <small>
-                            {lead.email || "Email not found"}
-                            {lead.instagram
-                              ? ` · Instagram: ${lead.instagram.replace(/^https?:\/\/(www\.)?instagram\.com\//, "@").replace(/\/$/, "")}`
-                              : ""}
+                            Use the Discovery Studio above to generate fresh verified business leads straight into Saved leads.
                           </small>
                         </div>
-                        <b>Verified</b>
-                        <button
-                          className="chip selected macos-control"
-                          disabled={unlockingLeadId !== null}
-                          onClick={() => purchaseLead(lead.id)}
-                        >
-                          {unlockingLeadId === lead.id
-                            ? "Unlocking…"
-                            : "Unlock for ₹1"}
-                        </button>
-                      </div>
-                    ))}
+                      )}
+                      {availableLeads.length > 0 && filteredLeads.length === 0 && (
+                        <div className="empty-state macos-card">
+                          <strong>No matching leads</strong>
+                          <small>
+                            Try another keyword, industry or location.
+                          </small>
+                        </div>
+                      )}
+                      {filteredLeads.filter((lead) => Boolean(lead?.id)).map((lead) => {
+                        const igDisplay = lead.instagram
+                          ? lead.instagram
+                              .replace(/^https?:\/\/(www\.|m\.)?instagram\.com\//i, "@")
+                              .split("?")[0]
+                              .replace(/\/$/, "")
+                          : null;
+                        return (
+                        <div className="saved-lead saved-lead-row macos-card" key={lead.id}>
+                          <div className="saved-lead-left">
+                            <span className="mini-avatar lead-avatar saved-lead-avatar">
+                              {lead.name.slice(0, 2).toUpperCase()}
+                            </span>
+                            <div className="saved-lead-details">
+                              <div className="saved-lead-headline">
+                                <strong>{lead.name}</strong>
+                                <span className="crm-stage-pill stage-won">Verified</span>
+                              </div>
+                              <div className="saved-lead-meta-row">
+                                {(lead.work || lead.location) && (
+                                  <span className="saved-lead-subline">
+                                    {[lead.work, lead.location].filter(Boolean).join(" · ")}
+                                  </span>
+                                )}
+                                {lead.phone && (
+                                  <span className="saved-inline-contact">
+                                    <Phone size={11.5} strokeWidth={2} aria-hidden="true" />
+                                    +91 ••••••{lead.phone.slice(-4)}
+                                  </span>
+                                )}
+                                {lead.email && (
+                                  <span className="saved-inline-contact" title={lead.email}>
+                                    <Mail size={11.5} strokeWidth={2} aria-hidden="true" />
+                                    {lead.email}
+                                  </span>
+                                )}
+                                {igDisplay && (
+                                  <span className="saved-inline-contact ig" title={igDisplay}>
+                                    <InstagramGlyph size={11.5} />
+                                    {igDisplay}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="saved-lead-dock">
+                            <button
+                              type="button"
+                              className="primary-button macos-control finder-unlock-btn"
+                              disabled={unlockingLeadId !== null}
+                              onClick={() => purchaseLead(lead.id)}
+                            >
+                              {unlockingLeadId === lead.id
+                                ? "Unlocking…"
+                                : "Unlock ₹1 →"}
+                            </button>
+                          </div>
+                        </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </section>
               </FindLeadsPage>
-            )}
+              );
+            })()}
             {activeNav === "Saved leads" && (
               <SavedLeadsPage>
                 <section className="page-panel saved-workspace">

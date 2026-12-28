@@ -4835,3 +4835,224 @@ input[type=radio]{
   max-height:200px;
   overflow:auto;
 }
+
+/* Developer-Grade Clean Find Leads Discovery Studio */
+.dashboard-page.macos-window .finder-workspace{
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+}
+.finder-studio-card{
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+  padding:18px 22px !important;
+  border-radius:16px !important;
+}
+.finder-studio-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px 16px;
+  padding-bottom:14px;
+  border-bottom:1px solid rgba(15,23,42,.07);
+}
+.finder-studio-split{
+  display:grid;
+  grid-template-columns:minmax(0,1.25fr) minmax(280px,.9fr);
+  gap:22px;
+  align-items:start;
+}
+.finder-inputs-col{
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+}
+.finder-field-group{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+}
+.finder-quick-chips{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.finder-chip-btn{
+  padding:4px 10px;
+  border-radius:999px;
+  border:1px solid rgba(15,23,42,.1);
+  background:#f7f9f7;
+  color:#415247;
+  font-size:11px;
+  font-weight:600;
+  cursor:pointer;
+}
+.finder-chip-btn:hover{
+  background:#eef3ee;
+  border-color:rgba(15,23,42,.2);
+  color:#1c2b22;
+}
+.finder-chip-btn.active{
+  background:#203328;
+  border-color:#203328;
+  color:#fff;
+}
+.finder-auto-overview{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding:16px 18px;
+  border-radius:13px;
+  border:1px solid rgba(15,23,42,.08);
+  background:#f8faf8;
+}
+.finder-auto-overview strong{
+  font-size:14.5px;
+  color:#1c2b22;
+}
+.finder-auto-overview p{
+  margin:0;
+  font-size:12px;
+  line-height:1.55;
+  color:#647168;
+}
+.finder-auto-tags{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-top:4px;
+}
+.finder-auto-tags span{
+  padding:3px 9px;
+  border-radius:7px;
+  border:1px solid rgba(15,23,42,.08);
+  background:#fff;
+  color:#34463b;
+  font-size:11px;
+  font-weight:600;
+}
+.finder-target-row{
+  display:flex;
+  align-items:flex-end;
+  flex-wrap:wrap;
+  gap:12px 16px;
+  padding-top:4px;
+}
+.finder-target-input-wrap{
+  width:170px;
+  flex-shrink:0;
+}
+.finder-preset-group{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  flex:1 1 220px;
+}
+.finder-preset-group > span{
+  font-size:11px;
+  font-weight:600;
+  color:#647168;
+}
+.finder-summary-box{
+  gap:12px !important;
+}
+.finder-autosave-pill{
+  padding:2px 8px;
+  border-radius:999px;
+  border:1px solid rgba(58,143,73,.25);
+  background:#eef7ef;
+  color:#2d6638;
+  font-size:10.5px;
+  font-weight:700;
+}
+.finder-summary-rows{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding:12px 14px;
+  border-radius:11px;
+  border:1px solid rgba(15,23,42,.07);
+  background:#fff;
+}
+.finder-summary-rows > div{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:12px;
+  font-size:12px;
+}
+.finder-summary-rows span{
+  color:#69766d;
+}
+.finder-summary-rows strong{
+  color:#1c2b22;
+  text-align:right;
+  font-variant-numeric:tabular-nums;
+}
+.finder-warn-val{
+  color:#b45309 !important;
+}
+.finder-launch-btn{
+  width:100%;
+  min-height:42px !important;
+  justify-content:center;
+  font-size:13px !important;
+}
+.finder-summary-foot{
+  font-size:11px;
+  color:#6d7b72;
+  line-height:1.45;
+}
+.finder-job-card{
+  padding:18px 20px !important;
+  border-radius:15px !important;
+}
+.finder-job-foot{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px;
+  margin-top:10px;
+}
+.finder-job-foot .job-message{
+  margin:0 !important;
+}
+.finder-pool-section{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  margin-top:4px;
+}
+.finder-pool-head{
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px;
+  padding:0 2px;
+}
+.finder-pool-head h3{
+  margin:2px 0 0;
+  font-size:16px;
+  font-weight:700;
+  color:#1c2b22;
+}
+.finder-unlock-btn{
+  min-height:33px !important;
+  padding:6px 14px !important;
+  font-size:12px !important;
+}
+@media (max-width:960px){
+  .finder-studio-split{
+    grid-template-columns:1fr;
+  }
+}
+@media (max-width:560px){
+  .finder-target-input-wrap{
+    width:100%;
+  }
+}
