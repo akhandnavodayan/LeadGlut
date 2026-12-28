@@ -74,192 +74,190 @@ export function OutreachTemplatesPanel({
       : templates.filter((item) => item.channel === channelFilter);
 
     return (
-      <div className="outreach-clean-section">
-        <div className="settings-card macos-card">
-          <div className="library-header-row">
-            <div>
-              <span className="panel-kicker">Reusable Presets</span>
-              <h3>Category-Wise Message Templates</h3>
-              <p>
-                Har business niche (jaise <strong>medical</strong>, <strong>hospital</strong>,{" "}
-                <strong>dental</strong>) ke liye ready-made pitch save karein.
-              </p>
-            </div>
-            {!isTelecaller && (
-              <button
-                type="button"
-                className="primary-button macos-control"
-                onClick={() => {
-                  setEditingId(null);
-                  setTplName("");
-                  setEditorOpen((open) => !open);
-                }}
-              >
-                {editorOpen ? <X size={14} /> : <Plus size={14} />}{" "}
-                {editorOpen ? "Close Editor" : "Add Template"}
-              </button>
-            )}
+      <div className="settings-card macos-card settings-wide-card">
+        <div className="library-header-row">
+          <div>
+            <span className="panel-kicker">Reusable Category Presets</span>
+            <h3>Templates by Industry</h3>
+            <p>
+              Save custom templates for niches like <code>medical</code>, <code>hospital</code>,{" "}
+              or <code>dental</code>. Pick any preset before sending from Saved leads.
+            </p>
           </div>
+          {!isTelecaller && (
+            <button
+              type="button"
+              className="primary-button macos-control"
+              onClick={() => {
+                setEditingId(null);
+                setTplName("");
+                setEditorOpen((open) => !open);
+              }}
+            >
+              {editorOpen ? <X size={14} /> : <Plus size={14} />}{" "}
+              {editorOpen ? "Close" : "New Preset"}
+            </button>
+          )}
+        </div>
 
-          {editorOpen && !isTelecaller && (
-            <form className="template-editor-box" onSubmit={(e) => void handleTemplateSubmit(e)}>
-              <div className="template-editor-grid">
-                <label>
-                  Template Name
-                  <input
-                    className="macos-input"
-                    placeholder="e.g. Medical FSDA Pitch"
-                    value={tplName}
-                    onChange={(e) => setTplName(e.target.value)}
-                    required
-                  />
-                </label>
-                <label>
-                  Category Tag
-                  <input
-                    className="macos-input"
-                    placeholder="medical / hospital / general"
-                    value={tplCategory}
-                    onChange={(e) => setTplCategory(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Channel
-                  <select
-                    className="macos-input"
-                    value={tplChannel}
-                    onChange={(e) => setTplChannel(e.target.value as OutreachTemplateChannel)}
-                  >
-                    <option value="whatsapp">WhatsApp</option>
-                    <option value="sms">SMS</option>
-                    <option value="email">Email</option>
-                  </select>
-                </label>
-              </div>
-              {tplChannel === "email" && (
-                <label>
-                  Email Subject
-                  <input
-                    className="macos-input"
-                    value={tplSubject}
-                    onChange={(e) => setTplSubject(e.target.value)}
-                  />
-                </label>
-              )}
+        {editorOpen && !isTelecaller && (
+          <form className="template-editor-box" onSubmit={(e) => void handleTemplateSubmit(e)}>
+            <div className="template-editor-grid">
               <label>
-                Message Text (use &lt;B_Name&gt;, &lt;Location&gt;, &lt;Number&gt;)
-                <textarea
+                Preset Name
+                <input
                   className="macos-input"
-                  rows={4}
-                  value={tplBody}
-                  onChange={(e) => setTplBody(e.target.value)}
+                  placeholder="e.g. Medical FSDA Pitch"
+                  value={tplName}
+                  onChange={(e) => setTplName(e.target.value)}
                   required
                 />
               </label>
-              <label className="toggle-row">
-                <span>
-                  <strong>Default for this channel</strong>
-                  <small>Use automatically when clicking Send in Saved leads.</small>
-                </span>
+              <label>
+                Category Keyword
                 <input
-                  type="checkbox"
-                  checked={tplDefault}
-                  onChange={(e) => setTplDefault(e.target.checked)}
+                  className="macos-input"
+                  placeholder="medical / hospital / general"
+                  value={tplCategory}
+                  onChange={(e) => setTplCategory(e.target.value)}
                 />
               </label>
-              <div className="template-actions-row">
-                <button
-                  type="submit"
-                  className="primary-button macos-control"
-                  disabled={savingTemplate}
+              <label>
+                Channel
+                <select
+                  className="macos-input"
+                  value={tplChannel}
+                  onChange={(e) => setTplChannel(e.target.value as OutreachTemplateChannel)}
                 >
-                  {savingTemplate ? "Saving…" : editingId ? "Update Template" : "Save Template"}
-                </button>
-                <button
-                  type="button"
-                  className="text-button macos-control"
-                  onClick={() => {
-                    setEditorOpen(false);
-                    setEditingId(null);
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
-
-          <div className="saved-filter-pills library-filter-bar" role="tablist">
-            {(
-              [
-                ["all", `All (${templates.length})`],
-                ["whatsapp", "WhatsApp"],
-                ["sms", "SMS"],
-                ["email", "Email"],
-              ] as const
-            ).map(([key, label]) => (
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="sms">SMS</option>
+                  <option value="email">Email</option>
+                </select>
+              </label>
+            </div>
+            {tplChannel === "email" && (
+              <label>
+                Email Subject
+                <input
+                  className="macos-input"
+                  value={tplSubject}
+                  onChange={(e) => setTplSubject(e.target.value)}
+                />
+              </label>
+            )}
+            <label>
+              Message Body (variables: &lt;B_Name&gt;, &lt;Location&gt;, &lt;Number&gt;)
+              <textarea
+                className="macos-input"
+                rows={4}
+                value={tplBody}
+                onChange={(e) => setTplBody(e.target.value)}
+                required
+              />
+            </label>
+            <label className="toggle-row">
+              <span>
+                <strong>Set as channel default</strong>
+                <small>Pre-selected automatically in Saved leads batch bar.</small>
+              </span>
+              <input
+                type="checkbox"
+                checked={tplDefault}
+                onChange={(e) => setTplDefault(e.target.checked)}
+              />
+            </label>
+            <div className="template-actions-row">
               <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={channelFilter === key}
-                className={`saved-filter-pill macos-control${channelFilter === key ? " active" : ""}`}
-                onClick={() => setChannelFilter(key)}
+                type="submit"
+                className="primary-button macos-control"
+                disabled={savingTemplate}
               >
-                {label}
+                {savingTemplate ? "Saving…" : editingId ? "Update Preset" : "Save Preset"}
               </button>
-            ))}
-          </div>
+              <button
+                type="button"
+                className="text-button macos-control"
+                onClick={() => {
+                  setEditorOpen(false);
+                  setEditingId(null);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
 
-          <div className="template-list-grid">
-            {visibleTemplates.map((tpl) => (
-              <div className="template-list-card" key={tpl.id}>
-                <div className="template-card-head">
-                  <div>
-                    <strong>{tpl.name}</strong>
-                    <div className="template-badges">
-                      <span className="queue-channel-pill">{tpl.channel.toUpperCase()}</span>
-                      <span className="template-tag-pill">{tpl.categoryTag || "general"}</span>
-                      {tpl.isDefault && <span className="template-default-pill">Default</span>}
-                    </div>
-                  </div>
-                  {!isTelecaller && (
-                    <div className="template-card-btns">
-                      <button
-                        type="button"
-                        className="text-button macos-control"
-                        onClick={() => {
-                          setEditingId(tpl.id);
-                          setTplName(tpl.name);
-                          setTplCategory(tpl.categoryTag || "general");
-                          setTplChannel(tpl.channel);
-                          setTplSubject(tpl.subject || "");
-                          setTplBody(tpl.body);
-                          setTplDefault(Boolean(tpl.isDefault));
-                          setEditorOpen(true);
-                        }}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-button macos-control"
-                        aria-label={`Delete ${tpl.name}`}
-                        onClick={() => void onDeleteTemplate(tpl.id)}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <p className="template-body-preview">{tpl.body}</p>
-              </div>
-            ))}
-          </div>
-          {visibleTemplates.length === 0 && (
-            <p className="history-empty">No templates in this channel yet. Click Add Template above.</p>
-          )}
+        <div className="saved-filter-pills library-filter-bar" role="tablist">
+          {(
+            [
+              ["all", `All (${templates.length})`],
+              ["whatsapp", "WhatsApp"],
+              ["sms", "SMS"],
+              ["email", "Email"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={channelFilter === key}
+              className={`saved-filter-pill macos-control${channelFilter === key ? " active" : ""}`}
+              onClick={() => setChannelFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
+
+        <div className="template-list-grid">
+          {visibleTemplates.map((tpl) => (
+            <div className="template-list-card" key={tpl.id}>
+              <div className="template-card-head">
+                <div>
+                  <strong>{tpl.name}</strong>
+                  <div className="template-badges">
+                    <span className="queue-channel-pill">{tpl.channel.toUpperCase()}</span>
+                    <span className="template-tag-pill">{tpl.categoryTag || "general"}</span>
+                    {tpl.isDefault && <span className="template-default-pill">Default</span>}
+                  </div>
+                </div>
+                {!isTelecaller && (
+                  <div className="template-card-btns">
+                    <button
+                      type="button"
+                      className="text-button macos-control"
+                      onClick={() => {
+                        setEditingId(tpl.id);
+                        setTplName(tpl.name);
+                        setTplCategory(tpl.categoryTag || "general");
+                        setTplChannel(tpl.channel);
+                        setTplSubject(tpl.subject || "");
+                        setTplBody(tpl.body);
+                        setTplDefault(Boolean(tpl.isDefault));
+                        setEditorOpen(true);
+                      }}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button macos-control"
+                      aria-label={`Delete ${tpl.name}`}
+                      onClick={() => void onDeleteTemplate(tpl.id)}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                )}
+              </div>
+              <p className="template-body-preview">{tpl.body}</p>
+            </div>
+          ))}
+        </div>
+        {visibleTemplates.length === 0 && (
+          <p className="history-empty">No presets in this channel yet.</p>
+        )}
       </div>
     );
   }
@@ -267,26 +265,39 @@ export function OutreachTemplatesPanel({
   if (isTelecaller) {
     return (
       <div className="settings-card macos-card">
-        <span className="panel-kicker">Automation Rules</span>
+        <span className="panel-kicker">Automation</span>
         <h3>Managed by Workspace Owner</h3>
-        <p>Follow-up sequences and fallback automation settings are controlled by your agency owner.</p>
+        <p>Follow-up sequences and fallback automation settings are controlled by your workspace owner.</p>
       </div>
     );
   }
 
   return (
-    <div className="outreach-clean-section">
-      <div className="settings-grid">
-        <div className="settings-card macos-card">
-          <span className="panel-kicker">Step 1 · Backup Delivery</span>
-          <h3>Smart Channel Fallback</h3>
+    <div className="settings-card macos-card settings-wide-card automation-list-card">
+      <div className="library-header-row">
+        <div>
+          <span className="panel-kicker">Automation Pipeline</span>
+          <h3>Follow-Ups, Fallback & Sending Window</h3>
           <p>
-            Agar kisi customer ka number WhatsApp par nahi milta, to system automatically doosre channel par message bhej dega.
+            Configure what happens automatically after a message is queued, fails, or goes unanswered.
           </p>
+        </div>
+        <button
+          type="button"
+          className="primary-button macos-control"
+          disabled={savingAutomation}
+          onClick={() => void onSaveAutomation(autoDraft)}
+        >
+          {savingAutomation ? "Saving…" : "Save Rules"} <span>→</span>
+        </button>
+      </div>
+
+      <div className="automation-rows-list">
+        <div className="automation-setting-block">
           <label className="toggle-row">
             <span>
-              <strong>Enable Auto Fallback</strong>
-              <small>When WhatsApp fails, trigger backup outreach automatically.</small>
+              <strong>1. Smart Channel Fallback</strong>
+              <small>When a WhatsApp number is unreachable or fails, queue a backup message automatically.</small>
             </span>
             <input
               type="checkbox"
@@ -297,36 +308,33 @@ export function OutreachTemplatesPanel({
             />
           </label>
           {autoDraft.smartFallbackEnabled && (
-            <label>
-              Backup Channel
-              <select
-                className="macos-input"
-                value={autoDraft.fallbackChannel}
-                onChange={(e) =>
-                  setAutoDraft((prev) => ({
-                    ...prev,
-                    fallbackChannel: e.target.value as "sms" | "email" | "both",
-                  }))
-                }
-              >
-                <option value="sms">Google Messages SMS</option>
-                <option value="email">SMTP Email</option>
-                <option value="both">Try SMS first, else Email</option>
-              </select>
-            </label>
+            <div className="automation-subfields">
+              <label>
+                Fallback Channel
+                <select
+                  className="macos-input"
+                  value={autoDraft.fallbackChannel}
+                  onChange={(e) =>
+                    setAutoDraft((prev) => ({
+                      ...prev,
+                      fallbackChannel: e.target.value as "sms" | "email" | "both",
+                    }))
+                  }
+                >
+                  <option value="sms">Google Messages SMS</option>
+                  <option value="email">SMTP Email</option>
+                  <option value="both">Try SMS first, else Email</option>
+                </select>
+              </label>
+            </div>
           )}
         </div>
 
-        <div className="settings-card macos-card">
-          <span className="panel-kicker">Step 2 · Timing & Alerts</span>
-          <h3>Sending Hours & Wallet Alert</h3>
-          <p>
-            Bhejne ka active samay (IST) aur kam wallet balance par warning limit set karein.
-          </p>
+        <div className="automation-setting-block">
           <label className="toggle-row">
             <span>
-              <strong>Business Hours Window (IST)</strong>
-              <small>Sirf active hours me hi queued WhatsApp/SMS bhejo.</small>
+              <strong>2. Business Hours Window (IST)</strong>
+              <small>Hold queued WhatsApp & SMS outside your selected IST hours so customers aren&apos;t messaged late at night.</small>
             </span>
             <input
               type="checkbox"
@@ -337,9 +345,9 @@ export function OutreachTemplatesPanel({
             />
           </label>
           {autoDraft.respectSendWindow && (
-            <div className="sequence-two-col">
+            <div className="automation-subfields sequence-two-col">
               <label>
-                Start Hour (0–23)
+                Start Hour (0–23 IST)
                 <input
                   type="number"
                   min={0}
@@ -355,7 +363,7 @@ export function OutreachTemplatesPanel({
                 />
               </label>
               <label>
-                End Hour (1–23)
+                End Hour (1–23 IST)
                 <input
                   type="number"
                   min={1}
@@ -372,13 +380,19 @@ export function OutreachTemplatesPanel({
               </label>
             </div>
           )}
-          <label>
-            Low Wallet Balance Warning (₹)
+        </div>
+
+        <div className="automation-setting-block">
+          <div className="automation-inline-row">
+            <div>
+              <strong>3. Low Wallet Balance Alert</strong>
+              <small>Show an Overview notice when your balance drops to or below this amount (0 = disabled).</small>
+            </div>
             <input
               type="number"
               min={0}
               max={5000}
-              className="macos-input"
+              className="macos-input alert-rupee-input"
               value={autoDraft.lowBalanceAlertRupees}
               onChange={(e) =>
                 setAutoDraft((prev) => ({
@@ -387,19 +401,14 @@ export function OutreachTemplatesPanel({
                 }))
               }
             />
-          </label>
+          </div>
         </div>
 
-        <div className="settings-card macos-card settings-wide-card">
-          <span className="panel-kicker">Step 3 · Auto Drip Campaign</span>
-          <h3>Multi-Day Follow-Up Sequence</h3>
-          <p>
-            WhatsApp par reply na aane par 2 din baad automatic SMS/Email aur 5 din baad Email reminder bhejein. Lead ka reply aate hi sequence ruk jaata hai.
-          </p>
+        <div className="automation-setting-block">
           <label className="toggle-row">
             <span>
-              <strong>Enable Multi-Day Follow-Ups</strong>
-              <small>Automatically follow up silently with non-replied WhatsApp leads.</small>
+              <strong>4. Automated Multi-Day Drip Sequence</strong>
+              <small>Send follow-up SMS/Email automatically if a WhatsApp lead hasn&apos;t replied. Stops immediately on reply or Won stage.</small>
             </span>
             <input
               type="checkbox"
@@ -409,12 +418,11 @@ export function OutreachTemplatesPanel({
               }
             />
           </label>
-
           {autoDraft.autoSequenceEnabled && (
-            <div className="sequence-grid">
+            <div className="automation-subfields sequence-grid">
               <div className="sequence-two-col">
                 <label>
-                  Follow-Up #1 Delay (Days)
+                  Step 2 Delay (Days)
                   <input
                     type="number"
                     min={1}
@@ -430,7 +438,7 @@ export function OutreachTemplatesPanel({
                   />
                 </label>
                 <label>
-                  Follow-Up #1 Channel
+                  Step 2 Channel
                   <select
                     className="macos-input"
                     value={autoDraft.step2Channel}
@@ -447,10 +455,10 @@ export function OutreachTemplatesPanel({
                 </label>
               </div>
               <label>
-                Follow-Up #1 Message
+                Step 2 Follow-Up Message
                 <textarea
                   className="macos-input"
-                  rows={3}
+                  rows={2}
                   value={autoDraft.step2Template}
                   onChange={(e) =>
                     setAutoDraft((prev) => ({ ...prev, step2Template: e.target.value }))
@@ -459,7 +467,7 @@ export function OutreachTemplatesPanel({
               </label>
               <div className="sequence-two-col">
                 <label>
-                  Follow-Up #2 Email Delay (Days from start)
+                  Step 3 Email Delay (Days from start)
                   <input
                     type="number"
                     min={2}
@@ -475,7 +483,7 @@ export function OutreachTemplatesPanel({
                   />
                 </label>
                 <label>
-                  Follow-Up #2 Subject
+                  Step 3 Email Subject
                   <input
                     className="macos-input"
                     value={autoDraft.step3Subject}
@@ -486,10 +494,10 @@ export function OutreachTemplatesPanel({
                 </label>
               </div>
               <label>
-                Follow-Up #2 Email Body
+                Step 3 Email Body
                 <textarea
                   className="macos-input"
-                  rows={3}
+                  rows={2}
                   value={autoDraft.step3Template}
                   onChange={(e) =>
                     setAutoDraft((prev) => ({ ...prev, step3Template: e.target.value }))
@@ -498,17 +506,6 @@ export function OutreachTemplatesPanel({
               </label>
             </div>
           )}
-
-          <div style={{ marginTop: "14px" }}>
-            <button
-              type="button"
-              className="primary-button macos-control"
-              disabled={savingAutomation}
-              onClick={() => void onSaveAutomation(autoDraft)}
-            >
-              {savingAutomation ? "Saving…" : "Save Automation Rules"} <span>→</span>
-            </button>
-          </div>
         </div>
       </div>
     </div>

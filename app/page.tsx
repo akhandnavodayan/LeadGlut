@@ -704,8 +704,9 @@ export default function Home() {
   const [contactingLeadIds, setContactingLeadIds] = useState<string[]>([]);
   const [whatsappConnecting, setWhatsappConnecting] = useState(false);
   const [instagramConnectOpen, setInstagramConnectOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<"general" | "outreach" | "integrations">("general");
-  const [outreachSubTab, setOutreachSubTab] = useState<"defaults" | "library" | "automation">("defaults");
+  const [settingsTab, setSettingsTab] = useState<"general" | "outreach" | "integrations" | "billing">("general");
+  const [outreachSubTab, setOutreachSubTab] = useState<"whatsapp" | "sms" | "email" | "library" | "automation">("whatsapp");
+  const [activeIntegrationPanel, setActiveIntegrationPanel] = useState<"whatsapp" | "sms" | "email" | "instagram">("whatsapp");
   const [emailIntegration, setEmailIntegration] = useState({
     configured: false,
     fromName: "",
@@ -2037,7 +2038,8 @@ export default function Home() {
     setToast(notice);
   };
 
-  const openSettingsIntegrations = () => {
+  const openSettingsIntegrations = (channel?: "whatsapp" | "sms" | "email" | "instagram") => {
+    if (channel) setActiveIntegrationPanel(channel);
     setSettingsTab("integrations");
     changeSection("Settings");
   };
@@ -3121,7 +3123,7 @@ export default function Home() {
     }
     if (!emailIntegration.configured) {
       setIntegrationError("Configure your client sender email before sending outreach emails.");
-      openSettingsIntegrations();
+      openSettingsIntegrations("email");
       showToast("Configure your email sender in Settings -> Integrations first.");
       return;
     }
@@ -3150,7 +3152,7 @@ export default function Home() {
       const result = parsed.data;
       if (result.code === "EMAIL_INTEGRATION_NOT_CONFIGURED") {
         setIntegrationError(result.error || "Configure your client sender email first.");
-        openSettingsIntegrations();
+        openSettingsIntegrations("email");
         showToast(result.error || "Configure your email sender in Settings -> Integrations.");
         return;
       }
@@ -3184,7 +3186,7 @@ export default function Home() {
     if (!user || batchSendingChannel) return;
     if (!emailIntegration.configured) {
       setIntegrationError("Configure your client sender email before sending outreach emails.");
-      openSettingsIntegrations();
+      openSettingsIntegrations("email");
       showToast("Configure your email sender in Settings -> Integrations first.");
       return;
     }
@@ -3252,7 +3254,7 @@ export default function Home() {
 
       if (firstCode === "EMAIL_INTEGRATION_NOT_CONFIGURED" && !(result.sentCount)) {
         setIntegrationError(result.error || "Configure your client sender email first.");
-        openSettingsIntegrations();
+        openSettingsIntegrations("email");
         showToast(result.error || "Configure your email sender in Settings -> Integrations.");
         return;
       }
@@ -3301,7 +3303,7 @@ export default function Home() {
         return;
       }
       setIntegrationError("Link Google Messages (QR) or configure an SMS gateway in Settings → Integrations before sending SMS.");
-      openSettingsIntegrations();
+      openSettingsIntegrations("sms");
       showToast("Connect SMS integration in Settings -> Integrations first.");
       return;
     }
@@ -3311,6 +3313,7 @@ export default function Home() {
     if (text.length < 2) {
       setPaymentError("SMS message content cannot be empty. Update your SMS template in Settings -> Outreach.");
       setSettingsTab("outreach");
+      setOutreachSubTab("sms");
       changeSection("Settings");
       return;
     }
@@ -3354,7 +3357,7 @@ export default function Home() {
       }
       if (result.code === "SMS_NOT_CONFIGURED") {
         setIntegrationError(result.error || "Configure your SMS provider first.");
-        openSettingsIntegrations();
+        openSettingsIntegrations("sms");
         showToast(result.error || "Configure SMS integration in Settings -> Integrations.");
         return;
       }
@@ -3450,6 +3453,7 @@ export default function Home() {
     if (!items.length) {
       setPaymentError("SMS message content cannot be empty. Update your SMS template in Settings -> Outreach.");
       setSettingsTab("outreach");
+      setOutreachSubTab("sms");
       changeSection("Settings");
       return;
     }
@@ -3504,7 +3508,7 @@ export default function Home() {
       }
       if (firstCode === "SMS_NOT_CONFIGURED" && !(result.queuedCount || result.sentCount)) {
         setIntegrationError(result.error || "Configure your SMS provider first.");
-        openSettingsIntegrations();
+        openSettingsIntegrations("sms");
         showToast(result.error || "Configure SMS integration in Settings -> Integrations.");
         return;
       }
@@ -8459,6 +8463,15 @@ export default function Home() {
                       >
                         Integrations
                       </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={settingsTab === "billing"}
+                        className={settingsTab === "billing" ? "settings-tab macos-control active" : "settings-tab macos-control"}
+                        onClick={() => setSettingsTab("billing")}
+                      >
+                        Team & Billing
+                      </button>
                     </div>
                   </div>
                   {settingsTab === "general" && (
@@ -8580,6 +8593,10 @@ export default function Home() {
                           <input type="checkbox" />
                         </label>
                       </div>
+                    </div>
+                  )}
+                  {settingsTab === "billing" && (
+                    <div className="settings-grid">
                       {!isTelecallerSeat && (
                         <BillingGstinCard
                           key={`${billingCompany}-${billingGstin}`}
@@ -8601,193 +8618,267 @@ export default function Home() {
                       />
                     </div>
                   )}
-                  {settingsTab === "outreach" && (
+                  {settingsTab === "outreach" && (() => {
+                    const sampleLead: Lead = savedLeads[0] || {
+                      id: "sample-lead",
+                      name: "Sharma Medical Store",
+                      phone: "+919876543210",
+                      location: "Lucknow",
+                      category: "Medical",
+                    };
+                    const insertPlaceholder = (channel: "whatsapp" | "sms" | "email", tag: string) => {
+                      if (channel === "whatsapp") {
+                        setWhatsappTemplate((prev) => `${prev}${prev.endsWith(" ") || !prev ? "" : " "}${tag}`);
+                      } else if (channel === "sms") {
+                        setSmsTemplateBody((prev) => `${prev}${prev.endsWith(" ") || !prev ? "" : " "}${tag}`);
+                      } else {
+                        setEmailTemplateBody((prev) => `${prev}${prev.endsWith(" ") || !prev ? "" : " "}${tag}`);
+                      }
+                    };
+                    return (
                     <div className="outreach-settings-wrap">
-                      <div className="outreach-subnav macos-card" role="tablist" aria-label="Outreach settings sections">
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={outreachSubTab === "defaults"}
-                          className={`outreach-subtab macos-control${outreachSubTab === "defaults" ? " active" : ""}`}
-                          onClick={() => setOutreachSubTab("defaults")}
-                        >
-                          Default Messages
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={outreachSubTab === "library"}
-                          className={`outreach-subtab macos-control${outreachSubTab === "library" ? " active" : ""}`}
-                          onClick={() => setOutreachSubTab("library")}
-                        >
-                          Category Templates ({userTemplates.length})
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={outreachSubTab === "automation"}
-                          className={`outreach-subtab macos-control${outreachSubTab === "automation" ? " active" : ""}`}
-                          onClick={() => setOutreachSubTab("automation")}
-                        >
-                          Follow-Ups & Automation
-                        </button>
+                      <div className="outreach-subnav macos-card" role="tablist" aria-label="Outreach configuration sections">
+                        {(
+                          [
+                            ["whatsapp", "WhatsApp Pitch"],
+                            ["sms", "SMS Pitch"],
+                            ["email", "Email Pitch"],
+                            ["library", `Category Presets (${userTemplates.length})`],
+                            ["automation", "Automation & Follow-Ups"],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            role="tab"
+                            aria-selected={outreachSubTab === key}
+                            className={`outreach-subtab macos-control${outreachSubTab === key ? " active" : ""}`}
+                            onClick={() => setOutreachSubTab(key)}
+                          >
+                            {label}
+                          </button>
+                        ))}
                       </div>
 
-                      {outreachSubTab === "defaults" && (
-                        <div className="settings-grid">
-                      <div className="settings-card macos-card whatsapp-template-card">
-                        <span className="panel-kicker">WhatsApp outreach</span>
-                        <h3>First message template</h3>
-                        <p>
-                          <code>&lt;Number&gt;</code> lead ka mobile,{" "}
-                          <code>&lt;Name&gt;</code> lead ka naam,{" "}
-                          <code>&lt;B_Name&gt;</code> lead ka business name aur{" "}
-                          <code>&lt;Location&gt;</code> lead ki city/location use
-                          karega. <code>*asterisks*</code> WhatsApp bold ke liye
-                          hain.
-                        </p>
-                        <label>
-                          Message
-                          <textarea
-                            className="macos-input"
-                            value={whatsappTemplate}
-                            onChange={(event) =>
-                              setWhatsappTemplate(event.target.value)
-                            }
-                            rows={6}
-                          />
-                        </label>
-                        <div className="required-attribution">
-                          <span>Automatic footer</span>
-                          <strong>Powered by LeadGlut</strong>
-                          <small>
-                            This footer is added automatically when the WhatsApp
-                            message is sent.
-                          </small>
-                        </div>
-                        <button
-                          className="primary-button macos-control"
-                          onClick={() => {
-                            const template =
-                              removeLegacyAttribution(whatsappTemplate);
-                            setWhatsappTemplate(template);
-                            window.localStorage.setItem(
-                              "leadglut-whatsapp-settings",
-                              JSON.stringify({ template }),
-                            );
-                            setSettingsMessage("WhatsApp message settings saved.");
-                          }}
-                        >
-                          Save WhatsApp settings <span>→</span>
-                        </button>
-                      </div>
-                      <div className="settings-card macos-card">
-                        <span className="panel-kicker">Email outreach</span>
-                        <h3>Client email template</h3>
-                        <p>
-                          Outreach emails are sent through your configured sender
-                          in the <strong>Integrations</strong> tab using{" "}
-                          <code>&lt;Name&gt;</code>, <code>&lt;B_Name&gt;</code>{" "}
-                          and <code>&lt;Location&gt;</code>.
-                        </p>
-                        <label>
-                          Subject
-                          <input
-                            className="macos-input"
-                            value={emailTemplateSubject}
-                            onChange={(event) =>
-                              setEmailTemplateSubject(event.target.value)
-                            }
-                          />
-                        </label>
-                        <label>
-                          Email body
-                          <textarea
-                            className="macos-input"
-                            value={emailTemplateBody}
-                            onChange={(event) =>
-                              setEmailTemplateBody(event.target.value)
-                            }
-                            rows={6}
-                          />
-                        </label>
-                        <button
-                          className="primary-button macos-control"
-                          type="button"
-                          onClick={() => {
-                            window.localStorage.setItem(
-                              "leadglut-email-settings",
-                              JSON.stringify({
-                                subject: emailTemplateSubject,
-                                body: emailTemplateBody,
-                              }),
-                            );
-                            setSettingsMessage("Email outreach template saved.");
-                          }}
-                        >
-                          Save email template <span>→</span>
-                        </button>
-                      </div>
-                      <div className="settings-card macos-card">
-                        <span className="panel-kicker">SMS outreach</span>
-                        <h3>Direct SMS template</h3>
-                        <p>
-                          SMS messages send directly from Saved Leads through your
-                          connected SMS gateway using{" "}
-                          <code>&lt;Name&gt;</code>, <code>&lt;B_Name&gt;</code>,{" "}
-                          <code>&lt;Location&gt;</code> and{" "}
-                          <code>&lt;Number&gt;</code>.
-                        </p>
-                        <label>
-                          SMS message body
-                          <textarea
-                            className="macos-input"
-                            value={smsTemplateBody}
-                            onChange={(event) =>
-                              setSmsTemplateBody(event.target.value)
-                            }
-                            rows={6}
-                          />
-                        </label>
-                        {(() => {
-                          const hasUnicodeSms = /[^\x20-\x7E\r\n]/.test(smsTemplateBody);
-                          const len = smsTemplateBody.trim().length;
-                          const perSeg = hasUnicodeSms ? (len > 70 ? 67 : 70) : (len > 160 ? 153 : 160);
-                          const segments = len > 0 ? Math.ceil(len / perSeg) : 0;
-                          return (
-                            <p
-                              className="panel-note"
-                              style={{
-                                margin: "0 0 12px",
-                                fontSize: "11.5px",
-                                color: len > 450 ? "#b45309" : "#64748b",
-                              }}
-                            >
-                              {len} chars · ~{segments} {hasUnicodeSms ? "Unicode" : "standard"} SMS segment{segments === 1 ? "" : "s"}.
-                              {len > 450
-                                ? " Tip: Very long or Unicode (•, ₹) SIM messages (>450 chars) may be split, delayed, or delivered blank/blocked by Indian telecom carriers — shorter plain-text SMS delivers most reliably."
-                                : ""}
-                            </p>
-                          );
-                        })()}
-                        <button
-                          className="primary-button macos-control"
-                          type="button"
-                          onClick={() => {
-                            window.localStorage.setItem(
-                              "leadglut-sms-settings",
-                              JSON.stringify({ body: smsTemplateBody }),
-                            );
-                            setSettingsMessage("SMS outreach template saved.");
-                          }}
-                        >
-                          Save SMS template <span>→</span>
-                        </button>
-                      </div>
+                      {outreachSubTab === "whatsapp" && (
+                        <div className="settings-card macos-card outreach-composer-card">
+                          <span className="panel-kicker">Channel 1 · WhatsApp</span>
+                          <h3>Default WhatsApp Message</h3>
+                          <p>Edit the pitch sent when clicking Connect or batch WhatsApp in Saved leads.</p>
+                          <div className="outreach-composer-split">
+                            <div className="outreach-composer-left">
+                              <div className="variable-chips-row">
+                                <span>Insert variable:</span>
+                                {["<B_Name>", "<Location>", "<Number>", "<Name>"].map((tag) => (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    className="variable-chip-btn"
+                                    onClick={() => insertPlaceholder("whatsapp", tag)}
+                                  >
+                                    + {tag}
+                                  </button>
+                                ))}
+                              </div>
+                              <label>
+                                Message Text (*bold* supported)
+                                <textarea
+                                  className="macos-input"
+                                  value={whatsappTemplate}
+                                  onChange={(event) => setWhatsappTemplate(event.target.value)}
+                                  rows={7}
+                                />
+                              </label>
+                              <div className="required-attribution">
+                                <span>Required Footer</span>
+                                <strong>Powered by LeadGlut</strong>
+                                <small>Appended automatically on delivery.</small>
+                              </div>
+                              <button
+                                className="primary-button macos-control"
+                                type="button"
+                                onClick={() => {
+                                  const template = removeLegacyAttribution(whatsappTemplate);
+                                  setWhatsappTemplate(template);
+                                  window.localStorage.setItem(
+                                    "leadglut-whatsapp-settings",
+                                    JSON.stringify({ template }),
+                                  );
+                                  setSettingsMessage("WhatsApp template saved.");
+                                  showToast("WhatsApp template saved.");
+                                }}
+                              >
+                                Save WhatsApp Pitch <span>→</span>
+                              </button>
+                            </div>
+                            <div className="outreach-preview-box">
+                              <div className="outreach-preview-head">
+                                <strong>Live Customer Output</strong>
+                                <small>Sample: {sampleLead.name}</small>
+                              </div>
+                              <pre className="outreach-preview-bubble">
+                                {renderWhatsAppTemplate(whatsappTemplate, sampleLead)}
+                              </pre>
+                            </div>
+                          </div>
                         </div>
                       )}
 
-                      {outreachSubTab !== "defaults" && (
+                      {outreachSubTab === "sms" && (
+                        <div className="settings-card macos-card outreach-composer-card">
+                          <span className="panel-kicker">Channel 2 · Direct SMS</span>
+                          <h3>Default SMS Message</h3>
+                          <p>Sent through your linked Google Messages phone or SMS gateway.</p>
+                          <div className="outreach-composer-split">
+                            <div className="outreach-composer-left">
+                              <div className="variable-chips-row">
+                                <span>Insert variable:</span>
+                                {["<B_Name>", "<Location>", "<Number>", "<Name>"].map((tag) => (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    className="variable-chip-btn"
+                                    onClick={() => insertPlaceholder("sms", tag)}
+                                  >
+                                    + {tag}
+                                  </button>
+                                ))}
+                              </div>
+                              <label>
+                                SMS Body
+                                <textarea
+                                  className="macos-input"
+                                  value={smsTemplateBody}
+                                  onChange={(event) => setSmsTemplateBody(event.target.value)}
+                                  rows={7}
+                                />
+                              </label>
+                              {(() => {
+                                const hasUnicodeSms = /[^\x20-\x7E\r\n]/.test(smsTemplateBody);
+                                const len = smsTemplateBody.trim().length;
+                                const perSeg = hasUnicodeSms ? (len > 70 ? 67 : 70) : (len > 160 ? 153 : 160);
+                                const segments = len > 0 ? Math.ceil(len / perSeg) : 0;
+                                return (
+                                  <p
+                                    className="panel-note"
+                                    style={{
+                                      margin: "0",
+                                      fontSize: "11.5px",
+                                      color: len > 450 ? "#9a4c12" : "#64748b",
+                                    }}
+                                  >
+                                    {len} chars · ~{segments} {hasUnicodeSms ? "Unicode" : "standard"} SMS segment{segments === 1 ? "" : "s"}.
+                                    {len > 450
+                                      ? " Tip: Shorter plain ASCII SMS (<450 chars) delivers most reliably on Indian carriers."
+                                      : ""}
+                                  </p>
+                                );
+                              })()}
+                              <button
+                                className="primary-button macos-control"
+                                type="button"
+                                onClick={() => {
+                                  window.localStorage.setItem(
+                                    "leadglut-sms-settings",
+                                    JSON.stringify({ body: smsTemplateBody }),
+                                  );
+                                  setSettingsMessage("SMS template saved.");
+                                  showToast("SMS template saved.");
+                                }}
+                              >
+                                Save SMS Pitch <span>→</span>
+                              </button>
+                            </div>
+                            <div className="outreach-preview-box">
+                              <div className="outreach-preview-head">
+                                <strong>Live Customer Output</strong>
+                                <small>Sample: {sampleLead.name}</small>
+                              </div>
+                              <pre className="outreach-preview-bubble">
+                                {renderSmsTemplate(smsTemplateBody, sampleLead)}
+                              </pre>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {outreachSubTab === "email" && (
+                        <div className="settings-card macos-card outreach-composer-card">
+                          <span className="panel-kicker">Channel 3 · Email Outreach</span>
+                          <h3>Default Email Subject & Body</h3>
+                          <p>Sent through your verified SMTP mailbox configured in Integrations.</p>
+                          <div className="outreach-composer-split">
+                            <div className="outreach-composer-left">
+                              <div className="variable-chips-row">
+                                <span>Insert variable:</span>
+                                {["<B_Name>", "<Location>", "<Name>"].map((tag) => (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    className="variable-chip-btn"
+                                    onClick={() => insertPlaceholder("email", tag)}
+                                  >
+                                    + {tag}
+                                  </button>
+                                ))}
+                              </div>
+                              <label>
+                                Subject Line
+                                <input
+                                  className="macos-input"
+                                  value={emailTemplateSubject}
+                                  onChange={(event) => setEmailTemplateSubject(event.target.value)}
+                                />
+                              </label>
+                              <label>
+                                Email Body
+                                <textarea
+                                  className="macos-input"
+                                  value={emailTemplateBody}
+                                  onChange={(event) => setEmailTemplateBody(event.target.value)}
+                                  rows={7}
+                                />
+                              </label>
+                              <button
+                                className="primary-button macos-control"
+                                type="button"
+                                onClick={() => {
+                                  window.localStorage.setItem(
+                                    "leadglut-email-settings",
+                                    JSON.stringify({
+                                      subject: emailTemplateSubject,
+                                      body: emailTemplateBody,
+                                    }),
+                                  );
+                                  setSettingsMessage("Email template saved.");
+                                  showToast("Email template saved.");
+                                }}
+                              >
+                                Save Email Pitch <span>→</span>
+                              </button>
+                            </div>
+                            <div className="outreach-preview-box">
+                              <div className="outreach-preview-head">
+                                <strong>Live Customer Output</strong>
+                                <small>Sample: {sampleLead.name}</small>
+                              </div>
+                              {(() => {
+                                const rendered = renderEmailForLead(sampleLead);
+                                return (
+                                  <>
+                                    <div className="outreach-preview-subject">
+                                      <strong>Subject:</strong> {rendered.subject}
+                                    </div>
+                                    <pre className="outreach-preview-bubble">{rendered.text}</pre>
+                                  </>
+                                );
+                              })()}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {(outreachSubTab === "library" || outreachSubTab === "automation") && (
                         <OutreachTemplatesPanel
                           key={`${outreachSubTab}-${automationSettings.smartFallbackEnabled}-${automationSettings.autoSequenceEnabled}-${automationSettings.respectSendWindow}-${automationSettings.lowBalanceAlertRupees}`}
                           mode={outreachSubTab === "library" ? "library" : "automation"}
@@ -8802,9 +8893,93 @@ export default function Home() {
                         />
                       )}
                     </div>
-                  )}
+                    );
+                  })()}
                   {settingsTab === "integrations" && (
                     <div className="settings-integrations-grid">
+                      <div className="integration-selector-grid" role="tablist" aria-label="Integration channels">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={activeIntegrationPanel === "whatsapp"}
+                          className={`integration-selector-tile macos-control${activeIntegrationPanel === "whatsapp" ? " active" : ""}`}
+                          onClick={() => setActiveIntegrationPanel("whatsapp")}
+                        >
+                          <div className="integration-tile-top">
+                            <span className="integration-tile-icon"><WhatsAppGlyph size={17} /></span>
+                            <span className={`integration-tile-dot${whatsappConnected ? " connected" : ""}`} />
+                          </div>
+                          <strong>WhatsApp Web</strong>
+                          <small>
+                            {whatsappConnected
+                              ? "Connected & persisted"
+                              : whatsappState === "qr"
+                                ? "Needs QR scan"
+                                : "Click to link device"}
+                          </small>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={activeIntegrationPanel === "sms"}
+                          className={`integration-selector-tile macos-control${activeIntegrationPanel === "sms" ? " active" : ""}`}
+                          onClick={() => setActiveIntegrationPanel("sms")}
+                        >
+                          <div className="integration-tile-top">
+                            <span className="integration-tile-icon"><Smartphone size={16} /></span>
+                            <span className={`integration-tile-dot${smsIntegration.configured || googleMessagesQuota.linked ? " connected" : ""}`} />
+                          </div>
+                          <strong>SMS / Android Phone</strong>
+                          <small>
+                            {smsIntegration.configured || googleMessagesQuota.linked
+                              ? smsIntegration.provider === "google_messages"
+                                ? `Google Messages · ${googleMessagesQuota.remainingToday} left`
+                                : `${smsIntegration.provider.toUpperCase()} connected`
+                              : "QR pairing or API"}
+                          </small>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={activeIntegrationPanel === "email"}
+                          className={`integration-selector-tile macos-control${activeIntegrationPanel === "email" ? " active" : ""}`}
+                          onClick={() => setActiveIntegrationPanel("email")}
+                        >
+                          <div className="integration-tile-top">
+                            <span className="integration-tile-icon"><Mail size={16} /></span>
+                            <span className={`integration-tile-dot${emailIntegration.configured ? " connected" : ""}`} />
+                          </div>
+                          <strong>Email SMTP</strong>
+                          <small>
+                            {emailIntegration.configured
+                              ? emailIntegration.fromEmail
+                              : "Gmail / Zoho / Custom SMTP"}
+                          </small>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={activeIntegrationPanel === "instagram"}
+                          className={`integration-selector-tile macos-control${activeIntegrationPanel === "instagram" ? " active" : ""}`}
+                          onClick={() => setActiveIntegrationPanel("instagram")}
+                        >
+                          <div className="integration-tile-top">
+                            <span className="integration-tile-icon"><InstagramGlyph size={16} /></span>
+                            <span className={`integration-tile-dot${instagramIntegration.connected ? " connected" : ""}`} />
+                          </div>
+                          <strong>Instagram Auto-Follow</strong>
+                          <small>
+                            {instagramIntegration.connected
+                              ? `${instagramIntegration.displayHandle} · ${instagramFollowQuota.usedToday}/${instagramFollowQuota.dailyLimit}`
+                              : "Password or Cookie login"}
+                          </small>
+                        </button>
+                      </div>
+
+                      {activeIntegrationPanel === "email" && (
                       <div className="settings-card macos-card integration-card">
                         <div className="integration-card-head">
                           <div>
@@ -9014,6 +9189,8 @@ export default function Home() {
                           )}
                         </div>
                       </div>
+                      )}
+                      {activeIntegrationPanel === "sms" && (
                       <div className="settings-card macos-card integration-card">
                         <div className="integration-card-head">
                           <div>
@@ -9337,7 +9514,8 @@ export default function Home() {
                           )}
                         </div>
                       </div>
-                      <div className="settings-grid">
+                      )}
+                      {activeIntegrationPanel === "instagram" && (
                         <div className="settings-card macos-card integration-card">
                           <div className="integration-card-head">
                             <div>
@@ -9523,6 +9701,8 @@ export default function Home() {
                             )}
                           </div>
                         </div>
+                      )}
+                      {activeIntegrationPanel === "whatsapp" && (
                         <div className="settings-card macos-card integration-card">
                           <div className="integration-card-head">
                             <div>
@@ -9587,7 +9767,7 @@ export default function Home() {
                             )}
                           </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   )}
                   {integrationError && (
