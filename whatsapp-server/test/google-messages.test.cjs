@@ -184,6 +184,10 @@ test("classifyGoogleMessagesPageState and normalizeSmsPhone classify QR, switch-
     "sign_in",
   );
   assert.equal(
+    classifyGoogleMessagesPageState({ url: "https://messages.google.com/web/welcome?redirectUrl=/conversations", hasWelcomeSignIn: true }),
+    "sign_in",
+  );
+  assert.equal(
     classifyGoogleMessagesPageState({ url: "https://accounts.google.com/v3/signin/identifier", hasGoogleAuthScreen: true }),
     "google_auth",
   );
@@ -271,7 +275,10 @@ test("Google Messages composer verification rejects empty boxes, detects cleared
 
   assert.equal(isComposerCleared("", sampleMsg), true);
   assert.equal(isComposerCleared("   \n", sampleMsg), true);
+  assert.equal(isComposerCleared(null, sampleMsg), false);
+  assert.equal(isComposerCleared("Hi Clinic,", sampleMsg), false);
   assert.equal(isComposerCleared(sampleMsg, sampleMsg), false);
+  assert.equal(isSendButtonLabelValid("Voice message"), false);
 
   assert.equal(isSendButtonLabelValid("Send SMS"), true);
   assert.equal(isSendButtonLabelValid("Send message"), true);

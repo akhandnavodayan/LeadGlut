@@ -7230,9 +7230,30 @@ export default function Home() {
                             onChange={(event) =>
                               setSmsTemplateBody(event.target.value)
                             }
-                            rows={4}
+                            rows={6}
                           />
                         </label>
+                        {(() => {
+                          const hasUnicodeSms = /[^\x20-\x7E\r\n]/.test(smsTemplateBody);
+                          const len = smsTemplateBody.trim().length;
+                          const perSeg = hasUnicodeSms ? (len > 70 ? 67 : 70) : (len > 160 ? 153 : 160);
+                          const segments = len > 0 ? Math.ceil(len / perSeg) : 0;
+                          return (
+                            <p
+                              className="panel-note"
+                              style={{
+                                margin: "0 0 12px",
+                                fontSize: "11.5px",
+                                color: len > 450 ? "#b45309" : "#64748b",
+                              }}
+                            >
+                              {len} chars · ~{segments} {hasUnicodeSms ? "Unicode" : "standard"} SMS segment{segments === 1 ? "" : "s"}.
+                              {len > 450
+                                ? " Tip: Very long or Unicode (•, ₹) SIM messages (>450 chars) may be split, delayed, or delivered blank/blocked by Indian telecom carriers — shorter plain-text SMS delivers most reliably."
+                                : ""}
+                            </p>
+                          );
+                        })()}
                         <button
                           className="primary-button macos-control"
                           type="button"
