@@ -360,7 +360,11 @@ async function claimNextGoogleMessagesJob(mongoDb, workerId, now = new Date(), l
 
 async function releaseGoogleMessagesReservation(mongoDb, job, now, terminalError) {
   await mongoDb.collection("saved_leads").updateOne(
-    { _id: `${job.userId}:${job.leadId}`, smsJobId: job.id },
+    {
+      _id: `${job.userId}:${job.leadId}`,
+      smsJobId: job.id,
+      $or: [{ smsSentAt: { $exists: false } }, { smsSentAt: null }],
+    },
     {
       $set: {
         smsInProgress: false,
@@ -370,6 +374,10 @@ async function releaseGoogleMessagesReservation(mongoDb, job, now, terminalError
         updatedAt: now,
       },
     },
+  ).catch(() => undefined);
+  await mongoDb.collection("saved_leads").updateOne(
+    { _id: `${job.userId}:${job.leadId}`, smsJobId: job.id, smsSentAt: { $exists: true, $ne: null } },
+    { $set: { smsInProgress: false, smsJobId: null, smsStatus: "sent", smsError: null, updatedAt: now } },
   ).catch(() => undefined);
   if (job.smsDay) {
     await mongoDb.collection("wallet_accounts").updateOne(

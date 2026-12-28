@@ -2403,7 +2403,8 @@ input[type=radio]{
   gap:8px;
 }
 .dashboard-page.macos-window .saved-batch-actions .whatsapp-button.macos-control,
-.dashboard-page.macos-window .saved-batch-actions .lead-sms-button.macos-control{
+.dashboard-page.macos-window .saved-batch-actions .lead-sms-button.macos-control,
+.dashboard-page.macos-window .saved-batch-actions .lead-email-button.macos-control{
   display:inline-flex;
   align-items:center;
   justify-content:center;
@@ -2425,10 +2426,30 @@ input[type=radio]{
   border-color:rgba(15,118,110,.38);
   background:#dff7f1;
 }
+.dashboard-page.macos-window .saved-batch-actions .lead-email-button.macos-control{
+  border:1px solid rgba(37,52,73,.14);
+  background:#f4f7fb;
+  color:#2b3d54;
+}
+.dashboard-page.macos-window .saved-batch-actions .lead-email-button.macos-control:hover:not(:disabled){
+  border-color:rgba(37,52,73,.28);
+  background:#eaeff7;
+}
 .dashboard-page.macos-window .saved-batch-actions .whatsapp-button.macos-control:disabled,
-.dashboard-page.macos-window .saved-batch-actions .lead-sms-button.macos-control:disabled{
+.dashboard-page.macos-window .saved-batch-actions .lead-sms-button.macos-control:disabled,
+.dashboard-page.macos-window .saved-batch-actions .lead-email-button.macos-control:disabled{
   opacity:.46;
   cursor:not-allowed;
+}
+.dashboard-page .saved-lead-actions .sms-sent-badge{
+  background:#ecfdf5;
+  color:#0f5e56;
+  border:1px solid rgba(15,118,110,.22);
+}
+.dashboard-page .saved-lead-actions .sms-queued-badge{
+  background:#f0fdfa;
+  color:#0f766e;
+  border:1px solid rgba(15,118,110,.2);
 }
 .dashboard-page.macos-window .saved-leads-list{
   gap:11px;

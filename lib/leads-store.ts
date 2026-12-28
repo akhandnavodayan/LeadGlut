@@ -16,6 +16,70 @@ const ACTIVE_CONTACT_STATUSES = new Set(["queued", "running", "retrying", "sendi
 const ACTIVE_FOLLOW_STATUSES = new Set(["queued", "running", "retrying"]);
 const DAILY_INSTAGRAM_FOLLOW_LIMIT = 30;
 
+function pickPreferredSavedValue<T>(primary: T, fallback: T): T {
+  return primary !== undefined && primary !== null && primary !== "" ? primary : fallback;
+}
+
+/**
+ * Merges a MongoDB saved-lead record with a Firestore snapshot without letting a stale
+ * Firestore `"queued"` status overwrite terminal delivery fields persisted by workers.
+ */
+function mergeOutreachSavedRecords(
+  mongoDoc: StoreRecord | undefined,
+  fsDoc: StoreRecord | undefined,
+): StoreRecord {
+  if (!mongoDoc) return { ...(fsDoc || {}) };
+  if (!fsDoc) return { ...mongoDoc };
+
+  const mongoUpdatedMs = toMillis(mongoDoc.updatedAt);
+  const fsUpdatedMs = toMillis(fsDoc.updatedAt);
+  const base = fsUpdatedMs > mongoUpdatedMs
+    ? { ...mongoDoc, ...fsDoc }
+    : { ...fsDoc, ...mongoDoc };
+
+  const contactedAt = pickPreferredSavedValue(mongoDoc.contactedAt, fsDoc.contactedAt);
+  if (contactedAt || mongoDoc.contactStatus === "sent" || fsDoc.contactStatus === "sent") {
+    base.contactedAt = contactedAt || mongoDoc.updatedAt || fsDoc.updatedAt || new Date();
+    base.contactStatus = "sent";
+    base.contactInProgress = false;
+  }
+
+  const emailedAt = pickPreferredSavedValue(mongoDoc.emailedAt, fsDoc.emailedAt);
+  if (emailedAt || mongoDoc.emailStatus === "sent" || fsDoc.emailStatus === "sent") {
+    base.emailedAt = emailedAt || mongoDoc.updatedAt || fsDoc.updatedAt || new Date();
+    base.emailStatus = "sent";
+    base.emailSender = pickPreferredSavedValue(mongoDoc.emailSender, fsDoc.emailSender) ?? null;
+  }
+
+  const smsSentAt = pickPreferredSavedValue(mongoDoc.smsSentAt, fsDoc.smsSentAt);
+  if (smsSentAt || mongoDoc.smsStatus === "sent" || fsDoc.smsStatus === "sent") {
+    base.smsSentAt = smsSentAt || mongoDoc.updatedAt || fsDoc.updatedAt || new Date();
+    base.smsStatus = "sent";
+    base.smsInProgress = false;
+    base.smsError = null;
+    base.smsProvider = pickPreferredSavedValue(mongoDoc.smsProvider, fsDoc.smsProvider) ?? null;
+  }
+
+  const igFollowedAt = pickPreferredSavedValue(mongoDoc.instagramFollowedAt, fsDoc.instagramFollowedAt);
+  if (
+    igFollowedAt ||
+    mongoDoc.instagramStatus === "followed" ||
+    mongoDoc.instagramStatus === "requested" ||
+    fsDoc.instagramStatus === "followed" ||
+    fsDoc.instagramStatus === "requested"
+  ) {
+    base.instagramFollowedAt = igFollowedAt || mongoDoc.updatedAt || fsDoc.updatedAt || new Date();
+    base.instagramStatus =
+      mongoDoc.instagramStatus === "requested" || fsDoc.instagramStatus === "requested"
+        ? "requested"
+        : "followed";
+    base.instagramInProgress = false;
+    base.instagramError = null;
+  }
+
+  return base;
+}
+
 function toMillis(value: unknown): number {
   if (!value) return 0;
   if (typeof value === "object") {
@@ -249,7 +313,10 @@ export async function listSavedLeadsWithFallback(db: FirestoreDb, uid: string, o
           }
         }
         for (const doc of savedSnapshot.docs) {
-          savedById.set(doc.id, { ...(savedById.get(doc.id) || {}), id: doc.id, ...doc.data() });
+          savedById.set(
+            doc.id,
+            mergeOutreachSavedRecords(savedById.get(doc.id), { id: doc.id, ...doc.data() }),
+          );
         }
       } catch (error) {
         if (isQuotaExceededError(error) || (error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")) {
@@ -310,6 +377,17 @@ export async function listSavedLeadsWithFallback(db: FirestoreDb, uid: string, o
         toMillis(owned?.createdAt),
       );
 
+      const contactedAt = toIsoOrNull(saved?.contactedAt);
+      const contactStatus = contactedAt ? "sent" : (saved?.contactStatus || null);
+      const emailedAt = toIsoOrNull(saved?.emailedAt);
+      const emailStatus = emailedAt ? "sent" : (saved?.emailStatus || null);
+      const smsSentAt = toIsoOrNull(saved?.smsSentAt);
+      const smsStatus = smsSentAt ? "sent" : (saved?.smsStatus || null);
+      const instagramFollowedAt = toIsoOrNull(saved?.instagramFollowedAt);
+      const instagramStatus = instagramFollowedAt && saved?.instagramStatus !== "requested"
+        ? "followed"
+        : (saved?.instagramStatus || null);
+
       const record = {
         id,
         name,
@@ -321,47 +399,125 @@ export async function listSavedLeadsWithFallback(db: FirestoreDb, uid: string, o
         instagram,
         category,
         status,
-        contactedAt: toIsoOrNull(saved?.contactedAt),
+        contactedAt,
         contactJobId: saved?.contactJobId || null,
-        contactStatus: saved?.contactStatus || null,
-        contactInProgress: saved?.contactInProgress === true,
-        emailedAt: toIsoOrNull(saved?.emailedAt),
-        emailStatus: saved?.emailStatus || null,
+        contactStatus,
+        contactInProgress: Boolean(!contactedAt && contactStatus !== "sent" && saved?.contactInProgress === true),
+        emailedAt,
+        emailStatus,
         emailSender: saved?.emailSender || null,
-        smsSentAt: toIsoOrNull(saved?.smsSentAt),
-        smsStatus: saved?.smsStatus || null,
+        smsSentAt,
+        smsJobId: saved?.smsJobId || null,
+        smsStatus,
+        smsInProgress: Boolean(!smsSentAt && smsStatus !== "sent" && saved?.smsInProgress === true),
         smsProvider: saved?.smsProvider || null,
-        instagramFollowedAt: toIsoOrNull(saved?.instagramFollowedAt),
+        smsError: smsSentAt || smsStatus === "sent" ? null : (saved?.smsError || null),
+        instagramFollowedAt,
         instagramJobId: saved?.instagramJobId || null,
-        instagramStatus: saved?.instagramStatus || null,
-        instagramInProgress: saved?.instagramInProgress === true,
+        instagramStatus,
+        instagramInProgress: Boolean(!instagramFollowedAt && !["followed", "requested"].includes(String(instagramStatus || "")) && saved?.instagramInProgress === true),
         instagramTargetHandle: saved?.instagramTargetHandle || null,
         instagramError: saved?.instagramError || null,
         _sortMs: sortMs,
       };
       records.push(record);
-      mongoSavedBackfill.push({
-        id,
-        data: {
-          ...record,
-          userId: uid,
-          leadId: id,
-          purchasedAt: purchasedAt ? new Date(toMillis(purchasedAt) || Date.now()) : new Date(sortMs || Date.now()),
-          updatedAt: new Date(),
-        },
-      });
+      if (shouldQueryFirestore || !savedById.has(id)) {
+        mongoSavedBackfill.push({
+          id,
+          data: {
+            ...record,
+            userId: uid,
+            leadId: id,
+            purchasedAt: purchasedAt ? new Date(toMillis(purchasedAt) || Date.now()) : new Date(sortMs || Date.now()),
+            updatedAt: new Date(),
+          },
+        });
+      }
     }
 
     if (backfillCount > 0 && !quotaDegraded && !isFirestoreQuotaOpen()) {
       await runFirestoreWithGuard(() => backfillBatch.commit(), 3000).catch(() => undefined);
     }
 
+    // Reconcile pending/unfinalized Google Messages SMS jobs from MongoDB so UI status never stays stuck on queued
+    const smsJobIdsToCheck = [...new Set(
+      records
+        .filter((record) => record.smsJobId && !record.smsSentAt && record.smsStatus !== "sent")
+        .map((record) => String(record.smsJobId)),
+    )];
+    if (smsJobIdsToCheck.length > 0 && isMongoConfigured()) {
+      const gmJobsCol = await tryMongoCollection<StoreRecord>("google_messages_jobs");
+      if (gmJobsCol) {
+        const gmJobs = await gmJobsCol
+          .find({ _id: { $in: smsJobIdsToCheck.slice(0, 150) } as never, userId: uid })
+          .toArray()
+          .catch(() => []);
+        const gmById = new Map<string, StoreRecord>();
+        for (const job of gmJobs) {
+          gmById.set(String(job._id || job.id || ""), job);
+        }
+        const repairedSmsWrites: Array<{ id: string; set: StoreRecord }> = [];
+        for (const record of records) {
+          if (!record.smsJobId) continue;
+          const gmJob = gmById.get(String(record.smsJobId));
+          if (!gmJob) continue;
+          if (gmJob.status === "complete") {
+            const resolvedSmsSentAt =
+              toIsoOrNull(gmJob.sentAt || gmJob.finishedAt) || new Date().toISOString();
+            record.smsStatus = "sent";
+            record.smsInProgress = false;
+            record.smsError = null;
+            record.smsSentAt = resolvedSmsSentAt;
+            record.smsProvider = "google_messages";
+            repairedSmsWrites.push({
+              id: String(record.id),
+              set: {
+                smsStatus: "sent",
+                smsInProgress: false,
+                smsError: null,
+                smsSentAt: new Date(resolvedSmsSentAt),
+                smsProvider: "google_messages",
+                updatedAt: new Date(),
+              },
+            });
+          } else if (gmJob.status === "failed") {
+            record.smsStatus = "failed";
+            record.smsInProgress = false;
+            record.smsError = typeof gmJob.error === "string" ? gmJob.error : null;
+          } else if (gmJob.status === "uncertain") {
+            record.smsStatus = "uncertain";
+            record.smsInProgress = false;
+            record.smsError = typeof gmJob.error === "string" ? gmJob.error : null;
+          } else if (ACTIVE_CONTACT_STATUSES.has(String(gmJob.status || ""))) {
+            record.smsStatus = gmJob.status;
+            record.smsInProgress = true;
+          }
+        }
+        if (repairedSmsWrites.length > 0) {
+          const savedCol = await tryMongoCollection("saved_leads");
+          if (savedCol) {
+            void savedCol.bulkWrite(
+              repairedSmsWrites.map((item) => ({
+                updateOne: {
+                  filter: { _id: `${uid}:${item.id}` } as never,
+                  update: { $set: item.set },
+                },
+              })),
+              { ordered: false },
+            ).catch(() => undefined);
+          }
+        }
+      }
+    }
+
     if (mongoSavedBackfill.length > 0 && isMongoConfigured()) {
       const savedCol = await tryMongoCollection("saved_leads");
       if (savedCol) {
+        const byId = new Map(records.map((r) => [String(r.id), r]));
         void savedCol.bulkWrite(
           mongoSavedBackfill.map(({ id, data }) => {
-            const cleanData = { ...data };
+            const latest = byId.get(id) || data;
+            const cleanData = { ...data, ...latest };
             delete cleanData._sortMs;
             return {
               updateOne: {

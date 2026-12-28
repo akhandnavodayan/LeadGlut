@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
+  MAX_EMAIL_BATCH_SIZE,
   MAX_SMS_BATCH_SIZE,
   MAX_WHATSAPP_BATCH_SIZE,
   executeBatchItems,
@@ -10,6 +11,12 @@ const {
   parseBatchRequestItems,
   resolveBatchIdempotencyKey,
 } = require("../lib/outreach-batch");
+
+test("batch caps are positive integers matching WhatsApp/SMS/Email limits", () => {
+  assert.equal(MAX_WHATSAPP_BATCH_SIZE, 20);
+  assert.equal(MAX_SMS_BATCH_SIZE, 50);
+  assert.equal(MAX_EMAIL_BATCH_SIZE, 50);
+});
 
 test("isValidLeadId rejects empty values and slashes while accepting normal IDs", () => {
   assert.equal(isValidLeadId("lead_123"), true);

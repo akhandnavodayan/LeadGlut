@@ -9,16 +9,119 @@ import {
 import { resolveApiError } from "../../../../lib/api-errors";
 import { loadUserIntegrations } from "../../../../lib/integrations-store";
 import {
+  MAX_EMAIL_BATCH_SIZE,
+  executeBatchItems,
+  isValidLeadId,
+  parseBatchRequestItems,
+  type BatchExecutionItemResult,
+} from "../../../../lib/outreach-batch";
+import {
   checkLeadOwnershipWithFallback,
   recordOutreachEvent,
 } from "../../../../lib/outreach-store";
 
 export const runtime = "nodejs";
 
+type EmailIntegrationConfig = Awaited<ReturnType<typeof loadUserIntegrations>>["privateEmail"];
+
+type SingleEmailOutcome = {
+  sent: true;
+  from: string;
+  to: string;
+  messageId: string | number | null;
+  emailStatus: "sent";
+  emailedAt: string;
+};
+
+type BatchEmailResult = BatchExecutionItemResult & {
+  from?: string;
+  to?: string;
+  emailedAt?: string;
+};
+
+const FATAL_EMAIL_CODES = new Set([
+  "EMAIL_INTEGRATION_NOT_CONFIGURED",
+  "SMTP_AUTH_FAILED",
+  "QUOTA_EXCEEDED",
+]);
+
+async function sendSingleEmailLead(params: {
+  db: ReturnType<typeof adminServices>["db"];
+  userId: string;
+  config: EmailIntegrationConfig;
+  leadId: string;
+  rawTo?: string;
+  rawSubject?: string;
+  rawText?: string;
+}): Promise<SingleEmailOutcome> {
+  const { db, userId, config, leadId, rawTo, rawSubject, rawText } = params;
+  const ownership = await checkLeadOwnershipWithFallback(db, userId, leadId);
+  const savedData = ownership.savedData;
+  const leadData = ownership.leadData;
+  if (!ownership.owned) {
+    if (ownership.quotaDegraded) {
+      throw new ClientIntegrationError(
+        "Lead verification is temporarily busy. Retry in a moment.",
+        503,
+        "QUOTA_EXCEEDED",
+      );
+    }
+    throw new ClientIntegrationError(
+      "Unlock this lead into Saved leads before sending outreach email.",
+      403,
+      "LEAD_NOT_PURCHASED",
+    );
+  }
+
+  const recipient = String(rawTo || savedData?.email || leadData?.email || "").trim();
+  const leadName = String(savedData?.name || leadData?.businessName || leadData?.name || "there").trim();
+  const location = String(savedData?.location || leadData?.city || "your area").trim();
+  const defaultSubject = `Quick question for ${leadName}`;
+  const defaultText = `Hi ${leadName} team,\n\nI came across ${leadName} in ${location} and wanted to reach out regarding how we can help grow your customer inquiries.\n\nBest regards,\n${config?.fromName || config?.fromEmail || "Team"}`;
+  const subject = rawSubject?.trim() ? rawSubject.trim() : defaultSubject;
+  const text = rawText?.trim() ? rawText.trim() : defaultText;
+
+  const result = await sendEmailWithClientIntegration({
+    config,
+    to: recipient,
+    subject,
+    text,
+  });
+
+  const now = new Date();
+  const updateFields = {
+    emailStatus: "sent",
+    emailedAt: now,
+    emailSender: result.from,
+    updatedAt: now,
+  };
+  await recordOutreachEvent(db, {
+    uid: userId,
+    leadId,
+    channel: "email",
+    status: "sent",
+    recipient: result.to,
+    provider: "smtp",
+    messageId: result.messageId ? String(result.messageId) : null,
+    subject,
+    savedFields: updateFields,
+    now,
+  });
+
+  return {
+    sent: true,
+    from: result.from,
+    to: result.to,
+    messageId: result.messageId ?? null,
+    emailStatus: "sent",
+    emailedAt: now.toISOString(),
+  };
+}
+
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
-    const rate = enforceRateLimit(`email-send:${user.uid}`, 60, 60 * 60 * 1000);
+    const rate = enforceRateLimit(`email-send:${user.uid}`, 120, 60 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "Outreach email limit reached. Try again shortly." },
@@ -26,80 +129,152 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json().catch(() => ({})) as {
-      leadId?: string;
-      to?: string;
-      subject?: string;
-      text?: string;
-    };
-    const leadId = typeof body.leadId === "string" ? body.leadId.trim() : "";
-    if (!leadId || leadId.length > 1500 || leadId.includes("/")) {
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const { db } = adminServices();
+    const integrations = await loadUserIntegrations(db, user.uid);
+    const config = integrations.privateEmail;
+
+    if (Array.isArray(body.items)) {
+      if (!config || config.enabled === false) {
+        throw new ClientIntegrationError(
+          "Configure your client sender email in Settings → Integrations before sending outreach emails.",
+          409,
+          "EMAIL_INTEGRATION_NOT_CONFIGURED",
+        );
+      }
+
+      const parsedBatch = parseBatchRequestItems<
+        Record<string, unknown>,
+        { to?: string; subject?: string; text?: string }
+      >({
+        rawItems: body.items,
+        maxItems: MAX_EMAIL_BATCH_SIZE,
+        channelLabel: "Email",
+        normalizeItem: (raw) => {
+          const leadId = isValidLeadId(raw.leadId) ? raw.leadId.trim() : "";
+          if (!leadId) {
+            return { ok: false, error: "A valid saved lead is required." };
+          }
+          return {
+            ok: true,
+            leadId,
+            value: {
+              to: typeof raw.to === "string" ? raw.to.trim() : undefined,
+              subject: typeof raw.subject === "string" ? raw.subject : undefined,
+              text: typeof raw.text === "string" ? raw.text : undefined,
+            },
+          };
+        },
+      });
+      if (!parsedBatch.ok) {
+        return NextResponse.json(
+          { error: parsedBatch.error },
+          { status: parsedBatch.status, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      const results = await executeBatchItems<
+        { to?: string; subject?: string; text?: string },
+        BatchEmailResult
+      >({
+        parsed: parsedBatch.data,
+        concurrency: 3,
+        isFatalStop: (item) =>
+          item.status === 429 ||
+          item.status === 503 ||
+          FATAL_EMAIL_CODES.has(item.code || ""),
+        execute: async ({ leadId, value }) => {
+          try {
+            const outcome = await sendSingleEmailLead({
+              db,
+              userId: user.uid,
+              config,
+              leadId,
+              rawTo: value.to,
+              rawSubject: value.subject,
+              rawText: value.text,
+            });
+            return {
+              leadId,
+              ok: true,
+              status: 200,
+              from: outcome.from,
+              to: outcome.to,
+              emailedAt: outcome.emailedAt,
+            };
+          } catch (error) {
+            if (error instanceof ClientIntegrationError) {
+              return {
+                leadId,
+                ok: false,
+                status: error.status,
+                ...(error.code ? { code: error.code } : {}),
+                error: error.message,
+              };
+            }
+            const resolved = resolveApiError(error, "Outreach email could not be sent.");
+            return {
+              leadId,
+              ok: false,
+              status: resolved.status,
+              ...(resolved.code ? { code: resolved.code } : {}),
+              error: resolved.error,
+            };
+          }
+        },
+        createSkippedResult: ({ leadId }, blocker) => ({
+          leadId,
+          ok: false,
+          skipped: true,
+          status: blocker.status,
+          ...(blocker.code ? { code: blocker.code } : {}),
+          error: blocker.error,
+        }),
+        createFallbackResult: ({ leadId }) => ({
+          leadId,
+          ok: false,
+          status: 500,
+          error: "Email dispatch did not return an outcome.",
+        }),
+      });
+
+      const sentCount = results.filter((item) => item.ok).length;
+      const skippedCount = results.filter((item) => !item.ok && item.skipped).length;
+      const failedCount = results.filter((item) => !item.ok && !item.skipped).length;
+      const firstFailure = results.find((item) => !item.ok);
+      const httpStatus = sentCount > 0 ? 200 : (firstFailure?.status || 400);
+
+      return NextResponse.json(
+        {
+          batch: true,
+          requestedCount: results.length,
+          sentCount,
+          skippedCount,
+          failedCount,
+          ...(sentCount === 0 && firstFailure?.error ? { error: firstFailure.error } : {}),
+          ...(sentCount === 0 && firstFailure?.code ? { code: firstFailure.code } : {}),
+          results,
+        },
+        { status: httpStatus, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const leadId = isValidLeadId(body.leadId) ? body.leadId.trim() : "";
+    if (!leadId) {
       return NextResponse.json({ error: "A valid saved lead is required." }, { status: 400 });
     }
 
-    const { db } = adminServices();
-    const [ownership, integrations] = await Promise.all([
-      checkLeadOwnershipWithFallback(db, user.uid, leadId),
-      loadUserIntegrations(db, user.uid),
-    ]);
-
-    const savedData = ownership.savedData;
-    const leadData = ownership.leadData;
-    if (!ownership.owned) {
-      if (ownership.quotaDegraded) {
-        return NextResponse.json(
-          { error: "Lead verification is temporarily busy. Retry in a moment.", code: "QUOTA_EXCEEDED" },
-          { status: 503, headers: { "Cache-Control": "no-store" } },
-        );
-      }
-      return NextResponse.json({ error: "Unlock this lead into Saved leads before sending outreach email." }, { status: 403 });
-    }
-
-    const config = integrations.privateEmail;
-    const recipient = String(body.to || savedData?.email || leadData?.email || "").trim();
-    const leadName = String(savedData?.name || leadData?.businessName || leadData?.name || "there").trim();
-    const location = String(savedData?.location || leadData?.city || "your area").trim();
-    const defaultSubject = `Quick question for ${leadName}`;
-    const defaultText = `Hi ${leadName} team,\n\nI came across ${leadName} in ${location} and wanted to reach out regarding how we can help grow your customer inquiries.\n\nBest regards,\n${config?.fromName || config?.fromEmail || "Team"}`;
-
-    const result = await sendEmailWithClientIntegration({
+    const outcome = await sendSingleEmailLead({
+      db,
+      userId: user.uid,
       config,
-      to: recipient,
-      subject: body.subject || defaultSubject,
-      text: body.text || defaultText,
-    });
-
-    const now = new Date();
-    const updateFields = {
-      emailStatus: "sent",
-      emailedAt: now,
-      emailSender: result.from,
-      updatedAt: now,
-    };
-    await recordOutreachEvent(db, {
-      uid: user.uid,
       leadId,
-      channel: "email",
-      status: "sent",
-      recipient: result.to,
-      provider: "smtp",
-      messageId: result.messageId ? String(result.messageId) : null,
-      subject: body.subject || defaultSubject,
-      savedFields: updateFields,
-      now,
+      rawTo: typeof body.to === "string" ? body.to : undefined,
+      rawSubject: typeof body.subject === "string" ? body.subject : undefined,
+      rawText: typeof body.text === "string" ? body.text : undefined,
     });
 
-    return NextResponse.json(
-      {
-        sent: true,
-        from: result.from,
-        to: result.to,
-        messageId: result.messageId,
-        emailStatus: "sent",
-        emailedAt: now.toISOString(),
-      },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    return NextResponse.json(outcome, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof ClientIntegrationError) {
       return NextResponse.json(

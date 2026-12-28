@@ -1,5 +1,6 @@
 export const MAX_WHATSAPP_BATCH_SIZE: number;
 export const MAX_SMS_BATCH_SIZE: number;
+export const MAX_EMAIL_BATCH_SIZE: number;
 export const IDEMPOTENCY_KEY_PATTERN: RegExp;
 
 export type BatchExecutionItemResult = {

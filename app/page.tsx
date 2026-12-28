@@ -167,6 +167,14 @@ function isLeadConnected(lead?: Pick<Lead, "contactedAt" | "contactStatus"> | nu
   return Boolean(lead?.contactedAt || CONNECTED_CONTACT_STATUSES.has(lead?.contactStatus || ""));
 }
 
+function isLeadSmsSent(lead?: Pick<Lead, "smsSentAt" | "smsStatus"> | null) {
+  return Boolean(lead?.smsSentAt || lead?.smsStatus === "sent");
+}
+
+function isLeadEmailSent(lead?: Pick<Lead, "emailedAt" | "emailStatus"> | null) {
+  return Boolean(lead?.emailedAt || lead?.emailStatus === "sent");
+}
+
 function isLeadWhatsAppBatchEligible(lead?: Lead | null) {
   return Boolean(
     lead?.id &&
@@ -182,11 +190,14 @@ function isLeadSmsBatchEligible(lead?: Lead | null) {
   return Boolean(
     lead?.id &&
     lead.phone &&
+    !isLeadSmsSent(lead) &&
     !(Boolean(lead.smsInProgress) && ACTIVE_CONTACT_STATUSES.has(lead.smsStatus || "")) &&
-    lead.smsStatus !== "sent" &&
-    !lead.smsSentAt &&
     lead.smsStatus !== "uncertain",
   );
+}
+
+function isLeadEmailBatchEligible(lead?: Lead | null) {
+  return Boolean(lead?.id && lead.email && !isLeadEmailSent(lead));
 }
 
 function displayLeadPhone(phone?: string | null) {
@@ -673,7 +684,7 @@ export default function Home() {
   const [smsTestPhoneInput, setSmsTestPhoneInput] = useState("");
   const [sendingSmsLeadIds, setSendingSmsLeadIds] = useState<string[]>([]);
   const [selectedSavedLeadIds, setSelectedSavedLeadIds] = useState<string[]>([]);
-  const [batchSendingChannel, setBatchSendingChannel] = useState<"whatsapp" | "sms" | null>(null);
+  const [batchSendingChannel, setBatchSendingChannel] = useState<"whatsapp" | "sms" | "email" | null>(null);
   const [smsTemplateBody, setSmsTemplateBody] = useState(
     "Hi <Name>, we noticed <B_Name> in <Location> and would love to help grow your local inquiries.",
   );
@@ -708,7 +719,7 @@ export default function Home() {
   >("all");
   const [integrationSaving, setIntegrationSaving] = useState<string | null>(null);
   const [integrationError, setIntegrationError] = useState("");
-  const [emailingLeadId, setEmailingLeadId] = useState<string | null>(null);
+  const [emailingLeadIds, setEmailingLeadIds] = useState<string[]>([]);
   const [emailTemplateSubject, setEmailTemplateSubject] = useState(
     "Quick question for <B_Name>",
   );
@@ -760,7 +771,7 @@ export default function Home() {
   const [discoveryError, setDiscoveryError] = useState("");
   const [toast, setToast] = useState("");
   const [actionFeedback, setActionFeedback] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const actionBusy = Boolean(paymentLoading || couponLoading || discoveryStarting || contactingLeadIds.length > 0 || unlockingLeadId || whatsappConnecting || whatsappDisconnecting || emailingLeadId || sendingSmsLeadIds.length > 0 || batchSendingChannel || followingLeadId || integrationSaving);
+  const actionBusy = Boolean(paymentLoading || couponLoading || discoveryStarting || contactingLeadIds.length > 0 || unlockingLeadId || whatsappConnecting || whatsappDisconnecting || emailingLeadIds.length > 0 || sendingSmsLeadIds.length > 0 || batchSendingChannel || followingLeadId || integrationSaving);
   const previousActionBusy = useRef(false);
   useEffect(() => {
     setSelectedSavedLeadIds((current) => {
@@ -1329,6 +1340,7 @@ export default function Home() {
             setSavedLeads([]);
             setSelectedSavedLeadIds([]);
             setContactingLeadIds([]);
+            setEmailingLeadIds([]);
             setSendingSmsLeadIds([]);
             setBatchSendingChannel(null);
             setUnlockedLeadIds([]);
@@ -2876,9 +2888,24 @@ export default function Home() {
       <ProfileGlyph size={size} />
     );
 
+  const renderEmailForLead = (lead: Lead) => {
+    const firstName = lead.name.split(" ")[0] || lead.name || "there";
+    const locationText = lead.location || "your city";
+    return {
+      subject: emailTemplateSubject
+        .replace(/<Name>/gi, firstName)
+        .replace(/<B_Name>/gi, lead.name)
+        .replace(/<Location>/gi, locationText),
+      text: emailTemplateBody
+        .replace(/<Name>/gi, firstName)
+        .replace(/<B_Name>/gi, lead.name)
+        .replace(/<Location>/gi, locationText),
+    };
+  };
+
   const sendEmailToLead = async (lead: Lead) => {
     const user = auth.currentUser;
-    if (!user || !lead?.id || emailingLeadId) return;
+    if (!user || !lead?.id || emailingLeadIds.includes(lead.id)) return;
     if (!lead.email) {
       showToast("This lead does not have an email address.");
       return;
@@ -2889,19 +2916,10 @@ export default function Home() {
       showToast("Configure your email sender in Settings -> Integrations first.");
       return;
     }
-    setEmailingLeadId(lead.id);
+    setEmailingLeadIds((current) => (current.includes(lead.id) ? current : [...current, lead.id]));
     setPaymentError("");
     try {
-      const firstName = lead.name.split(" ")[0] || lead.name || "there";
-      const locationText = lead.location || "your city";
-      const subject = emailTemplateSubject
-        .replace(/<Name>/gi, firstName)
-        .replace(/<B_Name>/gi, lead.name)
-        .replace(/<Location>/gi, locationText);
-      const text = emailTemplateBody
-        .replace(/<Name>/gi, firstName)
-        .replace(/<B_Name>/gi, lead.name)
-        .replace(/<Location>/gi, locationText);
+      const { subject, text } = renderEmailForLead(lead);
       const token = await user.getIdToken();
       const response = await fetchWithTimeout("/api/email/send", {
         method: "POST",
@@ -2948,7 +2966,119 @@ export default function Home() {
         sanitizeUiError(error, "Outreach email could not be sent."),
       );
     } finally {
-      setEmailingLeadId(null);
+      setEmailingLeadIds((current) => current.filter((id) => id !== lead.id));
+    }
+  };
+
+  const sendBatchEmailToSelected = async () => {
+    const user = auth.currentUser;
+    if (!user || batchSendingChannel) return;
+    if (!emailIntegration.configured) {
+      setIntegrationError("Configure your client sender email before sending outreach emails.");
+      openSettingsIntegrations();
+      showToast("Configure your email sender in Settings -> Integrations first.");
+      return;
+    }
+
+    const selectedSet = new Set(selectedSavedLeadIds);
+    const eligibleLeads = savedLeads.filter(
+      (lead) =>
+        Boolean(lead?.id) &&
+        selectedSet.has(lead.id) &&
+        isLeadEmailBatchEligible(lead) &&
+        !emailingLeadIds.includes(lead.id),
+    );
+    if (!eligibleLeads.length) {
+      showToast("Select at least 1 un-emailed lead with an email address.");
+      return;
+    }
+
+    const batchLeads = eligibleLeads.slice(0, 50);
+    const truncated = eligibleLeads.length > batchLeads.length;
+    const items = batchLeads.map((lead) => {
+      const { subject, text } = renderEmailForLead(lead);
+      return {
+        leadId: lead.id,
+        to: lead.email || "",
+        subject,
+        text,
+      };
+    });
+
+    const batchLeadIds = items.map((item) => item.leadId);
+    setBatchSendingChannel("email");
+    setEmailingLeadIds((current) => Array.from(new Set([...current, ...batchLeadIds])));
+    setPaymentError("");
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout(
+        "/api/email/send",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ items }),
+        },
+        60_000,
+      );
+      const parsed = await readApiJson<{
+        sentCount?: number;
+        skippedCount?: number;
+        failedCount?: number;
+        results?: Array<{
+          leadId: string;
+          ok: boolean;
+          from?: string;
+          emailedAt?: string;
+          error?: string;
+          code?: string;
+          skipped?: boolean;
+        }>;
+      }>(response);
+      const result = parsed.data;
+      const resultsList = Array.isArray(result.results) ? result.results : [];
+      const firstCode = result.code || resultsList.find((item) => item.code)?.code;
+
+      if (firstCode === "EMAIL_INTEGRATION_NOT_CONFIGURED" && !(result.sentCount)) {
+        setIntegrationError(result.error || "Configure your client sender email first.");
+        openSettingsIntegrations();
+        showToast(result.error || "Configure your email sender in Settings -> Integrations.");
+        return;
+      }
+      if (!parsed.ok && !(result.sentCount)) {
+        throw new Error(result.error || "Batch emails could not be sent.");
+      }
+
+      const byLeadId = new Map(resultsList.map((entry) => [entry.leadId, entry]));
+      setSavedLeads((current) =>
+        current.map((item) => {
+          const outcome = item?.id ? byLeadId.get(item.id) : undefined;
+          if (!outcome || !outcome.ok) return item;
+          return {
+            ...item,
+            emailStatus: "sent",
+            emailedAt: outcome.emailedAt || new Date().toISOString(),
+            emailSender: outcome.from || emailIntegration.fromEmail,
+          };
+        }),
+      );
+
+      const sentCount = result.sentCount ?? 0;
+      const unqueuedCount = (result.skippedCount ?? 0) + (result.failedCount ?? 0);
+      const firstIssue = resultsList.find((item) => !item.ok && item.error)?.error;
+      if (unqueuedCount > 0 && firstIssue) {
+        setPaymentError(firstIssue);
+      }
+      showToast(
+        `${sentCount} email${sentCount === 1 ? "" : "s"} sent${unqueuedCount > 0 ? ` (${unqueuedCount} skipped/failed)` : ""}${truncated ? " · first 50 sent" : ""}.`,
+      );
+    } catch (error) {
+      setPaymentError(sanitizeUiError(error, "Batch emails could not be sent."));
+    } finally {
+      setEmailingLeadIds((current) => current.filter((id) => !batchLeadIds.includes(id)));
+      setBatchSendingChannel(null);
     }
   };
 
@@ -5270,6 +5400,9 @@ export default function Home() {
   const selectedSmsEligibleCount = selectedSavedLeadObjects.filter(
     (lead) => isLeadSmsBatchEligible(lead) && !sendingSmsLeadIds.includes(lead.id),
   ).length;
+  const selectedEmailEligibleCount = selectedSavedLeadObjects.filter(
+    (lead) => isLeadEmailBatchEligible(lead) && !emailingLeadIds.includes(lead.id),
+  ).length;
 
   const toggleSavedLeadSelection = (leadId: string) => {
     setSelectedSavedLeadIds((current) =>
@@ -6313,6 +6446,25 @@ export default function Home() {
                             ? "Queueing SMS…"
                             : `Send SMS (${selectedSmsEligibleCount})`}
                         </button>
+                        <button
+                          type="button"
+                          className="lead-email-button macos-control"
+                          onClick={() => void sendBatchEmailToSelected()}
+                          disabled={
+                            batchSendingChannel !== null ||
+                            selectedEmailEligibleCount === 0
+                          }
+                          title={
+                            selectedEmailEligibleCount === 0
+                              ? "Select un-emailed leads with an email address"
+                              : `Send outreach email to ${Math.min(50, selectedEmailEligibleCount)} selected lead(s)`
+                          }
+                        >
+                          <Mail size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
+                          {batchSendingChannel === "email"
+                            ? "Sending Emails…"
+                            : `Send Email (${selectedEmailEligibleCount})`}
+                        </button>
                       </div>
                     </div>
                   )}
@@ -6327,6 +6479,7 @@ export default function Home() {
                       const isSelected = selectedSavedLeadSet.has(lead.id);
                       const isRowWhatsAppBusy = contactingLeadIds.includes(lead.id);
                       const isRowSmsBusy = sendingSmsLeadIds.includes(lead.id);
+                      const isRowEmailBusy = emailingLeadIds.includes(lead.id);
                       return (
                       <div
                         className={`saved-lead saved-lead-card macos-card${isSelected ? " selected" : ""}${openLeadMenuId === lead.id ? " menu-open" : ""}`}
@@ -6421,7 +6574,7 @@ export default function Home() {
                         <button
                           className="lead-email-button macos-control"
                           onClick={() => void sendEmailToLead(lead)}
-                          disabled={!lead.email || emailingLeadId !== null}
+                          disabled={!lead.email || isRowEmailBusy}
                           title={
                             !lead.email
                               ? "Email address unavailable"
@@ -6431,45 +6584,48 @@ export default function Home() {
                           }
                         >
                           <Mail size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
-                          {emailingLeadId === lead.id
+                          {isRowEmailBusy
                             ? "Sending…"
-                            : lead.emailStatus === "sent"
+                            : isLeadEmailSent(lead)
                               ? "✓ Emailed"
                               : "Email"}
                         </button>
-                        <button
-                          className="lead-sms-button macos-control"
-                          onClick={() => void sendSmsToLead(lead)}
-                          disabled={
-                            !lead.phone ||
-                            isRowSmsBusy ||
-                            (Boolean(lead.smsInProgress) && ACTIVE_CONTACT_STATUSES.has(lead.smsStatus || ""))
-                          }
-                          title={
-                            !lead.phone
-                              ? "Phone number unavailable"
-                              : lead.smsError
-                                ? lead.smsError
-                                : smsIntegration.configured || googleMessagesQuota.linked
-                                  ? `Send SMS directly via ${smsIntegration.provider === "google_messages" || googleMessagesQuota.linked ? `Google Messages (${googleMessagesQuota.remainingToday} remaining today)` : smsIntegration.provider.toUpperCase()}`
-                                  : "Link Google Messages (QR) or configure an SMS gateway in Settings -> Integrations"
-                          }
-                        >
-                          <MessageSquare size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
-                          {isRowSmsBusy
-                            ? "Queueing…"
-                            : lead.smsInProgress && ACTIVE_CONTACT_STATUSES.has(lead.smsStatus || "")
-                                  ? lead.smsStatus === "sending" || lead.smsStatus === "running"
-                                    ? "Sending…"
-                                    : "Queued…"
-                                  : lead.smsStatus === "sent"
-                                    ? "✓ SMS sent"
-                                    : lead.smsStatus === "uncertain"
-                                      ? "Check Phone"
-                                  : lead.smsStatus === "failed"
-                                    ? "Retry SMS"
-                                    : "SMS"}
-                        </button>
+                        {isLeadSmsSent(lead) ? (
+                          <span className="contacted-badge sms-sent-badge">✓ SMS sent</span>
+                        ) : lead.smsStatus === "uncertain" ? (
+                          <span className="contacted-badge" title="Check Google Messages on your phone before retrying">
+                            Check Phone
+                          </span>
+                        ) : ACTIVE_CONTACT_STATUSES.has(lead.smsStatus || "") ||
+                          Boolean(lead.smsInProgress && lead.smsJobId) ? (
+                          <span className="contacted-badge sms-queued-badge">
+                            {lead.smsStatus === "sending" || lead.smsStatus === "running"
+                              ? "Sending…"
+                              : "Queued…"}
+                          </span>
+                        ) : (
+                          <button
+                            className="lead-sms-button macos-control"
+                            onClick={() => void sendSmsToLead(lead)}
+                            disabled={!lead.phone || isRowSmsBusy}
+                            title={
+                              !lead.phone
+                                ? "Phone number unavailable"
+                                : lead.smsError
+                                  ? lead.smsError
+                                  : smsIntegration.configured || googleMessagesQuota.linked
+                                    ? `Send SMS directly via ${smsIntegration.provider === "google_messages" || googleMessagesQuota.linked ? `Google Messages (${googleMessagesQuota.remainingToday} remaining today)` : smsIntegration.provider.toUpperCase()}`
+                                    : "Link Google Messages (QR) or configure an SMS gateway in Settings -> Integrations"
+                            }
+                          >
+                            <MessageSquare size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
+                            {isRowSmsBusy
+                              ? "Queueing…"
+                              : lead.smsStatus === "failed"
+                                ? "Retry SMS"
+                                : "SMS"}
+                          </button>
+                        )}
                         {isLeadFollowed(lead) ? (
                           <span className="contacted-badge instagram-followed-badge">
                             ✓ {lead.instagramStatus === "requested" ? "Requested" : "Followed"}
