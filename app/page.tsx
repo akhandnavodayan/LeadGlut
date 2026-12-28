@@ -819,6 +819,7 @@ export default function Home() {
     email: string;
   }>({ whatsapp: "", sms: "", email: "" });
   const [previewOutreachOpen, setPreviewOutreachOpen] = useState(false);
+  const [savedTemplateTab, setSavedTemplateTab] = useState<OutreachTemplateChannel>("whatsapp");
   const [automationSettings, setAutomationSettings] = useState<OutreachAutomationSettings>(
     DEFAULT_OUTREACH_AUTOMATION_SETTINGS,
   );
@@ -2046,7 +2047,10 @@ export default function Home() {
     changeSection("Settings");
   };
 
-  const openSettingsOutreach = () => {
+  const openSettingsOutreach = (
+    subTab: "whatsapp" | "sms" | "email" | "library" | "automation" = "whatsapp",
+  ) => {
+    setOutreachSubTab(subTab);
     setSettingsTab("outreach");
     changeSection("Settings");
   };
@@ -3109,6 +3113,46 @@ export default function Home() {
       if (found) return found;
     }
     return userTemplates.find((tpl) => tpl.channel === channel && tpl.isDefault) || null;
+  };
+
+  const insertPlaceholder = (channel: "whatsapp" | "sms" | "email", tag: string) => {
+    if (channel === "whatsapp") {
+      setWhatsappTemplate((prev) => `${prev}${prev.endsWith(" ") || !prev ? "" : " "}${tag}`);
+    } else if (channel === "sms") {
+      setSmsTemplateBody((prev) => `${prev}${prev.endsWith(" ") || !prev ? "" : " "}${tag}`);
+    } else {
+      setEmailTemplateBody((prev) => `${prev}${prev.endsWith(" ") || !prev ? "" : " "}${tag}`);
+    }
+  };
+
+  const saveDefaultChannelPitch = (channel: "whatsapp" | "sms" | "email") => {
+    if (channel === "whatsapp") {
+      const template = removeLegacyAttribution(whatsappTemplate);
+      setWhatsappTemplate(template);
+      window.localStorage.setItem(
+        "leadglut-whatsapp-settings",
+        JSON.stringify({ template }),
+      );
+      setSettingsMessage("WhatsApp template saved.");
+      showToast("WhatsApp template saved.");
+    } else if (channel === "sms") {
+      window.localStorage.setItem(
+        "leadglut-sms-settings",
+        JSON.stringify({ body: smsTemplateBody }),
+      );
+      setSettingsMessage("SMS template saved.");
+      showToast("SMS template saved.");
+    } else {
+      window.localStorage.setItem(
+        "leadglut-email-settings",
+        JSON.stringify({
+          subject: emailTemplateSubject,
+          body: emailTemplateBody,
+        }),
+      );
+      setSettingsMessage("Email template saved.");
+      showToast("Email template saved.");
+    }
   };
 
   const renderEmailForLead = (lead: Lead) => {
@@ -7259,7 +7303,7 @@ export default function Home() {
                       <button
                         type="button"
                         className="saved-header-btn macos-control"
-                        onClick={openSettingsOutreach}
+                        onClick={() => openSettingsOutreach("whatsapp")}
                       >
                         <FileText size={13} strokeWidth={1.9} />
                         Outreach Config →
@@ -7297,6 +7341,237 @@ export default function Home() {
                       </button>
                     </div>
                   )}
+                  {previewOutreachOpen && savedLeads.length > 0 && (() => {
+                    const sampleLead: Lead = selectedSavedLeadObjects[0] || filteredSavedLeads[0] || savedLeads[0];
+                    const channelPresets = userTemplates.filter((tpl) => tpl.channel === savedTemplateTab);
+                    const explicitPresetId = selectedTemplateByChannel[savedTemplateTab];
+                    const libraryDefaultPreset = channelPresets.find((tpl) => tpl.isDefault) || null;
+                    const effectivePreset = getSelectedChannelTemplate(savedTemplateTab);
+                    const renderedWa = renderWhatsAppTemplate(effectivePreset?.body || whatsappTemplate, sampleLead);
+                    const renderedSms = renderSmsTemplate(effectivePreset?.body || smsTemplateBody, sampleLead);
+                    const renderedEmail = renderEmailForLead(sampleLead);
+                    const smsLen = smsTemplateBody.trim().length;
+                    const hasUnicodeSms = /[^\x20-\x7E\r\n]/.test(smsTemplateBody);
+                    const smsPerSeg = hasUnicodeSms ? (smsLen > 70 ? 67 : 70) : (smsLen > 160 ? 153 : 160);
+                    const smsSegments = smsLen > 0 ? Math.ceil(smsLen / smsPerSeg) : 0;
+                    const channelLabel =
+                      savedTemplateTab === "whatsapp"
+                        ? "WhatsApp"
+                        : savedTemplateTab === "sms"
+                          ? "SMS"
+                          : "Email";
+                    const tagOptions =
+                      savedTemplateTab === "email"
+                        ? ["<B_Name>", "<Location>", "<Name>"]
+                        : ["<B_Name>", "<Location>", "<Number>", "<Name>"];
+                    return (
+                      <div className="saved-template-card macos-card">
+                        <div className="saved-template-header">
+                          <div className="saved-template-title-group">
+                            <div className="saved-segment-track" role="tablist" aria-label="Template preview channel">
+                              {(
+                                [
+                                  ["whatsapp", "WhatsApp"],
+                                  ["sms", "SMS"],
+                                  ["email", "Email"],
+                                ] as const
+                              ).map(([channelKey, label]) => (
+                                <button
+                                  key={channelKey}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={savedTemplateTab === channelKey}
+                                  className={`saved-segment-btn${savedTemplateTab === channelKey ? " active" : ""}`}
+                                  onClick={() => setSavedTemplateTab(channelKey)}
+                                >
+                                  {label}
+                                  {selectedTemplateByChannel[channelKey] ? " •" : ""}
+                                </button>
+                              ))}
+                            </div>
+                            <span className="saved-template-caption">
+                              Active message used for {channelLabel} outreach
+                            </span>
+                          </div>
+                          <div className="saved-template-head-actions">
+                            <button
+                              type="button"
+                              className="saved-reset-link"
+                              onClick={() =>
+                                openSettingsOutreach(
+                                  effectivePreset ? "library" : savedTemplateTab,
+                                )
+                              }
+                            >
+                              {channelPresets.length > 0
+                                ? `Preset Library (${channelPresets.length}) →`
+                                : "Open Full Settings →"}
+                            </button>
+                            <button
+                              type="button"
+                              className="saved-search-clear"
+                              aria-label="Close templates panel"
+                              onClick={() => setPreviewOutreachOpen(false)}
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="outreach-composer-split saved-template-split">
+                          <div className="outreach-composer-left">
+                            {channelPresets.length > 0 && (
+                              <label className="saved-template-preset-label">
+                                Active {channelLabel} Preset
+                                <select
+                                  className="macos-input"
+                                  value={explicitPresetId}
+                                  onChange={(event) =>
+                                    setSelectedTemplateByChannel((prev) => ({
+                                      ...prev,
+                                      [savedTemplateTab]: event.target.value,
+                                    }))
+                                  }
+                                  aria-label={`Choose ${channelLabel} template`}
+                                >
+                                  <option value="">
+                                    {libraryDefaultPreset
+                                      ? `Library Default: ${libraryDefaultPreset.name}`
+                                      : "Default Pitch"}
+                                  </option>
+                                  {channelPresets.map((tpl) => (
+                                    <option key={tpl.id} value={tpl.id}>
+                                      {tpl.name} ({tpl.categoryTag})
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
+
+                            {effectivePreset ? (
+                              <div className="saved-preset-readonly">
+                                <div className="saved-preset-readonly-head">
+                                  <div>
+                                    <strong>{effectivePreset.name}</strong>
+                                    <div className="template-badges">
+                                      <span className="template-tag-pill">{effectivePreset.categoryTag}</span>
+                                      <span className="template-default-pill">
+                                        {explicitPresetId ? "Selected Override" : "Library Default"}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  {explicitPresetId && (
+                                    <button
+                                      type="button"
+                                      className="saved-batch-clear macos-control"
+                                      onClick={() =>
+                                        setSelectedTemplateByChannel((prev) => ({
+                                          ...prev,
+                                          [savedTemplateTab]: "",
+                                        }))
+                                      }
+                                    >
+                                      Reset Override
+                                    </button>
+                                  )}
+                                </div>
+                                {savedTemplateTab === "email" && effectivePreset.subject && (
+                                  <div className="saved-preset-subject">
+                                    <strong>Subject:</strong> {effectivePreset.subject}
+                                  </div>
+                                )}
+                                <p className="saved-preset-body">{effectivePreset.body}</p>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="variable-chips-row">
+                                  <span>Variables:</span>
+                                  {tagOptions.map((tag) => (
+                                    <button
+                                      key={tag}
+                                      type="button"
+                                      className="variable-chip-btn"
+                                      onClick={() => insertPlaceholder(savedTemplateTab, tag)}
+                                    >
+                                      + {tag}
+                                    </button>
+                                  ))}
+                                </div>
+                                {savedTemplateTab === "email" && (
+                                  <label className="saved-template-field">
+                                    Subject Line
+                                    <input
+                                      className="macos-input"
+                                      value={emailTemplateSubject}
+                                      onChange={(event) => setEmailTemplateSubject(event.target.value)}
+                                    />
+                                  </label>
+                                )}
+                                <label className="saved-template-field">
+                                  {channelLabel} Message
+                                  <textarea
+                                    className="macos-input"
+                                    value={
+                                      savedTemplateTab === "whatsapp"
+                                        ? whatsappTemplate
+                                        : savedTemplateTab === "sms"
+                                          ? smsTemplateBody
+                                          : emailTemplateBody
+                                    }
+                                    onChange={(event) => {
+                                      const val = event.target.value;
+                                      if (savedTemplateTab === "whatsapp") setWhatsappTemplate(val);
+                                      else if (savedTemplateTab === "sms") setSmsTemplateBody(val);
+                                      else setEmailTemplateBody(val);
+                                    }}
+                                    rows={savedTemplateTab === "email" ? 4 : 5}
+                                  />
+                                </label>
+                                <div className="saved-template-footer-row">
+                                  <span className="saved-template-hint">
+                                    {savedTemplateTab === "whatsapp"
+                                      ? "Footer: Powered by LeadGlut added automatically."
+                                      : savedTemplateTab === "sms"
+                                        ? `${smsLen} chars · ~${smsSegments} SMS segment${smsSegments === 1 ? "" : "s"}`
+                                        : "Sent via your verified SMTP mailbox."}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="primary-button macos-control saved-template-save-btn"
+                                    onClick={() => saveDefaultChannelPitch(savedTemplateTab)}
+                                  >
+                                    Save {channelLabel} Pitch →
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+
+                          <div className="outreach-preview-box">
+                            <div className="outreach-preview-head">
+                              <strong>Live Customer Output</strong>
+                              <small>
+                                {selectedSavedLeadObjects[0] ? "Selected: " : "Preview: "}
+                                {sampleLead.name}
+                              </small>
+                            </div>
+                            {savedTemplateTab === "email" && (
+                              <div className="outreach-preview-subject">
+                                <strong>Subject:</strong> {renderedEmail.subject}
+                              </div>
+                            )}
+                            <pre className="outreach-preview-bubble">
+                              {savedTemplateTab === "whatsapp"
+                                ? renderedWa
+                                : savedTemplateTab === "sms"
+                                  ? renderedSms
+                                  : renderedEmail.text}
+                            </pre>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {savedLeads.length > 0 && (
                     <div className="saved-toolbar-card macos-card">
                       <div className="saved-toolbar-top">
@@ -7406,113 +7681,6 @@ export default function Home() {
                           </button>
                         )}
                       </div>
-                      {previewOutreachOpen && (
-                        <div className="outreach-tools-drawer">
-                          <div className="saved-drawer-head">
-                            <div>
-                              <strong>Quick Template Override & Live Preview</strong>
-                              <small>Pick per-channel presets here, or customize full messages in Outreach Settings.</small>
-                            </div>
-                            <button
-                              type="button"
-                              className="saved-reset-link"
-                              onClick={openSettingsOutreach}
-                            >
-                              Edit templates →
-                            </button>
-                          </div>
-                          <div className="outreach-template-selectors">
-                            <select
-                              className="macos-input saved-category-select"
-                              value={selectedTemplateByChannel.whatsapp}
-                              onChange={(event) =>
-                                setSelectedTemplateByChannel((prev) => ({
-                                  ...prev,
-                                  whatsapp: event.target.value,
-                                }))
-                              }
-                              aria-label="Choose WhatsApp template"
-                            >
-                              <option value="">WA: Settings Default</option>
-                              {userTemplates
-                                .filter((tpl) => tpl.channel === "whatsapp")
-                                .map((tpl) => (
-                                  <option key={tpl.id} value={tpl.id}>
-                                    WA: {tpl.name} ({tpl.categoryTag})
-                                  </option>
-                                ))}
-                            </select>
-                            <select
-                              className="macos-input saved-category-select"
-                              value={selectedTemplateByChannel.sms}
-                              onChange={(event) =>
-                                setSelectedTemplateByChannel((prev) => ({
-                                  ...prev,
-                                  sms: event.target.value,
-                                }))
-                              }
-                              aria-label="Choose SMS template"
-                            >
-                              <option value="">SMS: Settings Default</option>
-                              {userTemplates
-                                .filter((tpl) => tpl.channel === "sms")
-                                .map((tpl) => (
-                                  <option key={tpl.id} value={tpl.id}>
-                                    SMS: {tpl.name} ({tpl.categoryTag})
-                                  </option>
-                                ))}
-                            </select>
-                            <select
-                              className="macos-input saved-category-select"
-                              value={selectedTemplateByChannel.email}
-                              onChange={(event) =>
-                                setSelectedTemplateByChannel((prev) => ({
-                                  ...prev,
-                                  email: event.target.value,
-                                }))
-                              }
-                              aria-label="Choose Email template"
-                            >
-                              <option value="">Email: Settings Default</option>
-                              {userTemplates
-                                .filter((tpl) => tpl.channel === "email")
-                                .map((tpl) => (
-                                  <option key={tpl.id} value={tpl.id}>
-                                    Email: {tpl.name} ({tpl.categoryTag})
-                                  </option>
-                                ))}
-                            </select>
-                          </div>
-                          {(filteredSavedLeads[0] || selectedSavedLeadObjects[0]) && (() => {
-                            const sampleLead = selectedSavedLeadObjects[0] || filteredSavedLeads[0];
-                            const waBody = getSelectedChannelTemplate("whatsapp")?.body || whatsappTemplate;
-                            const smsBody = getSelectedChannelTemplate("sms")?.body || smsTemplateBody;
-                            const renderedEmail = renderEmailForLead(sampleLead);
-                            return (
-                              <div className="outreach-live-preview">
-                                <div className="preview-header">
-                                  <strong>Sample Output · {sampleLead.name}</strong>
-                                  <small>{[sampleLead.category || sampleLead.work, sampleLead.location].filter(Boolean).join(" · ")}</small>
-                                </div>
-                                <div className="preview-columns">
-                                  <div>
-                                    <span>WhatsApp</span>
-                                    <pre>{renderWhatsAppTemplate(waBody, sampleLead)}</pre>
-                                  </div>
-                                  <div>
-                                    <span>SMS</span>
-                                    <pre>{renderSmsTemplate(smsBody, sampleLead)}</pre>
-                                  </div>
-                                  <div>
-                                    <span>Email ({renderedEmail.subject})</span>
-                                    <pre>{renderedEmail.text}</pre>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      )}
                     </div>
                   )}
                   {(filteredSavedLeads.length > 0 || selectedSavedLeadIds.length > 0) && (
@@ -8742,15 +8910,6 @@ export default function Home() {
                       location: "Lucknow",
                       category: "Medical",
                     };
-                    const insertPlaceholder = (channel: "whatsapp" | "sms" | "email", tag: string) => {
-                      if (channel === "whatsapp") {
-                        setWhatsappTemplate((prev) => `${prev}${prev.endsWith(" ") || !prev ? "" : " "}${tag}`);
-                      } else if (channel === "sms") {
-                        setSmsTemplateBody((prev) => `${prev}${prev.endsWith(" ") || !prev ? "" : " "}${tag}`);
-                      } else {
-                        setEmailTemplateBody((prev) => `${prev}${prev.endsWith(" ") || !prev ? "" : " "}${tag}`);
-                      }
-                    };
                     return (
                     <div className="outreach-settings-wrap">
                       <div className="outreach-subnav macos-card" role="tablist" aria-label="Outreach configuration sections">
@@ -8813,16 +8972,7 @@ export default function Home() {
                               <button
                                 className="primary-button macos-control"
                                 type="button"
-                                onClick={() => {
-                                  const template = removeLegacyAttribution(whatsappTemplate);
-                                  setWhatsappTemplate(template);
-                                  window.localStorage.setItem(
-                                    "leadglut-whatsapp-settings",
-                                    JSON.stringify({ template }),
-                                  );
-                                  setSettingsMessage("WhatsApp template saved.");
-                                  showToast("WhatsApp template saved.");
-                                }}
+                                onClick={() => saveDefaultChannelPitch("whatsapp")}
                               >
                                 Save WhatsApp Pitch <span>→</span>
                               </button>
@@ -8893,14 +9043,7 @@ export default function Home() {
                               <button
                                 className="primary-button macos-control"
                                 type="button"
-                                onClick={() => {
-                                  window.localStorage.setItem(
-                                    "leadglut-sms-settings",
-                                    JSON.stringify({ body: smsTemplateBody }),
-                                  );
-                                  setSettingsMessage("SMS template saved.");
-                                  showToast("SMS template saved.");
-                                }}
+                                onClick={() => saveDefaultChannelPitch("sms")}
                               >
                                 Save SMS Pitch <span>→</span>
                               </button>
@@ -8958,17 +9101,7 @@ export default function Home() {
                               <button
                                 className="primary-button macos-control"
                                 type="button"
-                                onClick={() => {
-                                  window.localStorage.setItem(
-                                    "leadglut-email-settings",
-                                    JSON.stringify({
-                                      subject: emailTemplateSubject,
-                                      body: emailTemplateBody,
-                                    }),
-                                  );
-                                  setSettingsMessage("Email template saved.");
-                                  showToast("Email template saved.");
-                                }}
+                                onClick={() => saveDefaultChannelPitch("email")}
                               >
                                 Save Email Pitch <span>→</span>
                               </button>
