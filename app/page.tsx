@@ -705,6 +705,7 @@ export default function Home() {
   const [whatsappConnecting, setWhatsappConnecting] = useState(false);
   const [instagramConnectOpen, setInstagramConnectOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"general" | "outreach" | "integrations">("general");
+  const [outreachSubTab, setOutreachSubTab] = useState<"defaults" | "library" | "automation">("defaults");
   const [emailIntegration, setEmailIntegration] = useState({
     configured: false,
     fromName: "",
@@ -8601,8 +8602,39 @@ export default function Home() {
                     </div>
                   )}
                   {settingsTab === "outreach" && (
-                    <>
-                    <div className="settings-grid">
+                    <div className="outreach-settings-wrap">
+                      <div className="outreach-subnav macos-card" role="tablist" aria-label="Outreach settings sections">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={outreachSubTab === "defaults"}
+                          className={`outreach-subtab macos-control${outreachSubTab === "defaults" ? " active" : ""}`}
+                          onClick={() => setOutreachSubTab("defaults")}
+                        >
+                          Default Messages
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={outreachSubTab === "library"}
+                          className={`outreach-subtab macos-control${outreachSubTab === "library" ? " active" : ""}`}
+                          onClick={() => setOutreachSubTab("library")}
+                        >
+                          Category Templates ({userTemplates.length})
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={outreachSubTab === "automation"}
+                          className={`outreach-subtab macos-control${outreachSubTab === "automation" ? " active" : ""}`}
+                          onClick={() => setOutreachSubTab("automation")}
+                        >
+                          Follow-Ups & Automation
+                        </button>
+                      </div>
+
+                      {outreachSubTab === "defaults" && (
+                        <div className="settings-grid">
                       <div className="settings-card macos-card whatsapp-template-card">
                         <span className="panel-kicker">WhatsApp outreach</span>
                         <h3>First message template</h3>
@@ -8752,19 +8784,24 @@ export default function Home() {
                           Save SMS template <span>→</span>
                         </button>
                       </div>
+                        </div>
+                      )}
+
+                      {outreachSubTab !== "defaults" && (
+                        <OutreachTemplatesPanel
+                          key={`${outreachSubTab}-${automationSettings.smartFallbackEnabled}-${automationSettings.autoSequenceEnabled}-${automationSettings.respectSendWindow}-${automationSettings.lowBalanceAlertRupees}`}
+                          mode={outreachSubTab === "library" ? "library" : "automation"}
+                          templates={userTemplates}
+                          automation={automationSettings}
+                          savingTemplate={savingTemplate}
+                          savingAutomation={savingAutomation}
+                          isTelecaller={isTelecallerSeat}
+                          onSaveTemplate={saveOutreachTemplateItem}
+                          onDeleteTemplate={deleteOutreachTemplateItem}
+                          onSaveAutomation={saveOutreachAutomationRules}
+                        />
+                      )}
                     </div>
-                    <OutreachTemplatesPanel
-                      key={`${automationSettings.smartFallbackEnabled}-${automationSettings.autoSequenceEnabled}-${automationSettings.respectSendWindow}-${automationSettings.lowBalanceAlertRupees}`}
-                      templates={userTemplates}
-                      automation={automationSettings}
-                      savingTemplate={savingTemplate}
-                      savingAutomation={savingAutomation}
-                      isTelecaller={isTelecallerSeat}
-                      onSaveTemplate={saveOutreachTemplateItem}
-                      onDeleteTemplate={deleteOutreachTemplateItem}
-                      onSaveAutomation={saveOutreachAutomationRules}
-                    />
-                  </>
                   )}
                   {settingsTab === "integrations" && (
                     <div className="settings-integrations-grid">

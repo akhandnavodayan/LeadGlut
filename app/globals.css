@@ -3697,7 +3697,63 @@ input[type=radio]{
   color:#637067;
 }
 
-/* Settings Templates, Sequences, Team, Billing & Full-Width Wallet Referral */
+/* Settings Templates, Sub-navigation, Sequences, Team, Billing & Full-Width Wallet Referral */
+.outreach-settings-wrap{
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+}
+.outreach-subnav{
+  display:inline-flex;
+  flex-wrap:wrap;
+  gap:4px;
+  width:max-content;
+  max-width:100%;
+  padding:5px;
+  border-radius:12px !important;
+  background:rgba(255,255,255,.78) !important;
+}
+.outreach-subtab{
+  padding:8px 15px;
+  border-radius:8px;
+  font-size:12px;
+  font-weight:600;
+  color:#606d64;
+  background:transparent;
+}
+.outreach-subtab.active{
+  background:#203328;
+  color:#fff;
+  box-shadow:0 2px 8px rgba(15,23,42,.12);
+}
+.outreach-clean-section{
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+}
+.library-header-row{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:14px;
+}
+.library-header-row h3{
+  margin-bottom:6px !important;
+}
+.library-filter-bar{
+  margin-top:16px;
+}
+.template-editor-box{
+  margin-top:16px;
+  padding:16px;
+  border-radius:13px;
+  border:1px solid rgba(15,23,42,.08);
+  background:#f8faf8;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
 .settings-extra-stack{
   display:flex;
   flex-direction:column;
