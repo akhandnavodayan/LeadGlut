@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertTriangle, Bell, Calendar, CheckCircle2, Phone, TrendingUp } from "lucide-react";
+import { useState } from "react";
+import { Calendar, Phone } from "lucide-react";
 import type { OutreachAnalyticsResult } from "../../lib/analytics";
 import { buildTelHref } from "../../lib/lead-crm";
 
@@ -28,26 +29,22 @@ export function OverviewAnalyticsSection({
   onAlertAction,
   onOpenLeadCrm,
 }: Props) {
+  const [segmentTab, setSegmentTab] = useState<"categories" | "cities">("categories");
   if (!analytics && alerts.length === 0) return null;
 
   const funnel = analytics?.funnel;
   const maxFunnel = Math.max(1, funnel?.totalSaved ?? 1);
+  const segmentItems = segmentTab === "categories"
+    ? (analytics?.topCategories ?? [])
+    : (analytics?.topCities ?? []);
 
   return (
     <div className="overview-analytics-stack">
       {alerts.length > 0 && (
         <div className="alerts-banner-grid">
           {alerts.map((alert) => (
-            <div className={`workspace-alert-card macos-card ${alert.severity}`} key={alert.id}>
-              <div className="workspace-alert-icon">
-                {alert.severity === "warning" ? (
-                  <AlertTriangle size={16} />
-                ) : alert.severity === "success" ? (
-                  <CheckCircle2 size={16} />
-                ) : (
-                  <Bell size={16} />
-                )}
-              </div>
+            <div className="workspace-alert-card macos-card" key={alert.id}>
+              <span className={`alert-dot ${alert.severity}`} aria-hidden="true" />
               <div className="workspace-alert-copy">
                 <strong>{alert.title}</strong>
                 <p>{alert.description}</p>
@@ -73,24 +70,23 @@ export function OverviewAnalyticsSection({
               <div className="panel-heading compact">
                 <div>
                   <span className="panel-kicker">Conversion Funnel</span>
-                  <h2>Lead-to-Deal Pipeline</h2>
+                  <h2>Lead-to-Deal Progress</h2>
                 </div>
                 <span className="analytics-pill">
-                  <TrendingUp size={13} /> {funnel.replyRatePct}% reply rate
+                  {funnel.replyRatePct}% reply rate
                 </span>
               </div>
               <div className="funnel-bars">
                 {[
-                  { label: "Total Saved", value: funnel.totalSaved, tone: "base" },
-                  { label: "Contacted (Any Channel)", value: funnel.contactedAny, tone: "info" },
-                  { label: "WhatsApp Replied", value: funnel.repliedCount, tone: "success" },
-                  { label: "Interested / Follow-up", value: funnel.interestedCount, tone: "accent" },
-                  { label: "Deals Won", value: funnel.wonCount, tone: "won" },
-                ].map((step) => {
-                  const widthPct = Math.max(
-                    step.value > 0 ? 8 : 0,
-                    Math.round((step.value / maxFunnel) * 100),
-                  );
+                  { label: "Saved Leads", value: funnel.totalSaved },
+                  { label: "Contacted", value: funnel.contactedAny },
+                  { label: "Replied on WhatsApp", value: funnel.repliedCount },
+                  { label: "Interested / Follow-up", value: funnel.interestedCount },
+                  { label: "Deals Won", value: funnel.wonCount },
+                ].map((step, index) => {
+                  const widthPct = step.value > 0
+                    ? Math.max(8, Math.round((step.value / maxFunnel) * 100))
+                    : 0;
                   return (
                     <div className="funnel-row" key={step.label}>
                       <div className="funnel-row-head">
@@ -99,7 +95,7 @@ export function OverviewAnalyticsSection({
                       </div>
                       <div className="funnel-track">
                         <div
-                          className={`funnel-fill ${step.tone}`}
+                          className={`funnel-fill step-${index}`}
                           style={{ width: `${widthPct}%` }}
                         />
                       </div>
@@ -108,8 +104,8 @@ export function OverviewAnalyticsSection({
                 })}
               </div>
               <div className="analytics-sub-badges">
-                <span>{funnel.noWebsiteCount} Without Website</span>
-                <span>{funnel.socialOnlyCount} Social-Only</span>
+                <span>{funnel.noWebsiteCount} No Website</span>
+                <span>{funnel.socialOnlyCount} Social Only</span>
                 <span>Win Rate: {funnel.winRatePct}%</span>
               </div>
             </section>
@@ -117,23 +113,22 @@ export function OverviewAnalyticsSection({
             <section className="panel macos-card analytics-card">
               <div className="panel-heading compact">
                 <div>
-                  <span className="panel-kicker">Channel Performance</span>
-                  <h2>Outreach Delivery & ROI</h2>
+                  <span className="panel-kicker">Channels & ROI</span>
+                  <h2>Outreach Delivery</h2>
                 </div>
               </div>
               <div className="channel-perf-grid">
                 {[
                   { name: "WhatsApp", data: analytics.channels.whatsapp, extra: `${analytics.channels.whatsapp.replied || 0} replies` },
-                  { name: "SMS", data: analytics.channels.sms, extra: `${analytics.channels.sms.deliveryRatePct}% rate` },
-                  { name: "Email", data: analytics.channels.email, extra: `${analytics.channels.email.deliveryRatePct}% rate` },
-                  { name: "Instagram", data: analytics.channels.instagram, extra: `${analytics.channels.instagram.deliveryRatePct}% rate` },
+                  { name: "SMS", data: analytics.channels.sms, extra: `${analytics.channels.sms.deliveryRatePct}% delivered` },
+                  { name: "Email", data: analytics.channels.email, extra: `${analytics.channels.email.deliveryRatePct}% delivered` },
+                  { name: "Instagram", data: analytics.channels.instagram, extra: `${analytics.channels.instagram.deliveryRatePct}% followed` },
                 ].map((ch) => (
                   <div className="channel-perf-box" key={ch.name}>
-                    <strong>{ch.name}</strong>
-                    <div className="channel-perf-num">{ch.data.sent} sent</div>
+                    <span>{ch.name}</span>
+                    <strong>{ch.data.sent} sent</strong>
                     <small>
                       {ch.data.inProgress > 0 ? `${ch.data.inProgress} queued · ` : ""}
-                      {ch.data.failed > 0 ? `${ch.data.failed} failed · ` : ""}
                       {ch.extra}
                     </small>
                   </div>
@@ -142,7 +137,7 @@ export function OverviewAnalyticsSection({
               {!isTelecaller && (
                 <div className="roi-strip">
                   <div>
-                    <small>Lead Spend</small>
+                    <small>Total Spend</small>
                     <strong>₹{analytics.roi.totalSpentRupees.toLocaleString("en-IN")}</strong>
                   </div>
                   <div>
@@ -171,63 +166,66 @@ export function OverviewAnalyticsSection({
               <div className="panel-heading compact">
                 <div>
                   <span className="panel-kicker">Top Segments</span>
-                  <h2>Best Categories & Cities</h2>
+                  <h2>Best Performing Niches</h2>
+                </div>
+                <div className="segment-toggle" role="tablist">
+                  <button
+                    type="button"
+                    className={segmentTab === "categories" ? "active" : ""}
+                    onClick={() => setSegmentTab("categories")}
+                  >
+                    Categories
+                  </button>
+                  <button
+                    type="button"
+                    className={segmentTab === "cities" ? "active" : ""}
+                    onClick={() => setSegmentTab("cities")}
+                  >
+                    Cities
+                  </button>
                 </div>
               </div>
-              <div className="buckets-columns">
-                <div>
-                  <h4>Categories</h4>
-                  {analytics.topCategories.slice(0, 5).map((cat) => (
-                    <div className="bucket-row" key={cat.name}>
-                      <span>{cat.name}</span>
-                      <small>
-                        {cat.total} leads · {cat.replied} replies · {cat.won} won
-                      </small>
-                    </div>
-                  ))}
-                  {analytics.topCategories.length === 0 && <small className="muted">No data yet.</small>}
-                </div>
-                <div>
-                  <h4>Cities</h4>
-                  {analytics.topCities.slice(0, 5).map((city) => (
-                    <div className="bucket-row" key={city.name}>
-                      <span>{city.name}</span>
-                      <small>
-                        {city.total} leads · {city.replied} replies · {city.won} won
-                      </small>
-                    </div>
-                  ))}
-                  {analytics.topCities.length === 0 && <small className="muted">No data yet.</small>}
-                </div>
+              <div className="bucket-list">
+                {segmentItems.slice(0, 5).map((item) => (
+                  <div className="bucket-row" key={item.name}>
+                    <span>{item.name}</span>
+                    <small>
+                      {item.total} leads · {item.replied} replies · {item.won} won
+                    </small>
+                  </div>
+                ))}
+                {segmentItems.length === 0 && (
+                  <p className="history-empty">No segment data recorded yet.</p>
+                )}
               </div>
             </section>
 
             <section className="panel macos-card analytics-card">
               <div className="panel-heading compact">
                 <div>
-                  <span className="panel-kicker">CRM Action List</span>
-                  <h2>Follow-ups Due Today</h2>
+                  <span className="panel-kicker">CRM Schedule</span>
+                  <h2>Follow-ups Due</h2>
                 </div>
                 <span className="analytics-pill">
-                  <Calendar size={13} /> {analytics.dueFollowUps.length} due
+                  <Calendar size={12} /> {analytics.dueFollowUps.length} due
                 </span>
               </div>
               {analytics.dueFollowUps.length > 0 ? (
                 <div className="followup-due-list">
-                  {analytics.dueFollowUps.slice(0, 6).map((item) => {
+                  {analytics.dueFollowUps.slice(0, 5).map((item) => {
                     const telHref = buildTelHref(item.phone);
                     return (
                       <div className="followup-due-row" key={item.id}>
                         <div className="followup-due-copy">
                           <strong>
-                            {item.name}{" "}
+                            {item.name}
                             <span className={`due-badge ${item.dueStatus}`}>
                               {item.dueStatus === "overdue" ? "Overdue" : "Today"}
                             </span>
                           </strong>
                           <small>
                             {[item.category, item.location].filter(Boolean).join(" · ")}
-                            {item.crmNotes ? ` — ${item.crmNotes.slice(0, 70)}` : ""}
+                            {item.crmNotes ? ` — ${item.crmNotes.slice(0, 60)}` : ""}
                           </small>
                         </div>
                         <div className="followup-due-actions">
@@ -241,7 +239,7 @@ export function OverviewAnalyticsSection({
                             className="text-button macos-control"
                             onClick={() => onOpenLeadCrm(item.id)}
                           >
-                            Update
+                            Open
                           </button>
                         </div>
                       </div>
@@ -250,7 +248,7 @@ export function OverviewAnalyticsSection({
                 </div>
               ) : (
                 <p className="history-empty">
-                  No follow-ups due right now. Schedule follow-ups from any lead card in Saved leads.
+                  No follow-ups due today. Add dates from any lead card&apos;s CRM modal.
                 </p>
               )}
             </section>

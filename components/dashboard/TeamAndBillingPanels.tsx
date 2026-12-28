@@ -55,7 +55,7 @@ export function TeamManagementCard({
         <span className="panel-kicker">Team Access</span>
         <h3>Joined Workspace Seat</h3>
         <p>
-          You are working as a <strong>{workspaceRole}</strong> inside{" "}
+          You are signed in as a <strong>{workspaceRole}</strong> inside{" "}
           <strong>{ownerBusinessName || "this agency workspace"}</strong>. Leads assigned to you
           appear in Saved leads.
         </p>
@@ -65,12 +65,11 @@ export function TeamManagementCard({
 
   return (
     <div className="settings-card macos-card settings-wide-card">
-      <span className="panel-kicker">Team Seats (Telecallers & Managers)</span>
-      <h3>Add Team Members</h3>
+      <span className="panel-kicker">Team Seats</span>
+      <h3>Telecaller & Manager Access</h3>
       <p>
-        Apne telecallers ya sales team ko invite karein. Saved Leads toolbar se leads unko assign
-        karein — telecallers ko sirf apni assigned leads + calling/outreach dikhegi (wallet aur
-        billing nahi).
+        Invite your sales reps by email, then assign leads to them from the Saved leads toolbar.
+        Telecallers only see leads assigned to their seat.
       </p>
       <form
         className="team-invite-form"
@@ -94,7 +93,7 @@ export function TeamManagementCard({
         <input
           type="text"
           className="macos-input"
-          placeholder="Display name (e.g. Rahul)"
+          placeholder="Name (optional)"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
@@ -103,8 +102,8 @@ export function TeamManagementCard({
           value={role}
           onChange={(e) => setRole(e.target.value as "telecaller" | "manager")}
         >
-          <option value="telecaller">Telecaller (Assigned Leads Only)</option>
-          <option value="manager">Manager (All Leads & Templates)</option>
+          <option value="telecaller">Telecaller</option>
+          <option value="manager">Manager</option>
         </select>
         <button type="submit" className="primary-button macos-control" disabled={loading}>
           <UserPlus size={14} /> {loading ? "Adding…" : "Add Seat"}
@@ -121,8 +120,8 @@ export function TeamManagementCard({
                   {member.memberEmail} · {member.role.toUpperCase()} ·{" "}
                   {member.status === "active"
                     ? member.memberUid
-                      ? "Active & Linked"
-                      : "Invited (Pending Login)"
+                      ? "Linked"
+                      : "Invited"
                     : "Revoked"}
                 </small>
               </div>
@@ -170,8 +169,7 @@ export function BillingGstinCard({
       <span className="panel-kicker">Tax & GST Invoices</span>
       <h3>Billing Details</h3>
       <p>
-        Ye details aapke Razorpay Wallet top-up ke downloadable <strong>GST Tax Invoices</strong>{" "}
-        par automatically print hongi.
+        Printed automatically on downloadable GST Tax Invoices in your Wallet transaction history.
       </p>
       <label>
         Billing Company / Legal Name
@@ -240,62 +238,77 @@ export function ReferralWalletCard({
 
   return (
     <div className="wallet-card macos-card referral-card">
-      <div className="referral-header">
-        <span>
-          <Gift size={14} /> Refer & Earn ₹{referral.rewardRupees}
-        </span>
-        <strong>Earned: ₹{referral.totalEarnedRupees}</strong>
-      </div>
-      <div className="referral-code-row">
-        <code>{referral.myCode}</code>
-        <button
-          type="button"
-          className="text-button macos-control"
-          onClick={() => void onCopyCode(referral.myCode, "Referral code")}
-        >
-          <Copy size={13} /> Copy Code
-        </button>
-        <button
-          type="button"
-          className="text-button macos-control"
-          onClick={() => void onCopyCode(shareUrl, "Referral link")}
-        >
-          Copy Link
-        </button>
-      </div>
-      <small>
-        Har dost ke first Razorpay recharge par aapko aur unhe dono ko ₹{referral.rewardRupees}{" "}
-        credit milta hai ({referral.creditedCount}/{referral.invitedCount} credited).
-      </small>
-
-      {referral.referredByCode ? (
-        <div className="referral-applied-pill">
-          Linked referral code: <strong>{referral.referredByCode}</strong>
+      <div className="referral-card-left">
+        <div className="referral-title-row">
+          <span className="phone-card-icon" aria-hidden="true">
+            <Gift size={16} />
+          </span>
+          <div>
+            <div className="referral-heading-line">
+              <h3>Refer & Earn ₹{referral.rewardRupees}</h3>
+              <span className="referral-earned-chip">
+                Earned ₹{referral.totalEarnedRupees} · {referral.creditedCount}/{referral.invitedCount} joined
+              </span>
+            </div>
+            <p>
+              Share your code — both you and your friend receive ₹{referral.rewardRupees} bonus
+              credit on their first Razorpay recharge.
+            </p>
+          </div>
         </div>
-      ) : (
-        <form
-          className="referral-apply-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!friendCode.trim()) return;
-            void onApplyCode(friendCode.trim()).then(() => setFriendCode(""));
-          }}
-        >
-          <input
-            className="macos-input"
-            placeholder="Have a friend's referral code? (LG...)"
-            value={friendCode}
-            onChange={(e) => setFriendCode(e.target.value.toUpperCase())}
-          />
+        <div className="referral-code-row">
+          <code>{referral.myCode}</code>
           <button
-            type="submit"
-            className="text-button macos-control"
-            disabled={applying || !friendCode.trim()}
+            type="button"
+            className="referral-pill-btn macos-control"
+            onClick={() => void onCopyCode(referral.myCode, "Referral code")}
           >
-            {applying ? "Checking…" : "Apply"}
+            <Copy size={12} /> Copy code
           </button>
-        </form>
-      )}
+          <button
+            type="button"
+            className="referral-pill-btn macos-control"
+            onClick={() => void onCopyCode(shareUrl, "Referral link")}
+          >
+            Copy invite link
+          </button>
+        </div>
+      </div>
+
+      <div className="referral-card-right">
+        {referral.referredByCode ? (
+          <div className="referral-applied-pill">
+            Referral linked: <strong>{referral.referredByCode}</strong>
+          </div>
+        ) : (
+          <form
+            className="referral-apply-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!friendCode.trim()) return;
+              void onApplyCode(friendCode.trim()).then(() => setFriendCode(""));
+            }}
+          >
+            <label htmlFor="friend-referral-input">Have a friend&apos;s referral code?</label>
+            <div className="referral-apply-controls">
+              <input
+                id="friend-referral-input"
+                className="macos-input"
+                placeholder="Enter code (e.g. LGXXXXXX)"
+                value={friendCode}
+                onChange={(e) => setFriendCode(e.target.value.toUpperCase())}
+              />
+              <button
+                type="submit"
+                className="referral-apply-btn macos-control"
+                disabled={applying || !friendCode.trim()}
+              >
+                {applying ? "Checking…" : "Apply"}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

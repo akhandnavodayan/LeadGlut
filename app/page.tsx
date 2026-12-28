@@ -7285,11 +7285,9 @@ export default function Home() {
                           [
                             ["all", "All"],
                             ["ready", "Ready"],
-                            ["replied", `Hot / Replied (${repliedLeadCount})`],
+                            ["replied", `Replied (${repliedLeadCount})`],
                             ["followup", `Follow-ups (${followupDueCount})`],
                             ["no_website", "No Website"],
-                            ["whatsapp_sent", "WhatsApp sent"],
-                            ["ig_active", "IG queued / followed"],
                           ] as const
                         ).map(([filterKey, label]) => (
                           <button
@@ -7338,114 +7336,87 @@ export default function Home() {
                           <option value="all">All CRM stages</option>
                           {CRM_STAGES.map((stage) => (
                             <option key={stage.id} value={stage.id}>
-                              Stage: {stage.label}
+                              {stage.label}
                             </option>
                           ))}
                         </select>
-                        {userTemplates.length > 0 && (
-                          <select
-                            className="macos-input saved-category-select"
-                            value={selectedTemplateByChannel.whatsapp}
-                            onChange={(event) =>
-                              setSelectedTemplateByChannel((prev) => ({
-                                ...prev,
-                                whatsapp: event.target.value,
-                              }))
-                            }
-                            aria-label="Choose WhatsApp template"
-                          >
-                            <option value="">WA Template: Settings Default</option>
-                            {userTemplates
-                              .filter((tpl) => tpl.channel === "whatsapp")
-                              .map((tpl) => (
-                                <option key={tpl.id} value={tpl.id}>
-                                  WA: {tpl.name} ({tpl.categoryTag})
-                                </option>
-                              ))}
-                          </select>
-                        )}
-                        {userTemplates.some((tpl) => tpl.channel === "sms") && (
-                          <select
-                            className="macos-input saved-category-select"
-                            value={selectedTemplateByChannel.sms}
-                            onChange={(event) =>
-                              setSelectedTemplateByChannel((prev) => ({
-                                ...prev,
-                                sms: event.target.value,
-                              }))
-                            }
-                            aria-label="Choose SMS template"
-                          >
-                            <option value="">SMS Template: Settings Default</option>
-                            {userTemplates
-                              .filter((tpl) => tpl.channel === "sms")
-                              .map((tpl) => (
-                                <option key={tpl.id} value={tpl.id}>
-                                  SMS: {tpl.name} ({tpl.categoryTag})
-                                </option>
-                              ))}
-                          </select>
-                        )}
                         <button
                           type="button"
-                          className="saved-filter-pill macos-control"
+                          className={`saved-filter-pill macos-control${previewOutreachOpen ? " active" : ""}`}
                           onClick={() => setPreviewOutreachOpen((v) => !v)}
                         >
-                          {previewOutreachOpen ? "Hide Preview" : "Live Preview"}
+                          {previewOutreachOpen ? "Hide Templates" : "Templates & Preview"}
                         </button>
                       </div>
-                      {savedCategoryOptions.length > 0 && (
-                        <div className="saved-category-pills" aria-label="Quick category filter">
-                          <button
-                            type="button"
-                            className={`saved-filter-pill macos-control${savedLeadCategory === "all" ? " active" : ""}`}
-                            onClick={() => {
-                              setSavedLeadCategory("all");
-                              setSavedPage(1);
-                            }}
-                          >
-                            All ({savedLeads.length})
-                          </button>
-                          {quickSavedCategoryOptions.map((cat) => (
-                            <button
-                              key={cat.label}
-                              type="button"
-                              className={`saved-filter-pill macos-control${savedLeadCategory === cat.label ? " active" : ""}`}
-                              onClick={() => {
-                                setSavedLeadCategory((current) =>
-                                  current === cat.label ? "all" : cat.label,
-                                );
-                                setSavedPage(1);
-                              }}
+                      {previewOutreachOpen && (
+                        <div className="outreach-tools-drawer">
+                          <div className="outreach-template-selectors">
+                            <select
+                              className="macos-input saved-category-select"
+                              value={selectedTemplateByChannel.whatsapp}
+                              onChange={(event) =>
+                                setSelectedTemplateByChannel((prev) => ({
+                                  ...prev,
+                                  whatsapp: event.target.value,
+                                }))
+                              }
+                              aria-label="Choose WhatsApp template"
                             >
-                              {cat.label} ({cat.count})
-                            </button>
-                          ))}
+                              <option value="">WA Template: Settings Default</option>
+                              {userTemplates
+                                .filter((tpl) => tpl.channel === "whatsapp")
+                                .map((tpl) => (
+                                  <option key={tpl.id} value={tpl.id}>
+                                    WA: {tpl.name} ({tpl.categoryTag})
+                                  </option>
+                                ))}
+                            </select>
+                            <select
+                              className="macos-input saved-category-select"
+                              value={selectedTemplateByChannel.sms}
+                              onChange={(event) =>
+                                setSelectedTemplateByChannel((prev) => ({
+                                  ...prev,
+                                  sms: event.target.value,
+                                }))
+                              }
+                              aria-label="Choose SMS template"
+                            >
+                              <option value="">SMS Template: Settings Default</option>
+                              {userTemplates
+                                .filter((tpl) => tpl.channel === "sms")
+                                .map((tpl) => (
+                                  <option key={tpl.id} value={tpl.id}>
+                                    SMS: {tpl.name} ({tpl.categoryTag})
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+                          {(filteredSavedLeads[0] || selectedSavedLeadObjects[0]) && (() => {
+                            const sampleLead = selectedSavedLeadObjects[0] || filteredSavedLeads[0];
+                            const waBody = getSelectedChannelTemplate("whatsapp")?.body || whatsappTemplate;
+                            const smsBody = getSelectedChannelTemplate("sms")?.body || smsTemplateBody;
+                            return (
+                              <div className="outreach-live-preview">
+                                <div className="preview-header">
+                                  <strong>Preview: {sampleLead.name}</strong>
+                                  <small>{[sampleLead.category, sampleLead.location].filter(Boolean).join(" · ")}</small>
+                                </div>
+                                <div className="preview-columns">
+                                  <div>
+                                    <span>WhatsApp</span>
+                                    <pre>{renderWhatsAppTemplate(waBody, sampleLead)}</pre>
+                                  </div>
+                                  <div>
+                                    <span>SMS</span>
+                                    <pre>{renderSmsTemplate(smsBody, sampleLead)}</pre>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
-                      {previewOutreachOpen && (filteredSavedLeads[0] || selectedSavedLeadObjects[0]) && (() => {
-                        const sampleLead = selectedSavedLeadObjects[0] || filteredSavedLeads[0];
-                        const waBody = getSelectedChannelTemplate("whatsapp")?.body || whatsappTemplate;
-                        const smsBody = getSelectedChannelTemplate("sms")?.body || smsTemplateBody;
-                        return (
-                          <div className="outreach-live-preview">
-                            <div className="preview-header">
-                              <strong>Live Preview for: {sampleLead.name}</strong>
-                              <small>{[sampleLead.category, sampleLead.location].filter(Boolean).join(" · ")}</small>
-                            </div>
-                            <div className="preview-columns">
-                              <div>
-                                <span>WhatsApp</span>
-                                <pre>{renderWhatsAppTemplate(waBody, sampleLead)}</pre>
-                              </div>
-                              <div>
-                                <span>SMS</span>
-                                <pre>{renderSmsTemplate(smsBody, sampleLead)}</pre>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })()}
                     </div>
                   )}
                   {(filteredSavedLeads.length > 0 || selectedSavedLeadIds.length > 0) && (
