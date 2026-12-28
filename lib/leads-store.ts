@@ -510,6 +510,77 @@ export async function listSavedLeadsWithFallback(db: FirestoreDb, uid: string, o
       }
     }
 
+    // Reconcile pending/unfinalized Instagram follow jobs from MongoDB so followed leads never stay stuck on retry/queued
+    const mongoIgJobIdsToCheck = [...new Set(
+      records
+        .filter(
+          (record) =>
+            record.instagramJobId &&
+            !record.instagramFollowedAt &&
+            !["followed", "requested"].includes(String(record.instagramStatus || "")),
+        )
+        .map((record) => String(record.instagramJobId)),
+    )];
+    if (mongoIgJobIdsToCheck.length > 0 && isMongoConfigured()) {
+      const igJobsCol = await tryMongoCollection<StoreRecord>("instagram_follow_jobs");
+      if (igJobsCol) {
+        const igJobs = await igJobsCol
+          .find({ _id: { $in: mongoIgJobIdsToCheck.slice(0, 150) } as never, userId: uid })
+          .toArray()
+          .catch(() => []);
+        const igById = new Map<string, StoreRecord>();
+        for (const job of igJobs) {
+          igById.set(String(job._id || job.id || ""), job);
+        }
+        const repairedIgWrites: Array<{ id: string; set: StoreRecord }> = [];
+        for (const record of records) {
+          if (!record.instagramJobId) continue;
+          const igJob = igById.get(String(record.instagramJobId));
+          if (!igJob) continue;
+          if (igJob.status === "complete") {
+            const resolvedFollowStatus = igJob.followState === "requested" ? "requested" : "followed";
+            const resolvedFollowedAt =
+              toIsoOrNull(igJob.followedAt || igJob.finishedAt) || new Date().toISOString();
+            record.instagramStatus = resolvedFollowStatus;
+            record.instagramInProgress = false;
+            record.instagramFollowedAt = resolvedFollowedAt;
+            record.instagramError = null;
+            repairedIgWrites.push({
+              id: String(record.id),
+              set: {
+                instagramStatus: resolvedFollowStatus,
+                instagramInProgress: false,
+                instagramFollowedAt: new Date(resolvedFollowedAt),
+                instagramError: null,
+                updatedAt: new Date(),
+              },
+            });
+          } else if (igJob.status === "failed") {
+            record.instagramStatus = "failed";
+            record.instagramInProgress = false;
+            record.instagramError = typeof igJob.error === "string" ? igJob.error : null;
+          } else if (ACTIVE_FOLLOW_STATUSES.has(String(igJob.status || ""))) {
+            record.instagramStatus = igJob.status;
+            record.instagramInProgress = true;
+          }
+        }
+        if (repairedIgWrites.length > 0) {
+          const savedCol = await tryMongoCollection("saved_leads");
+          if (savedCol) {
+            void savedCol.bulkWrite(
+              repairedIgWrites.map((item) => ({
+                updateOne: {
+                  filter: { _id: `${uid}:${item.id}` } as never,
+                  update: { $set: item.set },
+                },
+              })),
+              { ordered: false },
+            ).catch(() => undefined);
+          }
+        }
+      }
+    }
+
     if (mongoSavedBackfill.length > 0 && isMongoConfigured()) {
       const savedCol = await tryMongoCollection("saved_leads");
       if (savedCol) {

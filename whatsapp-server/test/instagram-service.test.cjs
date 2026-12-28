@@ -11,6 +11,7 @@ const {
   classifyClassicAjaxLoginResponse,
   classifyLoginUiAction,
   classifyPostLoginState,
+  classifyProfileFollowButtonText,
   classifyTwoFactorState,
   describeInstagramLoadFailure,
   extractTwoFactorPromptText,
@@ -270,4 +271,15 @@ test("parseInstagramSessionCookiesInput parses raw sessionid, Cookie header, and
 
   assert.throws(() => parseInstagramSessionCookiesInput("short"), /sessionid/i);
   assert.throws(() => parseInstagramSessionCookiesInput("[{\"name\":\"csrftoken\",\"value\":\"onlycsrf\"}]"), /sessionid/i);
+});
+
+test("classifyProfileFollowButtonText recognizes Following, Requested, and Follow actions reliably", () => {
+  assert.equal(classifyProfileFollowButtonText("Following", ""), "following");
+  assert.equal(classifyProfileFollowButtonText("Following\nOptions", ""), "following");
+  assert.equal(classifyProfileFollowButtonText("", "Following"), "following");
+  assert.equal(classifyProfileFollowButtonText("Requested", ""), "requested");
+  assert.equal(classifyProfileFollowButtonText("Follow", ""), "can_follow");
+  assert.equal(classifyProfileFollowButtonText("Follow back", ""), "can_follow");
+  assert.equal(classifyProfileFollowButtonText("Message", ""), null);
+  assert.equal(classifyProfileFollowButtonText("Options", "Options"), null);
 });

@@ -2352,6 +2352,32 @@ input[type=radio]{
   background:#203328;
   color:#fff;
 }
+.dashboard-page .saved-category-bar{
+  flex:1 1 100%;
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px 10px;
+  padding-top:8px;
+  border-top:1px solid rgba(31,46,37,.07);
+}
+.dashboard-page.macos-window .saved-category-select.macos-input{
+  min-width:190px;
+  max-width:240px;
+  min-height:36px!important;
+  padding:6px 12px!important;
+  border-radius:10px;
+  font-size:12px;
+  font-weight:600;
+  color:#23362a;
+}
+.dashboard-page .saved-category-pills{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px;
+  flex:1 1 auto;
+}
 .dashboard-page.macos-window .saved-leads-batchbar.macos-card{
   display:flex;
   align-items:center;

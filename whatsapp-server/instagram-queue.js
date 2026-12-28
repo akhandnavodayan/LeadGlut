@@ -60,7 +60,11 @@ async function releaseInstagramFollowReservation(transaction, db, job, now, term
 
 async function releaseInstagramFollowReservationMongo(mongoDb, job, now, terminalError) {
   await mongoDb.collection("saved_leads").updateOne(
-    { _id: `${job.userId}:${job.leadId}`, instagramJobId: job.id },
+    {
+      _id: `${job.userId}:${job.leadId}`,
+      instagramJobId: job.id,
+      $or: [{ instagramFollowedAt: { $exists: false } }, { instagramFollowedAt: null }],
+    },
     {
       $set: {
         instagramInProgress: false,
@@ -70,6 +74,10 @@ async function releaseInstagramFollowReservationMongo(mongoDb, job, now, termina
         updatedAt: now,
       },
     },
+  ).catch(() => undefined);
+  await mongoDb.collection("saved_leads").updateOne(
+    { _id: `${job.userId}:${job.leadId}`, instagramJobId: job.id, instagramFollowedAt: { $exists: true, $ne: null } },
+    { $set: { instagramInProgress: false, instagramJobId: null, instagramError: null, updatedAt: now } },
   ).catch(() => undefined);
   if (job.followDay) {
     await mongoDb.collection("wallet_accounts").updateOne(

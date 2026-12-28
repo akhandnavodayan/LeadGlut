@@ -2204,68 +2204,176 @@ async function connectInstagramWithCookies({
   });
 }
 
+/**
+ * Normalizes a profile header/action button label to distinguish follow state reliably.
+ */
+function classifyProfileFollowButtonText(rawText = "", rawAria = "") {
+  const norm = String(rawText || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const aria = String(rawAria || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const matchesWord = (word) =>
+    norm === word ||
+    norm.startsWith(`${word} `) ||
+    aria === word ||
+    aria.startsWith(`${word} `);
+
+  if (matchesWord("following")) return "following";
+  if (matchesWord("requested")) return "requested";
+  if (norm === "follow back" || aria === "follow back") return "can_follow";
+  if (norm === "follow" || aria === "follow") return "can_follow";
+  return null;
+}
+
 async function inspectAndFollowOnProfilePage(page, targetHandle) {
   await page.goto(`https://www.instagram.com/${targetHandle}/?hl=en`, {
     waitUntil: "domcontentloaded",
     timeout: 30_000,
   });
-  await delay(2500);
-  await dismissBenignDialogs(page);
 
-  const challenge = await detectChallengeOrCaptcha(page);
-  if (challenge) {
-    throw httpError(
-      `${challenge} Approve verification in Instagram and reconnect your account.`,
-      409,
-      false,
-      { authState: "checkpoint" },
-    );
-  }
-
-  const currentUrl = (page.url() || "").toLowerCase();
-  if (currentUrl.includes("/accounts/login")) {
-    throw httpError("Instagram session expired. Reconnect your Instagram ID & password in Settings → Integrations.", 409, false, {
-      sessionExpired: true,
-    });
-  }
-
-  const pageStatus = await page.evaluate(() => {
-    const bodyText = (document.body?.innerText || "").toLowerCase();
-    if (
-      bodyText.includes("sorry, this page isn't available") ||
-      bodyText.includes("the link you followed may be broken")
-    ) {
-      return { missing: true };
-    }
-
-    const isVisible = (el) => {
-      if (!el || !el.isConnected) return false;
-      const style = window.getComputedStyle(el);
-      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
-      const rect = el.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0;
-    };
-    const headerButtons = Array.from(
-      document.querySelectorAll("header button, main section header button, header [role='button']"),
-    ).filter(isVisible);
-    const candidates = headerButtons.length
-      ? headerButtons
-      : Array.from(document.querySelectorAll("main button, main [role='button']")).filter(isVisible);
-    for (let i = 0; i < candidates.length; i += 1) {
-      const text = (candidates[i].textContent || "").trim().toLowerCase();
-      if (text === "following" || text === "requested") {
-        return { state: text };
+  const inspectProfileActionState = async (markFollowButton = false) =>
+    page.evaluate((shouldMarkFollow) => {
+      const bodyText = (document.body?.innerText || "").toLowerCase();
+      if (
+        bodyText.includes("sorry, this page isn't available") ||
+        bodyText.includes("the link you followed may be broken")
+      ) {
+        return { missing: true, state: "missing" };
       }
-      if (text === "follow" || text === "follow back") {
-        candidates[i].setAttribute("data-leadglut-ig-follow", "1");
-        return { state: "can_follow" };
+
+      const dialogText = (document.querySelector('[role="dialog"]')?.textContent || "").toLowerCase();
+      if (
+        dialogText.includes("try again later") ||
+        dialogText.includes("we restrict certain activity") ||
+        dialogText.includes("action blocked")
+      ) {
+        return {
+          blocked: true,
+          state: "blocked",
+          error: "Instagram temporarily limited follow actions on this account. Wait before following more leads.",
+        };
       }
+
+      const isVisible = (el) => {
+        if (!el || !el.isConnected) return false;
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      };
+
+      const classifyLabel = (rawText, rawAria) => {
+        const norm = String(rawText || "").replace(/\s+/g, " ").trim().toLowerCase();
+        const aria = String(rawAria || "").replace(/\s+/g, " ").trim().toLowerCase();
+        const matchesWord = (word) =>
+          norm === word ||
+          norm.startsWith(`${word} `) ||
+          aria === word ||
+          aria.startsWith(`${word} `);
+        if (matchesWord("following")) return "following";
+        if (matchesWord("requested")) return "requested";
+        if (norm === "follow back" || aria === "follow back") return "can_follow";
+        if (norm === "follow" || aria === "follow") return "can_follow";
+        return null;
+      };
+
+      for (const prev of document.querySelectorAll('[data-leadglut-ig-follow="1"]')) {
+        prev.removeAttribute("data-leadglut-ig-follow");
+      }
+
+      const seen = new Set();
+      const orderedCandidates = [];
+      const selectors = [
+        "main header button",
+        "main header [role='button']",
+        "header button",
+        "header [role='button']",
+        "main section button",
+        "main section [role='button']",
+        "main button",
+        "main [role='button']",
+      ];
+      for (const sel of selectors) {
+        for (const el of document.querySelectorAll(sel)) {
+          if (seen.has(el) || !isVisible(el)) continue;
+          seen.add(el);
+          orderedCandidates.push(el);
+        }
+      }
+
+      for (const candidate of orderedCandidates) {
+        const state = classifyLabel(
+          candidate.innerText || candidate.textContent || "",
+          candidate.getAttribute("aria-label") || "",
+        );
+        if (state === "following" || state === "requested") {
+          return { state };
+        }
+      }
+
+      for (const candidate of orderedCandidates) {
+        const state = classifyLabel(
+          candidate.innerText || candidate.textContent || "",
+          candidate.getAttribute("aria-label") || "",
+        );
+        if (state === "can_follow") {
+          if (shouldMarkFollow) {
+            candidate.setAttribute("data-leadglut-ig-follow", "1");
+          }
+          return { state: "can_follow" };
+        }
+      }
+
+      return { state: "unknown" };
+    }, markFollowButton).catch(() => ({ state: "unknown" }));
+
+  const checkSessionStillValid = async () => {
+    const authedCookie = await hasAuthenticatedCookie(page);
+    if (!authedCookie) return false;
+    await page.goto("https://www.instagram.com/", {
+      waitUntil: "domcontentloaded",
+      timeout: 20_000,
+    }).catch(() => undefined);
+    await delay(1500);
+    const homeUrl = (page.url() || "").toLowerCase();
+    const stillHasCookie = await hasAuthenticatedCookie(page);
+    return Boolean(stillHasCookie && !homeUrl.includes("/accounts/login") && !homeUrl.includes("/accounts/suspended"));
+  };
+
+  let pageStatus = { state: "unknown" };
+  const loadDeadline = Date.now() + 10_000;
+  await delay(1_600);
+  while (Date.now() < loadDeadline) {
+    await dismissBenignDialogs(page);
+    const challenge = await detectChallengeOrCaptcha(page);
+    if (challenge) {
+      throw httpError(
+        `${challenge} Approve verification in Instagram and reconnect your account.`,
+        409,
+        false,
+        { authState: "checkpoint" },
+      );
     }
-    return { state: "unknown" };
-  });
+    const currentUrl = (page.url() || "").toLowerCase();
+    if (currentUrl.includes("/accounts/login")) {
+      const sessionHealthy = await checkSessionStillValid();
+      if (!sessionHealthy) {
+        throw httpError("Instagram session expired. Reconnect your Instagram ID & password in Settings → Integrations.", 409, false, {
+          sessionExpired: true,
+        });
+      }
+      throw httpError(`Instagram redirected @${targetHandle} to login temporarily. Retrying safely.`, 503, true);
+    }
+    pageStatus = await inspectProfileActionState(true);
+    if (pageStatus.missing || pageStatus.blocked || pageStatus.state !== "unknown") {
+      break;
+    }
+    await delay(500);
+  }
 
   if (pageStatus.missing) {
     throw httpError(`Instagram profile @${targetHandle} was not found or is unavailable.`, 404, false);
+  }
+  if (pageStatus.blocked) {
+    throw httpError(pageStatus.error, 429, false);
   }
   if (pageStatus.state === "following" || pageStatus.state === "requested") {
     return { followed: true, alreadyFollowing: true, followState: pageStatus.state };
@@ -2278,33 +2386,37 @@ async function inspectAndFollowOnProfilePage(page, targetHandle) {
   if (!clickedFollow) {
     throw httpError(`Follow button disappeared on @${targetHandle}.`, 503, true);
   }
-  await delay(3200);
 
-  const afterClick = await page.evaluate(() => {
-    const dialogText = (document.querySelector('[role="dialog"]')?.textContent || "").toLowerCase();
-    if (
-      dialogText.includes("try again later") ||
-      dialogText.includes("we restrict certain activity") ||
-      dialogText.includes("action blocked")
-    ) {
-      return { blocked: true, error: "Instagram temporarily limited follow actions on this account. Wait before following more leads." };
+  let afterClick = { state: "pending" };
+  const confirmDeadline = Date.now() + 9_500;
+  await delay(1_400);
+  while (Date.now() < confirmDeadline) {
+    afterClick = await inspectProfileActionState(false);
+    if (afterClick.blocked) {
+      throw httpError(afterClick.error, 429, false);
     }
-    const buttons = Array.from(document.querySelectorAll("header button, main button, header [role='button']"));
-    for (const button of buttons) {
-      const text = (button.textContent || "").trim().toLowerCase();
-      if (text === "following" || text === "requested") {
-        return { state: text };
-      }
+    if (afterClick.state === "following" || afterClick.state === "requested") {
+      return { followed: true, alreadyFollowing: false, followState: afterClick.state };
     }
-    return { state: "pending" };
-  });
+    await delay(600);
+  }
 
-  if (afterClick.blocked) {
-    throw httpError(afterClick.error, 429, false);
+  // Reload once cleanly to verify whether the follow mutation persisted on Instagram before throwing a retryable error.
+  await page.reload({ waitUntil: "domcontentloaded", timeout: 20_000 }).catch(() => undefined);
+  const reloadDeadline = Date.now() + 6_000;
+  await delay(1_500);
+  while (Date.now() < reloadDeadline) {
+    const reloaded = await inspectProfileActionState(false);
+    if (reloaded.blocked) {
+      throw httpError(reloaded.error, 429, false);
+    }
+    if (reloaded.state === "following" || reloaded.state === "requested") {
+      return { followed: true, alreadyFollowing: false, followState: reloaded.state };
+    }
+    if (reloaded.state === "can_follow") break;
+    await delay(500);
   }
-  if (afterClick.state === "following" || afterClick.state === "requested") {
-    return { followed: true, alreadyFollowing: false, followState: afterClick.state };
-  }
+
   throw httpError(`Instagram did not confirm following @${targetHandle}. Retrying safely.`, 503, true);
 }
 
@@ -2367,6 +2479,7 @@ module.exports = {
   classifyClassicAjaxLoginResponse,
   classifyLoginUiAction,
   classifyPostLoginState,
+  classifyProfileFollowButtonText,
   classifyTwoFactorState,
   cleanStaleBrowserLocks,
   connectInstagramWithCookies,

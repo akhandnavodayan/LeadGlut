@@ -200,6 +200,40 @@ function isLeadEmailBatchEligible(lead?: Lead | null) {
   return Boolean(lead?.id && lead.email && !isLeadEmailSent(lead));
 }
 
+function normalizeLeadCategoryLabel(lead?: Pick<Lead, "category" | "work"> | null): string {
+  const workPrefix = lead?.work
+    ? String(lead.work).split("·")[0]?.trim() || ""
+    : "";
+  const raw = String(lead?.category || workPrefix || "").trim();
+  if (!raw) return "";
+  const lower = raw.toLowerCase();
+  if (["direct discovery", "business lead", "available", "purchased", "imported", "scraped"].includes(lower)) {
+    return "";
+  }
+  const aliasMap: Record<string, string> = {
+    madical: "Medical",
+    medical: "Medical",
+    "medical store": "Medical",
+    "medical stores": "Medical",
+    pharmacy: "Medical",
+    pharmacies: "Medical",
+    chemist: "Medical",
+    hospital: "Hospital",
+    hospitals: "Hospital",
+    mall: "Mall",
+    malls: "Mall",
+    "shopping mall": "Mall",
+    "shopping malls": "Mall",
+    school: "School",
+    schools: "School",
+    gym: "Gym",
+    gyms: "Gym",
+    "gyms and fitness studios": "Gym",
+  };
+  if (aliasMap[lower]) return aliasMap[lower];
+  return lower.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
+
 function displayLeadPhone(phone?: string | null) {
   if (!phone) return "Number unavailable";
   const cleaned = phone.trim().replace(/^tel:/i, "").replace(/^phone\s*:/i, "").trim();
@@ -717,6 +751,7 @@ export default function Home() {
   const [savedLeadFilter, setSavedLeadFilter] = useState<
     "all" | "ready" | "whatsapp_sent" | "ig_active"
   >("all");
+  const [savedLeadCategory, setSavedLeadCategory] = useState("all");
   const [integrationSaving, setIntegrationSaving] = useState<string | null>(null);
   const [integrationError, setIntegrationError] = useState("");
   const [emailingLeadIds, setEmailingLeadIds] = useState<string[]>([]);
@@ -1338,6 +1373,7 @@ export default function Home() {
             setPhoneResendCooldown(0);
             setLeads([]);
             setSavedLeads([]);
+            setSavedLeadCategory("all");
             setSelectedSavedLeadIds([]);
             setContactingLeadIds([]);
             setEmailingLeadIds([]);
@@ -5319,12 +5355,12 @@ export default function Home() {
     }
   };
 
-      const availableLeads = leads.filter(
+  const availableLeads = leads.filter(
     (lead) => Boolean(lead?.id) && !unlockedLeadIds.includes(lead.id),
   );
   const categories = [
-    ...new Set(availableLeads.map((lead) => lead.category).filter(Boolean)),
-  ] as string[];
+    ...new Set(availableLeads.map((lead) => normalizeLeadCategoryLabel(lead)).filter(Boolean)),
+  ].sort((a, b) => a.localeCompare(b));
   const locations = [
     ...new Set(availableLeads.map((lead) => lead.location).filter(Boolean)),
   ] as string[];
@@ -5345,10 +5381,31 @@ export default function Home() {
       .toLowerCase();
     return (
       (!normalizedSearch || searchable.includes(normalizedSearch)) &&
-      (leadCategory === "All industries" || lead.category === leadCategory) &&
+      (leadCategory === "All industries" || normalizeLeadCategoryLabel(lead) === leadCategory) &&
       (leadLocation === "All locations" || lead.location === leadLocation)
     );
   });
+
+  const savedCategoryCounts = new Map<string, number>();
+  for (const lead of savedLeads) {
+    const cat = normalizeLeadCategoryLabel(lead);
+    if (!cat) continue;
+    savedCategoryCounts.set(cat, (savedCategoryCounts.get(cat) || 0) + 1);
+  }
+  const savedCategoryOptions = Array.from(savedCategoryCounts.entries())
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  const quickSavedCategoryOptions = savedCategoryOptions.slice(0, 7);
+  if (
+    savedLeadCategory !== "all" &&
+    savedCategoryCounts.has(savedLeadCategory) &&
+    !quickSavedCategoryOptions.some((item) => item.label === savedLeadCategory)
+  ) {
+    quickSavedCategoryOptions.push({
+      label: savedLeadCategory,
+      count: savedCategoryCounts.get(savedLeadCategory) || 0,
+    });
+  }
 
   const filteredSavedLeads = savedLeads.filter((lead) => {
     const query = savedLeadSearch.trim().toLowerCase();
@@ -5366,6 +5423,9 @@ export default function Home() {
         .join(" ")
         .toLowerCase();
       if (!haystack.includes(query)) return false;
+    }
+    if (savedLeadCategory !== "all" && normalizeLeadCategoryLabel(lead) !== savedLeadCategory) {
+      return false;
     }
     if (savedLeadFilter === "whatsapp_sent") return isLeadConnected(lead);
     if (savedLeadFilter === "ig_active") {
@@ -6368,6 +6428,46 @@ export default function Home() {
                           </button>
                         ))}
                       </div>
+                      {savedCategoryOptions.length > 0 && (
+                        <div className="saved-category-bar">
+                          <select
+                            className="macos-input saved-category-select"
+                            value={savedLeadCategory}
+                            onChange={(event) => setSavedLeadCategory(event.target.value)}
+                            aria-label="Filter saved leads by category"
+                          >
+                            <option value="all">All categories ({savedLeads.length})</option>
+                            {savedCategoryOptions.map((cat) => (
+                              <option key={cat.label} value={cat.label}>
+                                {cat.label} ({cat.count})
+                              </option>
+                            ))}
+                          </select>
+                          <div className="saved-category-pills" aria-label="Quick category filter">
+                            <button
+                              type="button"
+                              className={`saved-filter-pill macos-control${savedLeadCategory === "all" ? " active" : ""}`}
+                              onClick={() => setSavedLeadCategory("all")}
+                            >
+                              All ({savedLeads.length})
+                            </button>
+                            {quickSavedCategoryOptions.map((cat) => (
+                              <button
+                                key={cat.label}
+                                type="button"
+                                className={`saved-filter-pill macos-control${savedLeadCategory === cat.label ? " active" : ""}`}
+                                onClick={() =>
+                                  setSavedLeadCategory((current) =>
+                                    current === cat.label ? "all" : cat.label,
+                                  )
+                                }
+                              >
+                                {cat.label} ({cat.count})
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                   {(filteredSavedLeads.length > 0 || selectedSavedLeadIds.length > 0) && (
