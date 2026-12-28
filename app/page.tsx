@@ -13,7 +13,9 @@ import {
   Phone,
   Smartphone,
   Sparkles,
+  Trash2,
 } from "lucide-react";
+import { selectPriorityWhatsAppLeads } from "../lib/lead-priority";
 import {
   browserLocalPersistence,
   createUserWithEmailAndPassword,
@@ -719,6 +721,8 @@ export default function Home() {
   const [sendingSmsLeadIds, setSendingSmsLeadIds] = useState<string[]>([]);
   const [selectedSavedLeadIds, setSelectedSavedLeadIds] = useState<string[]>([]);
   const [batchSendingChannel, setBatchSendingChannel] = useState<"whatsapp" | "sms" | "email" | null>(null);
+  const [deleteConfirmLeadIds, setDeleteConfirmLeadIds] = useState<string[] | null>(null);
+  const [deletingLeads, setDeletingLeads] = useState(false);
   const [smsTemplateBody, setSmsTemplateBody] = useState(
     "Hi <Name>, we noticed <B_Name> in <Location> and would love to help grow your local inquiries.",
   );
@@ -806,7 +810,7 @@ export default function Home() {
   const [discoveryError, setDiscoveryError] = useState("");
   const [toast, setToast] = useState("");
   const [actionFeedback, setActionFeedback] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const actionBusy = Boolean(paymentLoading || couponLoading || discoveryStarting || contactingLeadIds.length > 0 || unlockingLeadId || whatsappConnecting || whatsappDisconnecting || emailingLeadIds.length > 0 || sendingSmsLeadIds.length > 0 || batchSendingChannel || followingLeadId || integrationSaving);
+  const actionBusy = Boolean(paymentLoading || couponLoading || discoveryStarting || contactingLeadIds.length > 0 || unlockingLeadId || whatsappConnecting || whatsappDisconnecting || emailingLeadIds.length > 0 || sendingSmsLeadIds.length > 0 || batchSendingChannel || deletingLeads || followingLeadId || integrationSaving);
   const previousActionBusy = useRef(false);
   useEffect(() => {
     setSelectedSavedLeadIds((current) => {
@@ -1375,6 +1379,8 @@ export default function Home() {
             setSavedLeads([]);
             setSavedLeadCategory("all");
             setSelectedSavedLeadIds([]);
+            setDeleteConfirmLeadIds(null);
+            setDeletingLeads(false);
             setContactingLeadIds([]);
             setEmailingLeadIds([]);
             setSendingSmsLeadIds([]);
@@ -3974,10 +3980,16 @@ export default function Home() {
     }
 
     const selectedSet = new Set(selectedSavedLeadIds);
-    const eligibleLeads = savedLeads.filter(
+    const orderedLeads: Lead[] = [];
+    const seenIds = new Set<string>();
+    for (const lead of savedLeads) {
+      if (lead?.id && selectedSet.has(lead.id) && !seenIds.has(lead.id)) {
+        seenIds.add(lead.id);
+        orderedLeads.push(lead);
+      }
+    }
+    const eligibleLeads = orderedLeads.filter(
       (lead) =>
-        Boolean(lead?.id) &&
-        selectedSet.has(lead.id) &&
         isLeadWhatsAppBatchEligible(lead) &&
         !contactingLeadIds.includes(lead.id),
     );
@@ -3986,8 +3998,8 @@ export default function Home() {
       return;
     }
 
-    const batchLeads = eligibleLeads.slice(0, 20);
-    const truncated = eligibleLeads.length > batchLeads.length;
+    const batchLeads = selectPriorityWhatsAppLeads(eligibleLeads, 20);
+    const prioritizedSubset = eligibleLeads.length > batchLeads.length;
     const items = batchLeads
       .map((lead) => {
         const number = normalizePhoneToE164(lead.phone) || lead.phone || "";
@@ -4086,13 +4098,86 @@ export default function Home() {
         setPaymentError(firstIssue);
       }
       showToast(
-        `${queuedCount} WhatsApp message${queuedCount === 1 ? "" : "s"} queued sequentially${unqueuedCount > 0 ? ` (${unqueuedCount} skipped/failed)` : ""}${truncated ? " · first 20 queued" : ""}.`,
+        `${queuedCount} WhatsApp message${queuedCount === 1 ? "" : "s"} queued sequentially${unqueuedCount > 0 ? ` (${unqueuedCount} skipped/failed)` : ""}${prioritizedSubset ? ` · top ${batchLeads.length} priority customers out of ${eligibleLeads.length} selected` : ""}.`,
       );
     } catch (error) {
       setPaymentError(sanitizeUiError(error, "Batch WhatsApp messages could not be queued."));
     } finally {
       setContactingLeadIds((current) => current.filter((id) => !batchLeadIds.includes(id)));
       setBatchSendingChannel(null);
+    }
+  };
+
+  const copyLeadValue = async (value: string, label: string) => {
+    const clean = value.trim();
+    if (!clean) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(clean);
+      } else {
+        const helper = document.createElement("textarea");
+        helper.value = clean;
+        helper.style.position = "fixed";
+        helper.style.opacity = "0";
+        document.body.appendChild(helper);
+        helper.select();
+        document.execCommand("copy");
+        document.body.removeChild(helper);
+      }
+      showToast(`${label} copied.`);
+    } catch {
+      showToast(`Could not copy ${label.toLowerCase()}.`);
+    }
+  };
+
+  const confirmDeleteSavedLeads = async () => {
+    const user = auth.currentUser;
+    const idsToDelete = [...new Set((deleteConfirmLeadIds || []).filter(Boolean))];
+    if (!user || !idsToDelete.length || deletingLeads) return;
+
+    setDeletingLeads(true);
+    setPaymentError("");
+    try {
+      const token = await user.getIdToken();
+      const deletedSet = new Set<string>();
+      for (let i = 0; i < idsToDelete.length; i += 200) {
+        const chunk = idsToDelete.slice(i, i + 200);
+        const response = await fetchWithTimeout(
+          "/api/leads",
+          {
+            method: "DELETE",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ leadIds: chunk }),
+          },
+          20_000,
+        );
+        const parsed = await readApiJson<{
+          deletedCount?: number;
+          deletedIds?: string[];
+        }>(response);
+        if (!parsed.ok) {
+          throw new Error(parsed.data.error || "Selected leads could not be deleted.");
+        }
+        for (const deletedId of parsed.data.deletedIds || chunk) {
+          deletedSet.add(deletedId);
+        }
+      }
+
+      if (deletedSet.size > 0) {
+        setSavedLeads((current) => current.filter((lead) => !deletedSet.has(lead.id)));
+        setSelectedSavedLeadIds((current) => current.filter((id) => !deletedSet.has(id)));
+      }
+      setDeleteConfirmLeadIds(null);
+      showToast(
+        `${deletedSet.size} saved lead${deletedSet.size === 1 ? "" : "s"} deleted.`,
+      );
+    } catch (error) {
+      setPaymentError(sanitizeUiError(error, "Selected leads could not be deleted."));
+    } finally {
+      setDeletingLeads(false);
     }
   };
 
@@ -6525,7 +6610,9 @@ export default function Home() {
                           <WhatsAppGlyph size={14} />{" "}
                           {batchSendingChannel === "whatsapp"
                             ? "Queueing WhatsApp…"
-                            : `Send WhatsApp (${selectedWhatsAppEligibleCount})`}
+                            : selectedWhatsAppEligibleCount > 20
+                              ? `Send WhatsApp (Top 20 / ${selectedWhatsAppEligibleCount})`
+                              : `Send WhatsApp (${selectedWhatsAppEligibleCount})`}
                         </button>
                         <button
                           type="button"
@@ -6564,6 +6651,22 @@ export default function Home() {
                           {batchSendingChannel === "email"
                             ? "Sending Emails…"
                             : `Send Email (${selectedEmailEligibleCount})`}
+                        </button>
+                        <button
+                          type="button"
+                          className="lead-delete-button macos-control"
+                          onClick={() => setDeleteConfirmLeadIds([...selectedSavedLeadIds])}
+                          disabled={deletingLeads || selectedSavedLeadIds.length === 0}
+                          title={
+                            selectedSavedLeadIds.length === 0
+                              ? "Select leads to delete"
+                              : `Delete ${selectedSavedLeadIds.length} selected lead(s)`
+                          }
+                        >
+                          <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
+                          {deletingLeads
+                            ? "Deleting…"
+                            : `Delete (${selectedSavedLeadIds.length})`}
                         </button>
                       </div>
                     </div>
@@ -6814,13 +6917,48 @@ export default function Home() {
                                   role="menuitem"
                                   onClick={() => {
                                     setOpenLeadMenuId(null);
-                                    void navigator.clipboard?.writeText(lead.phone || "");
-                                    showToast("Phone number copied.");
+                                    void copyLeadValue(lead.phone || "", "Phone number");
                                   }}
                                 >
                                   <Copy size={13} strokeWidth={1.8} /> Copy phone number
                                 </button>
                               )}
+                              {lead.email && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenLeadMenuId(null);
+                                    void copyLeadValue(lead.email || "", "Email address");
+                                  }}
+                                >
+                                  <Copy size={13} strokeWidth={1.8} /> Copy email
+                                </button>
+                              )}
+                              {igDisplay && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenLeadMenuId(null);
+                                    void copyLeadValue(igDisplay, "Instagram ID");
+                                  }}
+                                >
+                                  <Copy size={13} strokeWidth={1.8} /> Copy Instagram
+                                </button>
+                              )}
+                              <div className="lead-menu-divider" role="separator" />
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="lead-menu-danger"
+                                onClick={() => {
+                                  setOpenLeadMenuId(null);
+                                  setDeleteConfirmLeadIds([lead.id]);
+                                }}
+                              >
+                                <Trash2 size={13} strokeWidth={1.8} /> Delete lead
+                              </button>
                             </div>
                           )}
                         </div>
@@ -6840,6 +6978,7 @@ export default function Home() {
                           onClick={() => {
                             setSavedLeadSearch("");
                             setSavedLeadFilter("all");
+                            setSavedLeadCategory("all");
                           }}
                         >
                           Show all saved leads <span>→</span>
@@ -9559,6 +9698,59 @@ export default function Home() {
                       onClick={() => void signOut()}
                     >
                       Yes, sign out
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {deleteConfirmLeadIds && deleteConfirmLeadIds.length > 0 && (
+              <div
+                className="modal-backdrop"
+                onClick={() => !deletingLeads && setDeleteConfirmLeadIds(null)}
+              >
+                <div
+                  className="whatsapp-modal"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="delete-leads-confirm-title"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className="close-button"
+                    aria-label="Cancel delete"
+                    disabled={deletingLeads}
+                    onClick={() => setDeleteConfirmLeadIds(null)}
+                  >
+                    ×
+                  </button>
+                  <span className="modal-kicker">Saved leads</span>
+                  <h2 id="delete-leads-confirm-title">
+                    {deleteConfirmLeadIds.length === 1
+                      ? "Delete this saved lead?"
+                      : `Delete ${deleteConfirmLeadIds.length} selected leads?`}
+                  </h2>
+                  <p>
+                    {deleteConfirmLeadIds.length === 1
+                      ? "This removes the lead from your Saved leads list permanently."
+                      : "This removes these selected leads from your Saved leads list permanently."}
+                  </p>
+                  <div className="signout-confirm-actions">
+                    <button
+                      type="button"
+                      className="text-button macos-control"
+                      disabled={deletingLeads}
+                      onClick={() => setDeleteConfirmLeadIds(null)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="danger-button macos-control"
+                      disabled={deletingLeads}
+                      onClick={() => void confirmDeleteSavedLeads()}
+                    >
+                      {deletingLeads ? "Deleting…" : "Yes, delete"}
                     </button>
                   </div>
                 </div>

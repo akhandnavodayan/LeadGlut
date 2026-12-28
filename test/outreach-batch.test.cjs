@@ -3,19 +3,40 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
+  MAX_DELETE_BATCH_SIZE,
   MAX_EMAIL_BATCH_SIZE,
   MAX_SMS_BATCH_SIZE,
   MAX_WHATSAPP_BATCH_SIZE,
   executeBatchItems,
+  isLikelyMobilePhone,
   isValidLeadId,
   parseBatchRequestItems,
   resolveBatchIdempotencyKey,
+  selectPriorityWhatsAppLeads,
 } = require("../lib/outreach-batch");
 
-test("batch caps are positive integers matching WhatsApp/SMS/Email limits", () => {
+test("batch caps are positive integers matching WhatsApp/SMS/Email/Delete limits", () => {
   assert.equal(MAX_WHATSAPP_BATCH_SIZE, 20);
   assert.equal(MAX_SMS_BATCH_SIZE, 50);
   assert.equal(MAX_EMAIL_BATCH_SIZE, 50);
+  assert.equal(MAX_DELETE_BATCH_SIZE, 200);
+});
+
+test("selectPriorityWhatsAppLeads prioritizes fresh mobile numbers and richer contacts up to limit", () => {
+  assert.equal(isLikelyMobilePhone("+919876543210"), true);
+  assert.equal(isLikelyMobilePhone("+911123456789"), false);
+  const pool = [
+    { id: "retry-landline", phone: "+911123456789", contactStatus: "failed" },
+    { id: "fresh-landline", phone: "+911123456789", contactStatus: null },
+    { id: "retry-mobile", phone: "+919876543211", contactStatus: "failed" },
+    { id: "fresh-mobile-basic", phone: "+919876543212", contactStatus: null },
+    { id: "fresh-mobile-rich", phone: "+919876543213", contactStatus: null, email: "a@b.com", instagram: "@biz" },
+  ];
+  const picked = selectPriorityWhatsAppLeads(pool, 3);
+  assert.deepEqual(
+    picked.map((x) => x.id),
+    ["fresh-mobile-rich", "fresh-mobile-basic", "fresh-landline"],
+  );
 });
 
 test("isValidLeadId rejects empty values and slashes while accepting normal IDs", () => {

@@ -336,6 +336,8 @@ export async function listSavedLeadsWithFallback(db: FirestoreDb, uid: string, o
     for (const id of allIds) {
       const saved = savedById.get(id);
       const owned = ownedById.get(id);
+      if (!saved && (owned?.savedDeletedAt || owned?.archivedFromSavedBy === uid)) continue;
+      if (saved?.savedDeletedAt) continue;
       const purchasedAt = saved?.purchasedAt || saved?.soldAt || owned?.purchasedAt || owned?.soldAt || null;
       const isPurchasedRecord = Boolean(purchasedAt || owned || saved?.status === "purchased");
       if (!isPurchasedRecord) continue;
@@ -807,4 +809,168 @@ export async function importAdminLeadsToStores(
     savedInFirestore,
     quotaDegraded,
   };
+}
+
+/**
+ * Removes purchased leads from the buyer's Saved leads view across MongoDB and Firestore
+ * while preserving underlying marketplace sold flags (`isSold`) and audit integrity.
+ */
+export async function deleteSavedLeadsWithFallback(
+  db: FirestoreDb,
+  uid: string,
+  leadIds: string[],
+  now = new Date(),
+) {
+  const uniqueIds = [...new Set(leadIds.map((id) => id.trim()).filter(Boolean))];
+  if (!uniqueIds.length) {
+    return { deletedIds: [] as string[], deletedCount: 0, quotaDegraded: false };
+  }
+
+  const ownedIdSet = new Set<string>();
+  const savedKeys = uniqueIds.map((id) => `${uid}:${id}`);
+
+  if (isMongoConfigured()) {
+    const [savedCol, leadsCol] = await Promise.all([
+      tryMongoCollection<StoreRecord>("saved_leads"),
+      tryMongoCollection<StoreRecord>("leads"),
+    ]);
+    const [savedMatches, leadMatches] = await Promise.all([
+      savedCol ? savedCol.find({ _id: { $in: savedKeys } as never, userId: uid }).toArray().catch(() => []) : Promise.resolve([]),
+      leadsCol
+        ? leadsCol
+            .find({
+              _id: { $in: uniqueIds } as never,
+              $or: [{ buyerUid: uid }, { purchasedBy: uid }, { buyerId: uid }],
+            })
+            .toArray()
+            .catch(() => [])
+        : Promise.resolve([]),
+    ]);
+    for (const doc of savedMatches) {
+      const id = String(doc.leadId || doc.id || "").trim();
+      if (id) ownedIdSet.add(id);
+    }
+    for (const doc of leadMatches) {
+      const id = String(doc.id || doc._id || "").trim();
+      if (id && !doc.savedDeletedAt && doc.archivedFromSavedBy !== uid) {
+        ownedIdSet.add(id);
+      }
+    }
+  }
+
+  // Fallback ownership check against Firestore when MongoDB did not find some IDs
+  const missingIds = uniqueIds.filter((id) => !ownedIdSet.has(id));
+  if (missingIds.length > 0 && !isFirestoreQuotaOpen()) {
+    try {
+      const userRef = db.collection("users").doc(uid);
+      const leadsColRef = db.collection("leads");
+      for (let i = 0; i < missingIds.length; i += 100) {
+        const chunk = missingIds.slice(i, i + 100);
+        const refs = chunk.map((id) => userRef.collection("savedLeads").doc(id));
+        const leadRefs = chunk.map((id) => leadsColRef.doc(id));
+        const [savedSnaps, leadSnaps] = await runFirestoreWithGuard(
+          () => Promise.all([db.getAll(...refs), db.getAll(...leadRefs)]),
+          3000,
+        );
+        for (const snap of savedSnaps) {
+          if (snap.exists && !snap.get("savedDeletedAt")) ownedIdSet.add(snap.id);
+        }
+        for (const snap of leadSnaps) {
+          if (!snap.exists) continue;
+          const data = snap.data() || {};
+          const isBuyer = data.buyerUid === uid || data.purchasedBy === uid || data.buyerId === uid;
+          if (isBuyer && !data.savedDeletedAt && data.archivedFromSavedBy !== uid) {
+            ownedIdSet.add(snap.id);
+          }
+        }
+      }
+    } catch (error) {
+      if (!isQuotaExceededError(error)) throw error;
+    }
+  }
+
+  const deletedIds = uniqueIds.filter((id) => ownedIdSet.has(id));
+  if (!deletedIds.length) {
+    return { deletedIds: [] as string[], deletedCount: 0, quotaDegraded: false };
+  }
+
+  if (isMongoConfigured()) {
+    const [savedCol, leadsCol, waJobsCol, gmJobsCol, igJobsCol] = await Promise.all([
+      tryMongoCollection("saved_leads"),
+      tryMongoCollection("leads"),
+      tryMongoCollection("whatsapp_send_jobs"),
+      tryMongoCollection("google_messages_jobs"),
+      tryMongoCollection("instagram_follow_jobs"),
+    ]);
+    await Promise.all([
+      savedCol
+        ? savedCol.deleteMany({ _id: { $in: deletedIds.map((id) => `${uid}:${id}`) } as never }).catch(() => undefined)
+        : Promise.resolve(),
+      leadsCol
+        ? leadsCol
+            .updateMany(
+              {
+                _id: { $in: deletedIds } as never,
+                $or: [{ buyerUid: uid }, { purchasedBy: uid }, { buyerId: uid }],
+              },
+              { $set: { savedDeletedAt: now, archivedFromSavedBy: uid, updatedAt: now } },
+            )
+            .catch(() => undefined)
+        : Promise.resolve(),
+      waJobsCol
+        ? waJobsCol
+            .updateMany(
+              { userId: uid, leadId: { $in: deletedIds }, status: "queued" },
+              { $set: { status: "cancelled", error: "Lead deleted by user.", finishedAt: now, updatedAt: now } },
+            )
+            .catch(() => undefined)
+        : Promise.resolve(),
+      gmJobsCol
+        ? gmJobsCol
+            .updateMany(
+              { userId: uid, leadId: { $in: deletedIds }, status: "queued" },
+              { $set: { status: "cancelled", error: "Lead deleted by user.", finishedAt: now, updatedAt: now } },
+            )
+            .catch(() => undefined)
+        : Promise.resolve(),
+      igJobsCol
+        ? igJobsCol
+            .updateMany(
+              { userId: uid, leadId: { $in: deletedIds }, status: "queued" },
+              { $set: { status: "cancelled", error: "Lead deleted by user.", finishedAt: now, updatedAt: now } },
+            )
+            .catch(() => undefined)
+        : Promise.resolve(),
+    ]);
+  }
+
+  let quotaDegraded = false;
+  if (!isFirestoreQuotaOpen()) {
+    try {
+      const userRef = db.collection("users").doc(uid);
+      const leadsColRef = db.collection("leads");
+      for (let i = 0; i < deletedIds.length; i += 200) {
+        const chunk = deletedIds.slice(i, i + 200);
+        const batch = db.batch();
+        for (const id of chunk) {
+          batch.delete(userRef.collection("savedLeads").doc(id));
+          batch.set(
+            leadsColRef.doc(id),
+            { savedDeletedAt: now, archivedFromSavedBy: uid, updatedAt: now },
+            { merge: true },
+          );
+        }
+        await runFirestoreWithGuard(() => batch.commit(), 3000);
+      }
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        quotaDegraded = true;
+      } else {
+        throw error;
+      }
+    }
+  }
+
+  invalidateCachePrefix(`leads:saved:${uid}`);
+  return { deletedIds, deletedCount: deletedIds.length, quotaDegraded };
 }

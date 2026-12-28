@@ -1,7 +1,21 @@
 export const MAX_WHATSAPP_BATCH_SIZE: number;
 export const MAX_SMS_BATCH_SIZE: number;
 export const MAX_EMAIL_BATCH_SIZE: number;
+export const MAX_DELETE_BATCH_SIZE: number;
 export const IDEMPOTENCY_KEY_PATTERN: RegExp;
+
+export function isLikelyMobilePhone(rawPhone: unknown): boolean;
+
+export function selectPriorityWhatsAppLeads<
+  T extends {
+    phone?: string | null;
+    contactStatus?: string | null;
+    email?: string | null;
+    instagram?: string | null;
+    category?: string | null;
+    location?: string | null;
+  },
+>(leads: T[], limit?: number): T[];
 
 export type BatchExecutionItemResult = {
   leadId: string;
