@@ -1,0 +1,283 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "../../../../lib/api-auth";
+import { isFirestoreQuotaOpen, isQuotaExceededError, resolveApiError, runFirestoreWithGuard } from "../../../../lib/api-errors";
+import { adminServices } from "../../../../lib/firebase-admin";
+import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
+import { loadUserIntegrations } from "../../../../lib/integrations-store";
+import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
+import {
+  checkLeadOwnershipWithFallback,
+  recordOutreachEvent,
+} from "../../../../lib/outreach-store";
+import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
+import { normalizeInstagramHandle } from "../../../../lib/client-email";
+
+export const runtime = "nodejs";
+
+const DAILY_INSTAGRAM_FOLLOW_LIMIT = 30;
+const ACTIVE_FOLLOW_STATUSES = new Set(["queued", "running", "retrying"]);
+
+function outreachWorkerService() {
+  const url = (process.env.INSTAGRAM_SERVER_URL || process.env.WHATSAPP_SERVER_URL)
+    ?.trim()
+    .replace(/\/+$/, "");
+  const apiKey = process.env.WHATSAPP_SERVER_API_KEY;
+  if (!url || !apiKey) {
+    throw new Error("Instagram automation worker is not configured on the server.");
+  }
+  return { url, apiKey };
+}
+
+async function workerRequest(url: string, apiKey: string, init: RequestInit) {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        ...init.headers,
+      },
+      signal: AbortSignal.timeout(15_000),
+      cache: "no-store",
+    });
+  } catch {
+    throw new Error("Instagram worker is temporarily unavailable. Try again shortly.");
+  }
+  const result = (await response.json().catch(() => ({}))) as {
+    jobId?: string;
+    leadId?: string;
+    targetHandle?: string;
+    status?: string;
+    followState?: string | null;
+    attemptCount?: number;
+    reused?: boolean;
+    usedToday?: number;
+    dailyLimit?: number;
+    scheduledFor?: string;
+    nextAttemptAt?: string | null;
+    finishedAt?: string | null;
+    error?: string;
+    code?: string;
+  };
+  if (!response.ok) {
+    const error = new Error(result.error || "Instagram follow request failed.");
+    Object.assign(error, { status: response.status, ...(result.code ? { code: result.code } : {}) });
+    throw error;
+  }
+  return result;
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const summaryOnly = request.nextUrl.searchParams.get("summary") === "1";
+
+    if (summaryOnly) {
+      const { db } = adminServices();
+      const day = new Date().toISOString().slice(0, 10);
+      if (isMongoConfigured()) {
+        const [mongoAccount, jobsCol] = await Promise.all([
+          loadMongoWalletAccount(user.uid).catch(() => null),
+          tryMongoCollection("instagram_follow_jobs"),
+        ]);
+        const queuedCount = jobsCol
+          ? await jobsCol.countDocuments({ userId: user.uid, status: { $in: [...ACTIVE_FOLLOW_STATUSES] } }).catch(() => 0)
+          : 0;
+        if (mongoAccount) {
+          const usedToday = mongoAccount.instagramFollowDay === day ? Number(mongoAccount.instagramFollowCount ?? 0) : 0;
+          const rawNext = mongoAccount.nextInstagramFollowAt;
+          const nextFollowAt = rawNext ? new Date(rawNext as string | number | Date).toISOString() : null;
+          return NextResponse.json(
+            {
+              dailyLimit: DAILY_INSTAGRAM_FOLLOW_LIMIT,
+              usedToday,
+              remainingToday: Math.max(0, DAILY_INSTAGRAM_FOLLOW_LIMIT - usedToday),
+              queuedCount,
+              nextFollowAt,
+            },
+            { headers: { "Cache-Control": "no-store" } },
+          );
+        }
+      }
+
+      if (isFirestoreQuotaOpen()) {
+        return NextResponse.json(
+          {
+            dailyLimit: DAILY_INSTAGRAM_FOLLOW_LIMIT,
+            usedToday: 0,
+            remainingToday: DAILY_INSTAGRAM_FOLLOW_LIMIT,
+            queuedCount: 0,
+            nextFollowAt: null,
+          },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      const [userSnapshot, queuedSnapshot] = await Promise.all([
+        runFirestoreWithGuard(() => db.collection("users").doc(user.uid).get(), 2500).catch((error) => {
+          if (isQuotaExceededError(error) || (error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")) {
+            return null;
+          }
+          throw error;
+        }),
+        runFirestoreWithGuard(
+          () =>
+            db
+              .collection("instagram_follow_jobs")
+              .where("userId", "==", user.uid)
+              .where("status", "in", [...ACTIVE_FOLLOW_STATUSES])
+              .limit(40)
+              .get(),
+          2500,
+        ).catch(() => null),
+      ]);
+      const userData = userSnapshot?.data() || {};
+      const usedToday = userData.instagramFollowDay === day ? Number(userData.instagramFollowCount ?? 0) : 0;
+      const nextFollowAt = userData.nextInstagramFollowAt?.toDate?.().toISOString() || null;
+      return NextResponse.json(
+        {
+          dailyLimit: DAILY_INSTAGRAM_FOLLOW_LIMIT,
+          usedToday,
+          remainingToday: Math.max(0, DAILY_INSTAGRAM_FOLLOW_LIMIT - usedToday),
+          queuedCount: queuedSnapshot?.size || 0,
+          nextFollowAt,
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const rate = enforceRateLimit(`instagram-status:${user.uid}`, 120, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Instagram follow status rate limit reached." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
+      );
+    }
+
+    const jobId = request.nextUrl.searchParams.get("jobId");
+    if (!jobId || !/^[a-f\d]{64}$/i.test(jobId)) {
+      return NextResponse.json({ error: "A valid Instagram jobId is required." }, { status: 400 });
+    }
+
+    const { url, apiKey } = outreachWorkerService();
+    const result = await workerRequest(
+      `${url}/api/instagram/jobs/${encodeURIComponent(jobId)}?userId=${encodeURIComponent(user.uid)}`,
+      apiKey,
+      { method: "GET" },
+    );
+    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    const resolved = resolveApiError(error, "Instagram follow status could not be loaded.", 503);
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const { db } = adminServices();
+
+    let durableRate: { allowed: boolean; retryAfter: number };
+    try {
+      durableRate = await enforceFirestoreRateLimit(db, `instagram-follow:${user.uid}`, 35, 60 * 1000);
+    } catch (error) {
+      if (!isQuotaExceededError(error)) throw error;
+      durableRate = enforceRateLimit(`instagram-follow:${user.uid}`, 35, 60 * 1000);
+    }
+    if (!durableRate.allowed) {
+      return NextResponse.json(
+        { error: "Too many Instagram follow requests right now. Please wait a moment." },
+        { status: 429, headers: { "Retry-After": String(durableRate.retryAfter) } },
+      );
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      leadId?: string;
+      idempotencyKey?: string;
+    };
+    const leadId = typeof body.leadId === "string" ? body.leadId.trim() : "";
+    if (!leadId || leadId.length > 1500 || leadId.includes("/")) {
+      return NextResponse.json({ error: "A purchased lead is required." }, { status: 400 });
+    }
+    if (
+      typeof body.idempotencyKey !== "string" ||
+      !/^[A-Za-z0-9._:-]{8,128}$/.test(body.idempotencyKey)
+    ) {
+      return NextResponse.json({ error: "A valid idempotency key is required." }, { status: 400 });
+    }
+
+    const [ownership, integrations] = await Promise.all([
+      checkLeadOwnershipWithFallback(db, user.uid, leadId),
+      loadUserIntegrations(db, user.uid),
+    ]);
+
+    const savedData = ownership.savedData;
+    const leadData = ownership.leadData;
+    if (!ownership.owned) {
+      if (ownership.quotaDegraded) {
+        return NextResponse.json(
+          { error: "Lead verification is temporarily busy. Retry in a moment.", code: "QUOTA_EXCEEDED" },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      return NextResponse.json(
+        { error: "Unlock this lead into Saved leads before following on Instagram." },
+        { status: 403 },
+      );
+    }
+
+    const instagram = integrations.instagram;
+    if (!instagram || instagram.connected !== true || instagram.loginVerified === false) {
+      return NextResponse.json(
+        {
+          error: "Connect your Instagram ID and password in Settings → Integrations before following leads.",
+          code: "INSTAGRAM_NOT_CONNECTED",
+        },
+        { status: 409 },
+      );
+    }
+
+    const rawInstagramTarget = savedData?.instagram || leadData?.instagram || "";
+    const normalizedTarget = normalizeInstagramHandle(rawInstagramTarget);
+
+    const { url, apiKey } = outreachWorkerService();
+    const result = await workerRequest(`${url}/api/instagram/follow`, apiKey, {
+      method: "POST",
+      body: JSON.stringify({
+        userId: user.uid,
+        leadId,
+        target: normalizedTarget.handle,
+        idempotencyKey: body.idempotencyKey,
+      }),
+    });
+
+    await recordOutreachEvent(db, {
+      uid: user.uid,
+      leadId,
+      channel: "instagram",
+      status: result.status || "queued",
+      recipient: `@${normalizedTarget.handle}`,
+      provider: "instagram",
+      jobId: result.jobId || null,
+      savedFields: {
+        instagramStatus: result.status || "queued",
+        instagramJobId: result.jobId || null,
+        instagramTargetHandle: normalizedTarget.handle,
+        instagramInProgress: result.status !== "complete",
+      },
+    }).catch(() => undefined);
+
+    return NextResponse.json(result, { status: 202, headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    const resolved = resolveApiError(error, "Instagram follow job could not be queued.", 503);
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}

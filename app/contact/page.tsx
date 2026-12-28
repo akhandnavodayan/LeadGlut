@@ -14,7 +14,14 @@ export default function ContactPage() {
       title="Let’s make your next conversation count."
       intro="Have a question about LeadGlut, pricing or getting started? We’re here to help."
     >
-      <section className="contact-intro"><span className="contact-intro-icon">✦</span><div><h2>We’re here to help.</h2><p>Choose the best way to reach our team and we’ll get back to you as soon as possible.</p></div></section>
+      <section className="contact-intro">
+        <span className="contact-intro-icon">
+          <svg width="22" height="22" viewBox="0 0 172 172" fill="currentColor" aria-hidden="true">
+            <path d="M21.5,21.5v129h64.5v-32.25v-64.5v-32.25zM86,53.75c0,17.7805 14.4695,32.25 32.25,32.25c17.7805,0 32.25,-14.4695 32.25,-32.25c0,-17.7805 -14.4695,-32.25 -32.25,-32.25c-17.7805,0 -32.25,14.4695 -32.25,32.25zM118.25,86c-17.7805,0 -32.25,14.4695 -32.25,32.25c0,17.7805 14.4695,32.25 32.25,32.25c17.7805,0 32.25,-14.4695 32.25,-32.25c0,-17.7805 -14.4695,-32.25 -32.25,-32.25z" />
+          </svg>
+        </span>
+        <div><h2>We’re here to help.</h2><p>Choose the best way to reach our team and we’ll get back to you as soon as possible.</p></div>
+      </section>
       <section className="contact-grid">
         <div className="contact-card">
           <span className="contact-icon">✉</span>

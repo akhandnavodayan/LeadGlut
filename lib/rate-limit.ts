@@ -22,3 +22,17 @@ export function enforceRateLimit(
   current.count += 1;
   return { allowed: true, retryAfter: 0 };
 }
+
+export function resetRateLimit(key: string) {
+  buckets.delete(key);
+}
+
+export function resetUserRateLimits(uid: string) {
+  if (!uid) return;
+  const suffix = `:${uid}`;
+  for (const key of buckets.keys()) {
+    if (key.endsWith(suffix)) {
+      buckets.delete(key);
+    }
+  }
+}

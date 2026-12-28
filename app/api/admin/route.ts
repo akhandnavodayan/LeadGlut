@@ -1,10 +1,25 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "../../../lib/api-auth";
+import { invalidateUserAccessCache, requireAdmin } from "../../../lib/api-auth";
+import {
+  isFirestoreQuotaOpen,
+  isQuotaExceededError,
+  resolveApiError,
+  runFirestoreWithGuard,
+} from "../../../lib/api-errors";
 import { adminServices } from "../../../lib/firebase-admin";
-import { enforceRateLimit } from "../../../lib/rate-limit";
+import { importAdminLeadsToStores } from "../../../lib/leads-store";
+import { isMongoConfigured, tryMongoCollection } from "../../../lib/mongo-client";
+import { enforceRateLimit, resetUserRateLimits } from "../../../lib/rate-limit";
+import { clearSecurityActivity } from "../../../lib/security-activity";
+import { getOrLoadCached, invalidateCachePrefix } from "../../../lib/ttl-cache";
+import {
+  recordWalletTransactionToMongo,
+  syncWalletAccountToMongo,
+} from "../../../lib/wallet-mongo";
 import {
   getWalletBalancePaise,
+  getWalletTransactionHistory,
   rupeesToPaise,
   walletBalanceFields,
 } from "../../../lib/wallet-ledger";
@@ -149,158 +164,317 @@ export async function GET(request: NextRequest) {
     const admin = await requireAdmin(request);
     const rate = enforceRateLimit(`admin:${admin.uid}`, 120, 60 * 60 * 1000);
     if (!rate.allowed) return NextResponse.json({ error: "Admin request rate limit reached." }, { status: 429 });
-    const { auth, db, messaging } = adminServices();
-    const [
-      settingsSnapshot,
-      couponsSnapshot,
-      leadsSnapshot,
-      usersSnapshot,
-      popupsSnapshot,
-        contactMessagesSnapshot,
-        transactionSnapshot,
-    ] = await Promise.all([
-      db.collection("settings").doc("app").get(),
-      db.collection("coupons").orderBy("createdAt", "desc").limit(100).get(),
-      db.collection("leads").get(),
-      db.collection("users").get(),
-      db.collection("popups").orderBy("createdAt", "desc").limit(100).get(),
-      db.collection("contactMessages").orderBy("createdAt", "desc").limit(200).get(),
-      // Avoid a collection-group field index requirement; the report applies
-      // its one-year window after reading the transaction records.
-      db.collectionGroup("transactions").get(),
-    ]);
-    const now = Date.now();
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const weekStart = now - 7 * 24 * 60 * 60 * 1000;
-    const monthStart = now - 30 * 24 * 60 * 60 * 1000;
-    const reportStart = new Date(new Date().getFullYear(), new Date().getMonth() - 11, 1);
-    const transactions = transactionSnapshot.docs
-      .map((item) => item.data())
-      .filter((transaction) => {
-        const createdAt = dateValue(transaction.createdAt);
-        return createdAt && createdAt >= reportStart;
-      });
-    const topupAmount = (transaction: Record<string, unknown>) =>
-      transaction.type === "topup" ? Math.max(0, Number(transaction.amount ?? 0)) : 0;
-    const todayTopup = transactions
-      .filter((transaction) => (dateValue(transaction.createdAt)?.getTime() ?? 0) >= todayStart.getTime())
-      .reduce((total, transaction) => total + topupAmount(transaction), 0);
-    const monthlyReport = Array.from({ length: 12 }, (_, index) => {
-      const date = new Date(new Date().getFullYear(), new Date().getMonth() - 11 + index, 1);
-      const next = new Date(date.getFullYear(), date.getMonth() + 1, 1);
-      const monthTransactions = transactions.filter((transaction) => {
-        const createdAt = dateValue(transaction.createdAt);
-        return createdAt && createdAt >= date && createdAt < next;
-      });
-      return {
-        month: date.toISOString().slice(0, 7),
-        topup: monthTransactions.reduce((total, transaction) => total + topupAmount(transaction), 0),
-        leadPurchases: monthTransactions.filter((transaction) => transaction.type === "lead_purchase").length,
-        promoCredits: monthTransactions.filter((transaction) => transaction.type === "admin_promo").reduce((total, transaction) => total + Math.max(0, Number(transaction.amount ?? 0)), 0),
-        newUsers: usersSnapshot.docs.filter((user) => {
-          const createdAt = dateValue(user.data().createdAt);
+    const { auth, db } = adminServices();
+
+    const payload = await getOrLoadCached("admin:dashboard", 15_000, async () => {
+      let quotaDegraded = isFirestoreQuotaOpen();
+      const safeRead = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => {
+        if (isFirestoreQuotaOpen()) {
+          quotaDegraded = true;
+          return fallback;
+        }
+        try {
+          return await runFirestoreWithGuard(fn, 3000);
+        } catch (error) {
+          if (
+            isQuotaExceededError(error) ||
+            (error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")
+          ) {
+            quotaDegraded = true;
+            return fallback;
+          }
+          throw error;
+        }
+      };
+
+      const now = Date.now();
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const weekStart = now - 7 * 24 * 60 * 60 * 1000;
+      const monthStart = now - 30 * 24 * 60 * 60 * 1000;
+      const reportStart = new Date(new Date().getFullYear(), new Date().getMonth() - 11, 1);
+
+      let totalLeadsCount = 0;
+      let leadList: Array<Record<string, unknown> & { id: string }> = [];
+      let mongoUsers: Array<Record<string, unknown>> = [];
+      let mongoTransactions: Array<Record<string, unknown>> = [];
+      let mongoProfilesById = new Map<string, Record<string, unknown>>();
+      let mongoSettingsDoc: Record<string, unknown> | null = null;
+      let mongoCoupons: Array<Record<string, unknown>> = [];
+      let mongoPopups: Array<Record<string, unknown>> = [];
+      let mongoMessages: Array<Record<string, unknown>> = [];
+
+      if (isMongoConfigured()) {
+        const [leadsCol, walletCol, profileCol, txCol, settingsCol, couponsCol, popupsCol, messagesCol] = await Promise.all([
+          tryMongoCollection("leads"),
+          tryMongoCollection("wallet_accounts"),
+          tryMongoCollection("user_profiles"),
+          tryMongoCollection("wallet_transactions"),
+          tryMongoCollection("app_settings"),
+          tryMongoCollection("coupons"),
+          tryMongoCollection("popups"),
+          tryMongoCollection("contact_messages"),
+        ]);
+
+        const [
+          leadsSummary,
+          usersArr,
+          profilesArr,
+          txArr,
+          settingsDoc,
+          couponsArr,
+          popupsArr,
+          messagesArr,
+        ] = await Promise.all([
+          leadsCol
+            ? Promise.all([
+                leadsCol.countDocuments().catch(() => 0),
+                leadsCol.find({}).sort({ updatedAt: -1, createdAt: -1 }).limit(20).toArray().catch(() => []),
+              ])
+            : Promise.resolve([0, []] as const),
+          walletCol ? walletCol.find({}).limit(500).toArray().catch(() => []) : Promise.resolve([]),
+          profileCol ? profileCol.find({}).limit(500).toArray().catch(() => []) : Promise.resolve([]),
+          txCol
+            ? txCol
+                .find({ createdAtMs: { $gte: reportStart.getTime() } })
+                .sort({ createdAtMs: -1 })
+                .limit(2500)
+                .toArray()
+                .catch(() => [])
+            : Promise.resolve([]),
+          settingsCol ? settingsCol.findOne({ _id: "app" } as never).catch(() => null) : Promise.resolve(null),
+          couponsCol ? couponsCol.find({}).sort({ createdAt: -1 }).limit(100).toArray().catch(() => []) : Promise.resolve([]),
+          popupsCol ? popupsCol.find({}).sort({ createdAt: -1 }).limit(100).toArray().catch(() => []) : Promise.resolve([]),
+          messagesCol ? messagesCol.find({}).sort({ createdAt: -1 }).limit(200).toArray().catch(() => []) : Promise.resolve([]),
+        ]);
+
+        totalLeadsCount = leadsSummary[0];
+        leadList = leadsSummary[1].map((doc) => ({ ...doc, id: String(doc.id || doc._id) }));
+        mongoUsers = usersArr;
+        mongoProfilesById = new Map(profilesArr.map((p) => [String(p.uid || p._id), p]));
+        mongoTransactions = txArr;
+        mongoSettingsDoc = settingsDoc as Record<string, unknown> | null;
+        mongoCoupons = couponsArr as Array<Record<string, unknown>>;
+        mongoPopups = popupsArr as Array<Record<string, unknown>>;
+        mongoMessages = messagesArr as Array<Record<string, unknown>>;
+      }
+
+      const [settingsSnapshot, couponsSnapshot, popupsSnapshot, contactMessagesSnapshot] = await Promise.all([
+        mongoSettingsDoc ? Promise.resolve(null) : safeRead(() => db.collection("settings").doc("app").get(), null),
+        mongoCoupons.length ? Promise.resolve(null) : safeRead(() => db.collection("coupons").orderBy("createdAt", "desc").limit(100).get(), null),
+        mongoPopups.length ? Promise.resolve(null) : safeRead(() => db.collection("popups").orderBy("createdAt", "desc").limit(100).get(), null),
+        mongoMessages.length ? Promise.resolve(null) : safeRead(() => db.collection("contactMessages").orderBy("createdAt", "desc").limit(200).get(), null),
+      ]);
+
+      if (!leadList.length) {
+        const leadsSnap = await safeRead(() => db.collection("leads").limit(200).get(), null);
+        if (leadsSnap) {
+          totalLeadsCount = leadsSnap.size;
+          leadList = leadsSnap.docs.map((item) => ({ id: item.id, ...item.data() })).slice(0, 20);
+        }
+      }
+
+      let rawUsers: Array<{ id: string; data: Record<string, unknown> }> = [];
+      const firestoreUsersSnap = await safeRead(() => db.collection("users").limit(200).get(), null);
+      const firestoreUsersById = new Map<string, Record<string, unknown>>(
+        firestoreUsersSnap ? firestoreUsersSnap.docs.map((doc) => [doc.id, (doc.data() || {}) as Record<string, unknown>]) : [],
+      );
+      if (mongoUsers.length > 0) {
+        rawUsers = mongoUsers.map((doc) => {
+          const uid = String(doc.uid || doc._id);
+          const fsUser = firestoreUsersById.get(uid);
+          return {
+            id: uid,
+            data: fsUser ? { ...fsUser, ...doc } : doc,
+          };
+        });
+      } else if (firestoreUsersSnap) {
+        rawUsers = firestoreUsersSnap.docs.map((doc) => ({ id: doc.id, data: doc.data() || {} }));
+      }
+
+      let transactions: Array<Record<string, unknown>> = [];
+      const txByUid = new Map<string, Array<Record<string, unknown>>>();
+      if (mongoTransactions.length > 0) {
+        transactions = mongoTransactions;
+        for (const tx of mongoTransactions) {
+          const uidKey = String(tx.uid || "");
+          if (!uidKey) continue;
+          const list = txByUid.get(uidKey) || [];
+          if (list.length < 50) {
+            list.push({
+              id: String(tx.id || tx._id || ""),
+              type: String(tx.type || "topup"),
+              amount: Number(tx.amount ?? 0),
+              amountPaise: Number(tx.amountPaise ?? 0),
+              balanceAfter: tx.balanceAfter ?? null,
+              leadName: tx.leadName || null,
+              note: tx.note || null,
+              coupon: tx.coupon || null,
+              orderId: tx.orderId || null,
+              paymentId: tx.paymentId || null,
+              createdAtIso: tx.createdAtIso || null,
+              createdAt:
+                typeof tx.createdAtMs === "number" && Number.isFinite(tx.createdAtMs)
+                  ? { seconds: Math.floor(tx.createdAtMs / 1000), _seconds: Math.floor(tx.createdAtMs / 1000) }
+                  : null,
+            });
+            txByUid.set(uidKey, list);
+          }
+        }
+      } else {
+        const txSnap = await safeRead(() => db.collectionGroup("transactions").limit(500).get(), null);
+        if (txSnap) {
+          transactions = txSnap.docs
+            .map((item) => item.data())
+            .filter((transaction) => {
+              const createdAt = dateValue(transaction.createdAt);
+              return createdAt && createdAt >= reportStart;
+            });
+        }
+      }
+
+      const topupAmount = (transaction: Record<string, unknown>) =>
+        transaction.type === "topup" ? Math.max(0, Number(transaction.amount ?? 0)) : 0;
+      const todayTopup = transactions
+        .filter((transaction) => (dateValue(transaction.createdAt)?.getTime() ?? 0) >= todayStart.getTime())
+        .reduce((total, transaction) => total + topupAmount(transaction), 0);
+
+      const monthlyReport = Array.from({ length: 12 }, (_, index) => {
+        const date = new Date(new Date().getFullYear(), new Date().getMonth() - 11 + index, 1);
+        const next = new Date(date.getFullYear(), date.getMonth() + 1, 1);
+        const monthTransactions = transactions.filter((transaction) => {
+          const createdAt = dateValue(transaction.createdAt);
           return createdAt && createdAt >= date && createdAt < next;
-        }).length,
+        });
+        return {
+          month: date.toISOString().slice(0, 7),
+          topup: monthTransactions.reduce((total, transaction) => total + topupAmount(transaction), 0),
+          leadPurchases: monthTransactions.filter((transaction) => transaction.type === "lead_purchase").length,
+          promoCredits: monthTransactions
+            .filter((transaction) => transaction.type === "admin_promo")
+            .reduce((total, transaction) => total + Math.max(0, Number(transaction.amount ?? 0)), 0),
+          newUsers: rawUsers.filter((user) => {
+            const createdAt = dateValue(user.data.createdAt);
+            return createdAt && createdAt >= date && createdAt < next;
+          }).length,
+        };
+      });
+
+      const authListResult = await auth.listUsers(200).catch(() => ({ users: [] }));
+      const authById = new Map(authListResult.users.map((record) => [record.uid, record]));
+
+      const users = await Promise.all(
+        rawUsers.slice(0, 200).map(async (item) => {
+          const profileOverride = mongoProfilesById.get(item.id);
+          const user = item.data;
+          const authUser = authById.get(item.id) || null;
+          const history = txByUid.get(item.id)
+            || (mongoTransactions.length === 0 && !quotaDegraded
+              ? await safeRead(() => getWalletTransactionHistory(db, item.id, 50), [])
+              : []);
+          const userEmail = typeof user.email === "string" ? user.email : "";
+          const walletPaise = Number(user.walletBalancePaise);
+          const displayName =
+            profileOverride?.displayName ||
+            authUser?.displayName ||
+            user.displayName ||
+            user.name ||
+            authUser?.email?.split("@")[0] ||
+            userEmail.split("@")[0] ||
+            `User ${item.id.slice(0, 6)}`;
+          const resolvedBlockedUntil = dateValue(user.blockedUntil);
+          const activeBlockedUntil =
+            resolvedBlockedUntil && resolvedBlockedUntil.getTime() > Date.now()
+              ? resolvedBlockedUntil.toISOString()
+              : null;
+          return {
+            uid: item.id,
+            email: authUser?.email || userEmail || "",
+            displayName,
+            walletBalance: Number(user.walletBalance ?? (Number.isFinite(walletPaise) ? walletPaise / 100 : 0)),
+            lastActiveAt: user.lastActiveAt || user.updatedAt || user.createdAt || null,
+            createdAt: user.createdAt || null,
+            blockedUntil: activeBlockedUntil,
+            permanentlyBlocked: Boolean(user.permanentlyBlocked),
+            history,
+          };
+        }),
+      );
+
+      const resolvedCoupons = mongoCoupons.length
+        ? mongoCoupons.map((item) => ({
+            ...item,
+            id: String(item.id || item._id || item.code || ""),
+            expiresAt: dateValue(item.expiresAt)?.toISOString() || null,
+          }))
+        : couponsSnapshot
+          ? couponsSnapshot.docs.map((item) => ({
+              id: item.id,
+              ...item.data(),
+              expiresAt: dateValue(item.get("expiresAt"))?.toISOString() || null,
+            }))
+          : [];
+      const resolvedPopups = mongoPopups.length
+        ? mongoPopups.map((item) => ({
+            ...item,
+            id: String(item.id || item._id || ""),
+          }))
+        : popupsSnapshot
+          ? popupsSnapshot.docs.map((item) => ({
+              id: item.id,
+              ...item.data(),
+            }))
+          : [];
+      const resolvedMessages = mongoMessages.length
+        ? mongoMessages.map((item) => ({
+            ...item,
+            id: String(item.id || item._id || ""),
+          }))
+        : contactMessagesSnapshot
+          ? contactMessagesSnapshot.docs.map((item) => ({
+              id: item.id,
+              ...item.data(),
+            }))
+          : [];
+
+      return {
+        settings: {
+          ...(mongoSettingsDoc || settingsSnapshot?.data() || {}),
+          welcomeBonus: 10,
+          leadPrice: 1,
+        },
+        coupons: resolvedCoupons,
+        leads: leadList.slice(0, 20),
+        popups: resolvedPopups,
+        contactMessages: resolvedMessages,
+        stats: {
+          leads: totalLeadsCount,
+          users: rawUsers.length,
+          coupons: resolvedCoupons.length,
+          walletBalance: users.reduce((total, item) => total + Math.max(0, Number(item.walletBalance ?? 0)), 0),
+          todayTopup,
+          activeUsers: rawUsers.filter((item) => (dateValue(item.data.lastActiveAt || item.data.updatedAt)?.getTime() ?? 0) >= weekStart).length,
+          inactiveWeek: rawUsers.filter((item) => {
+            const active = dateValue(item.data.lastActiveAt || item.data.updatedAt || item.data.createdAt)?.getTime() ?? 0;
+            return active < weekStart;
+          }).length,
+          inactiveMonth: rawUsers.filter((item) => {
+            const active = dateValue(item.data.lastActiveAt || item.data.updatedAt || item.data.createdAt)?.getTime() ?? 0;
+            return active < monthStart;
+          }).length,
+        },
+        monthlyReport,
+        users,
+        quotaDegraded,
       };
     });
-    const users = await Promise.all(
-      usersSnapshot.docs.map(async (item) => {
-        const history = await item.ref
-          .collection("transactions")
-          .orderBy("createdAt", "desc")
-          .limit(20)
-          .get();
-        const user = item.data();
-        let authUser;
-        try {
-          authUser = await auth.getUser(item.id);
-        } catch (error) {
-          const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
-          if (code !== "auth/user-not-found") {
-            console.error("Failed to load Firebase Auth profile", { uid: item.id, error });
-          }
-          authUser = null;
-        }
-        const displayName =
-          authUser?.displayName ||
-          user.displayName ||
-          user.name ||
-          authUser?.email?.split("@")[0] ||
-          user.email?.split("@")[0] ||
-          `User ${item.id.slice(0, 6)}`;
-        if (displayName !== user.displayName || (authUser?.email && authUser.email !== user.email)) {
-          await item.ref.set({
-            displayName,
-            email: authUser?.email || user.email || null,
-            updatedAt: new Date(),
-          }, { merge: true });
-        }
-        return {
-          uid: item.id,
-          email: authUser?.email || user.email || "",
-          displayName,
-          walletBalance: Number(user.walletBalance ?? 0),
-          lastActiveAt: user.lastActiveAt || user.updatedAt || user.createdAt || null,
-          createdAt: user.createdAt || null,
-          blockedUntil: user.blockedUntil || null,
-          permanentlyBlocked: Boolean(user.permanentlyBlocked),
-          history: history.docs.map((transaction) => ({
-            id: transaction.id,
-            ...transaction.data(),
-          })),
-        };
-      }),
-    );
-    return NextResponse.json({
-      settings: {
-        ...(settingsSnapshot.data() || {}),
-        welcomeBonus: 10,
-        leadPrice: 1,
-      },
-      coupons: couponsSnapshot.docs.map((item) => ({
-        id: item.id,
-        ...item.data(),
-        expiresAt: dateValue(item.get("expiresAt"))?.toISOString() || null,
-      })),
-      leads: leadsSnapshot.docs
-        .map((item) => ({ id: item.id, ...item.data() }))
-        .slice(0, 20),
-      popups: popupsSnapshot.docs.map((item) => ({
-        id: item.id,
-        ...item.data(),
-      })),
-      contactMessages: contactMessagesSnapshot.docs.map((item) => ({
-        id: item.id,
-        ...item.data(),
-      })),
-      stats: {
-        leads: leadsSnapshot.size,
-        users: usersSnapshot.size,
-        coupons: couponsSnapshot.size,
-        walletBalance: usersSnapshot.docs.reduce((total, item) => total + Math.max(0, Number(item.data().walletBalance ?? 0)), 0),
-        todayTopup,
-        activeUsers: usersSnapshot.docs.filter((item) => (dateValue(item.data().lastActiveAt || item.data().updatedAt)?.getTime() ?? 0) >= weekStart).length,
-        inactiveWeek: usersSnapshot.docs.filter((item) => {
-          const active = dateValue(item.data().lastActiveAt || item.data().updatedAt || item.data().createdAt)?.getTime() ?? 0;
-          return active < weekStart;
-        }).length,
-        inactiveMonth: usersSnapshot.docs.filter((item) => {
-          const active = dateValue(item.data().lastActiveAt || item.data().updatedAt || item.data().createdAt)?.getTime() ?? 0;
-          return active < monthStart;
-        }).length,
-      },
-      monthlyReport,
-      users,
-    });
+
+    return NextResponse.json(payload);
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Admin data could not be loaded.";
+    const resolved = resolveApiError(error, "Admin data could not be loaded.");
     return NextResponse.json(
-      { error: message },
-      { status: message === "Admin access is required." ? 403 : 401 },
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
     );
   }
 }
@@ -310,7 +484,10 @@ export async function POST(request: NextRequest) {
     const admin = await requireAdmin(request);
     const rate = enforceRateLimit(`admin:${admin.uid}`, 120, 60 * 60 * 1000);
     if (!rate.allowed) return NextResponse.json({ error: "Admin request rate limit reached." }, { status: 429 });
-    const body = (await request.json()) as AdminAction;
+    const body = (await request.json().catch(() => null)) as AdminAction | null;
+    if (!body || typeof body !== "object") {
+      throw new Error("Invalid admin request payload.");
+    }
     const { db, messaging } = adminServices();
     const now = new Date();
 
@@ -321,13 +498,36 @@ export async function POST(request: NextRequest) {
         throw new Error(
           "The first-recharge bonus is fixed at ₹10 and each lead unlock costs exactly ₹1.",
         );
-      await db
-        .collection("settings")
-        .doc("app")
-        .set(
-          { welcomeBonus, leadPrice, updatedAt: now, updatedBy: admin.email },
-          { merge: true },
-        );
+      let savedMongo = false;
+      const settingsCol = await tryMongoCollection<{ _id: string }>("app_settings");
+      if (settingsCol) {
+        await settingsCol
+          .updateOne(
+            { _id: "app" },
+            { $set: { welcomeBonus, leadPrice, updatedAt: now, updatedBy: admin.email } },
+            { upsert: true },
+          )
+          .then(() => {
+            savedMongo = true;
+          })
+          .catch(() => undefined);
+      }
+      if (!isFirestoreQuotaOpen()) {
+        await runFirestoreWithGuard(
+          () =>
+            db
+              .collection("settings")
+              .doc("app")
+              .set(
+                { welcomeBonus, leadPrice, updatedAt: now, updatedBy: admin.email },
+                { merge: true },
+              ),
+          3000,
+        ).catch((error) => {
+          if (!savedMongo || !isQuotaExceededError(error)) throw error;
+        });
+      }
+      invalidateCachePrefix("admin:");
       return NextResponse.json({
         message: "Settings saved.",
         settings: { welcomeBonus, leadPrice },
@@ -343,6 +543,9 @@ export async function POST(request: NextRequest) {
       const expiresAt = expiryInput && /^\d{4}-\d{2}-\d{2}$/.test(expiryInput)
         ? new Date(`${expiryInput}T23:59:59.999Z`)
         : null;
+      if (code === "LEAD100") {
+        throw new Error("LEAD100 is reserved for its built-in wallet credit.");
+      }
       if (
         !code ||
         !/^[A-Z0-9_-]{3,32}$/.test(code) ||
@@ -360,33 +563,64 @@ export async function POST(request: NextRequest) {
       ) {
         throw new Error("Enter a code, valid offer details, and a future expiry date.");
       }
-      const existingCoupon = await db.collection("coupons")
-        .where("code", "==", code)
-        .limit(1)
-        .get();
-      if (!existingCoupon.empty) throw new Error("A coupon with that code already exists.");
-      const ref = db.collection("coupons").doc(code);
-      await ref.set({
-          code,
-          discountPercent,
-          creditAmount,
-          maxUses,
-          expiresAt,
-          uses: 0,
-          reservedUses: 0,
-          active: true,
-          createdAt: now,
-          createdBy: admin.email,
+      const couponDoc = {
+        id: code,
+        code,
+        discountPercent,
+        creditAmount,
+        maxUses,
+        expiresAt,
+        uses: 0,
+        reservedUses: 0,
+        active: true,
+        createdAt: now,
+        createdBy: admin.email,
+      };
+      const couponsCol = await tryMongoCollection("coupons");
+      if (couponsCol) {
+        const existingMongo = await couponsCol.findOne({ code }).catch(() => null);
+        if (existingMongo) throw new Error("A coupon with that code already exists.");
+        await couponsCol.updateOne({ _id: code } as never, { $set: couponDoc }, { upsert: true }).catch(() => undefined);
+      }
+      if (!isFirestoreQuotaOpen()) {
+        const existingCoupon = await runFirestoreWithGuard(
+          () => db.collection("coupons").where("code", "==", code).limit(1).get(),
+          3000,
+        ).catch((err) => {
+          if (couponsCol && isQuotaExceededError(err)) return null;
+          throw err;
         });
-      return NextResponse.json({ message: "Coupon created.", id: ref.id });
+        if (existingCoupon && !existingCoupon.empty) {
+          throw new Error("A coupon with that code already exists.");
+        }
+        const ref = db.collection("coupons").doc(code);
+        await runFirestoreWithGuard(() => ref.set(couponDoc), 3000).catch((err) => {
+          if (!couponsCol || !isQuotaExceededError(err)) throw err;
+        });
+      }
+      invalidateCachePrefix("admin:");
+      return NextResponse.json({ message: "Coupon created.", id: code });
     }
 
     if (body.action === "toggleCoupon") {
       if (!body.id) throw new Error("Coupon id is required.");
-      await db
-        .collection("coupons")
-        .doc(body.id)
-        .update({ active: Boolean(body.active), updatedAt: now });
+      const couponsCol = await tryMongoCollection("coupons");
+      if (couponsCol) {
+        await couponsCol
+          .updateOne({ $or: [{ _id: body.id }, { id: body.id }] } as never, {
+            $set: { active: Boolean(body.active), updatedAt: now },
+          })
+          .catch(() => undefined);
+      }
+      if (!isFirestoreQuotaOpen()) {
+        await runFirestoreWithGuard(
+          () => db.collection("coupons").doc(body.id!).update({ active: Boolean(body.active), updatedAt: now }),
+          3000,
+        ).catch((err) => {
+          if (!couponsCol || !isQuotaExceededError(err)) throw err;
+        });
+      }
+      invalidateCachePrefix("admin:");
       return NextResponse.json({ message: "Coupon updated." });
     }
 
@@ -405,7 +639,9 @@ export async function POST(request: NextRequest) {
           "Popup title, message and one of the 10 popup styles are required.",
         );
       }
-      const ref = await db.collection("popups").add({
+      const popupId = crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+      const popupDoc = {
+        id: popupId,
         title,
         header: header || "",
         body: popupBody,
@@ -420,16 +656,39 @@ export async function POST(request: NextRequest) {
         active: true,
         createdAt: now,
         createdBy: admin.email,
-      });
-      return NextResponse.json({ message: "Popup sent to users.", id: ref.id });
+      };
+      const popupsCol = await tryMongoCollection("popups");
+      if (popupsCol) {
+        await popupsCol.updateOne({ _id: popupId } as never, { $set: popupDoc }, { upsert: true }).catch(() => undefined);
+      }
+      if (!isFirestoreQuotaOpen()) {
+        await runFirestoreWithGuard(() => db.collection("popups").doc(popupId).set(popupDoc), 3000).catch((err) => {
+          if (!popupsCol || !isQuotaExceededError(err)) throw err;
+        });
+      }
+      invalidateCachePrefix("admin:");
+      return NextResponse.json({ message: "Popup sent to users.", id: popupId });
     }
 
     if (body.action === "togglePopup") {
       if (!body.id) throw new Error("Popup id is required.");
-      await db
-        .collection("popups")
-        .doc(body.id)
-        .update({ active: Boolean(body.active), updatedAt: now });
+      const popupsCol = await tryMongoCollection("popups");
+      if (popupsCol) {
+        await popupsCol
+          .updateOne({ $or: [{ _id: body.id }, { id: body.id }] } as never, {
+            $set: { active: Boolean(body.active), updatedAt: now },
+          })
+          .catch(() => undefined);
+      }
+      if (!isFirestoreQuotaOpen()) {
+        await runFirestoreWithGuard(
+          () => db.collection("popups").doc(body.id!).update({ active: Boolean(body.active), updatedAt: now }),
+          3000,
+        ).catch((err) => {
+          if (!popupsCol || !isQuotaExceededError(err)) throw err;
+        });
+      }
+      invalidateCachePrefix("admin:");
       return NextResponse.json({ message: "Popup updated." });
     }
 
@@ -448,30 +707,48 @@ export async function POST(request: NextRequest) {
           "Popup id, title, message and a valid style are required.",
         );
       }
-      await db
-        .collection("popups")
-        .doc(body.id)
-        .update({
-          title,
-          header: body.header?.trim() || "",
-          body: popupBody,
-          footer: body.footer?.trim() || "",
-          imageUrl: popupImage(body.imageUrl),
-          buttonText: text(body.buttonText, 100),
-          buttonUrl: popupUrl(body.buttonUrl),
-          duration: popupDuration(body.duration),
-          backgroundColor: popupColor(body.backgroundColor, "#ffffff"),
-          accentColor: popupColor(body.accentColor, "#bbef75"),
-          type,
-          updatedAt: now,
-          updatedBy: admin.email,
+      const updateDoc = {
+        title,
+        header: body.header?.trim() || "",
+        body: popupBody,
+        footer: body.footer?.trim() || "",
+        imageUrl: popupImage(body.imageUrl),
+        buttonText: text(body.buttonText, 100),
+        buttonUrl: popupUrl(body.buttonUrl),
+        duration: popupDuration(body.duration),
+        backgroundColor: popupColor(body.backgroundColor, "#ffffff"),
+        accentColor: popupColor(body.accentColor, "#bbef75"),
+        type,
+        updatedAt: now,
+        updatedBy: admin.email,
+      };
+      const popupsCol = await tryMongoCollection("popups");
+      if (popupsCol) {
+        await popupsCol
+          .updateOne({ $or: [{ _id: body.id }, { id: body.id }] } as never, { $set: updateDoc })
+          .catch(() => undefined);
+      }
+      if (!isFirestoreQuotaOpen()) {
+        await runFirestoreWithGuard(() => db.collection("popups").doc(body.id!).update(updateDoc), 3000).catch((err) => {
+          if (!popupsCol || !isQuotaExceededError(err)) throw err;
         });
+      }
+      invalidateCachePrefix("admin:");
       return NextResponse.json({ message: "Popup updated." });
     }
 
     if (body.action === "deletePopup") {
       if (!body.id) throw new Error("Popup id is required.");
-      await db.collection("popups").doc(body.id).delete();
+      const popupsCol = await tryMongoCollection("popups");
+      if (popupsCol) {
+        await popupsCol.deleteOne({ $or: [{ _id: body.id }, { id: body.id }] } as never).catch(() => undefined);
+      }
+      if (!isFirestoreQuotaOpen()) {
+        await runFirestoreWithGuard(() => db.collection("popups").doc(body.id!).delete(), 3000).catch((err) => {
+          if (!popupsCol || !isQuotaExceededError(err)) throw err;
+        });
+      }
+      invalidateCachePrefix("admin:");
       return NextResponse.json({ message: "Popup deleted." });
     }
 
@@ -494,13 +771,26 @@ export async function POST(request: NextRequest) {
                 })(),
               }
             : { permanentlyBlocked: false, blockedUntil: null };
+      if (body.mode === "unblock") {
+        await clearSecurityActivity(db, body.uid);
+        resetUserRateLimits(body.uid);
+        invalidateUserAccessCache(body.uid);
+        invalidateCachePrefix("admin:");
+        return NextResponse.json({ message: "User unblocked." });
+      }
       await db
         .collection("users")
         .doc(body.uid)
-        .set({ ...update, updatedAt: now }, { merge: true });
+        .set({ ...update, updatedAt: now }, { merge: true })
+        .catch((error) => {
+          if (!isQuotaExceededError(error)) throw error;
+        });
+      await syncWalletAccountToMongo(body.uid, update, now);
+      resetUserRateLimits(body.uid);
+      invalidateUserAccessCache(body.uid);
+      invalidateCachePrefix("admin:");
       return NextResponse.json({
-        message:
-          body.mode === "unblock" ? "User unblocked." : "User access updated.",
+        message: "User access updated.",
       });
     }
 
@@ -510,7 +800,33 @@ export async function POST(request: NextRequest) {
       const target = await adminServices().auth.getUser(body.uid);
       const allowedEmails = (process.env.ADMIN_EMAILS || "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean);
       if (target.email && allowedEmails.includes(target.email.toLowerCase())) throw new Error("Admin accounts cannot be deleted here.");
-      await db.recursiveDelete(db.collection("users").doc(body.uid));
+      await db.recursiveDelete(db.collection("users").doc(body.uid)).catch((error) => {
+        if (!isQuotaExceededError(error)) throw error;
+      });
+      if (isMongoConfigured()) {
+        const [walletCol, txCol, savedCol, profCol, intCol, outCol, waCol, igCol, gmCol] = await Promise.all([
+          tryMongoCollection("wallet_accounts"),
+          tryMongoCollection("wallet_transactions"),
+          tryMongoCollection("saved_leads"),
+          tryMongoCollection("user_profiles"),
+          tryMongoCollection("user_integrations"),
+          tryMongoCollection("outreach_history"),
+          tryMongoCollection("whatsapp_sessions"),
+          tryMongoCollection("instagram_sessions"),
+          tryMongoCollection("google_messages_sessions"),
+        ]);
+        await Promise.all([
+          walletCol?.deleteOne({ _id: body.uid } as never).catch(() => undefined),
+          txCol?.deleteMany({ uid: body.uid }).catch(() => undefined),
+          savedCol?.deleteMany({ userId: body.uid }).catch(() => undefined),
+          profCol?.deleteOne({ _id: body.uid } as never).catch(() => undefined),
+          intCol?.deleteOne({ _id: body.uid } as never).catch(() => undefined),
+          outCol?.deleteMany({ userId: body.uid }).catch(() => undefined),
+          waCol?.deleteOne({ _id: body.uid } as never).catch(() => undefined),
+          igCol?.deleteOne({ _id: body.uid } as never).catch(() => undefined),
+          gmCol?.deleteOne({ _id: body.uid } as never).catch(() => undefined),
+        ]);
+      }
       await adminServices()
         .auth.deleteUser(body.uid)
         .catch((error: unknown) => {
@@ -520,6 +836,7 @@ export async function POST(request: NextRequest) {
               : "";
           if (code !== "auth/user-not-found") throw error;
         });
+      invalidateCachePrefix("admin:");
       return NextResponse.json({ message: "User deleted." });
     }
 
@@ -533,23 +850,64 @@ export async function POST(request: NextRequest) {
       const ledgerRef = userRef.collection("ledger").doc(entryId);
       const transactionRef = userRef.collection("transactions").doc(entryId);
       const amountPaise = rupeesToPaise(amount);
-      await db.runTransaction(async (transaction) => {
-        const snapshot = await transaction.get(userRef);
-        if (!snapshot.exists) throw new Error("User account was not found.");
-        const balancePaise = getWalletBalancePaise(snapshot.data() || {}) + amountPaise;
-        const entry = {
-          type: "admin_promo",
-          amount,
-          amountPaise,
-          balanceAfterPaise: balancePaise,
-          note,
-          createdAt: now,
-          createdBy: admin.email,
-        };
-        transaction.set(userRef, walletBalanceFields(balancePaise, now), { merge: true });
-        transaction.set(ledgerRef, entry);
-        transaction.set(transactionRef, entry);
-      });
+      let updatedBalancePaise = 0;
+      let promoEntry: Record<string, unknown> = {
+        type: "admin_promo",
+        amount,
+        amountPaise,
+        balanceAfterPaise: 0,
+        note,
+        createdAt: now,
+        createdBy: admin.email,
+      };
+      let firestoreCredited = false;
+      if (!isFirestoreQuotaOpen()) {
+        try {
+          await runFirestoreWithGuard(
+            () =>
+              db.runTransaction(async (transaction) => {
+                const snapshot = await transaction.get(userRef);
+                if (!snapshot.exists) throw new Error("User account was not found.");
+                updatedBalancePaise = getWalletBalancePaise(snapshot.data() || {}) + amountPaise;
+                promoEntry = {
+                  ...promoEntry,
+                  balanceAfterPaise: updatedBalancePaise,
+                };
+                transaction.set(userRef, walletBalanceFields(updatedBalancePaise, now), { merge: true });
+                transaction.set(ledgerRef, promoEntry);
+                transaction.set(transactionRef, promoEntry);
+              }),
+            3500,
+          );
+          firestoreCredited = true;
+        } catch (error) {
+          if (!isQuotaExceededError(error) || !isMongoConfigured()) throw error;
+        }
+      }
+      if (!firestoreCredited) {
+        if (!isMongoConfigured()) {
+          throw new Error("Database quota is temporarily exceeded. Please try again in a moment.");
+        }
+        const walletCol = await tryMongoCollection("wallet_accounts");
+        const updatedWallet = walletCol
+          ? await walletCol.findOneAndUpdate(
+              { _id: body.uid } as never,
+              { $inc: { walletBalancePaise: amountPaise }, $set: { updatedAt: now } },
+              { returnDocument: "after" },
+            )
+          : null;
+        if (!updatedWallet) throw new Error("User account was not found.");
+        updatedBalancePaise = Number(updatedWallet.walletBalancePaise ?? amountPaise);
+        promoEntry = { ...promoEntry, balanceAfterPaise: updatedBalancePaise };
+      }
+
+      if (isMongoConfigured()) {
+        await Promise.all([
+          syncWalletAccountToMongo(body.uid, walletBalanceFields(updatedBalancePaise, now), now),
+          recordWalletTransactionToMongo(body.uid, entryId, promoEntry, now),
+        ]);
+      }
+      invalidateCachePrefix("admin:");
       return NextResponse.json({ message: "Promo cash added." });
     }
 
@@ -565,26 +923,36 @@ export async function POST(request: NextRequest) {
         !/^(style-[1-9]|style-10)$/.test(type)
       )
         throw new Error("User, title, message and a valid style are required.");
-      const ref = await db
-        .collection("popups")
-        .add({
-          targetUserId: body.uid,
-          title,
-          header: body.header?.trim() || "",
-          body: popupBody,
-          footer: body.footer?.trim() || "",
-          imageUrl: popupImage(body.imageUrl),
-          buttonText: text(body.buttonText, 100),
-          buttonUrl: popupUrl(body.buttonUrl),
-          duration: popupDuration(body.duration),
-          backgroundColor: popupColor(body.backgroundColor, "#ffffff"),
-          accentColor: popupColor(body.accentColor, "#bbef75"),
-          type,
-          active: true,
-          createdAt: now,
-          createdBy: admin.email,
+      const popupId = crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+      const personalPopupDoc = {
+        id: popupId,
+        targetUserId: body.uid,
+        title,
+        header: body.header?.trim() || "",
+        body: popupBody,
+        footer: body.footer?.trim() || "",
+        imageUrl: popupImage(body.imageUrl),
+        buttonText: text(body.buttonText, 100),
+        buttonUrl: popupUrl(body.buttonUrl),
+        duration: popupDuration(body.duration),
+        backgroundColor: popupColor(body.backgroundColor, "#ffffff"),
+        accentColor: popupColor(body.accentColor, "#bbef75"),
+        type,
+        active: true,
+        createdAt: now,
+        createdBy: admin.email,
+      };
+      const popupsCol = await tryMongoCollection("popups");
+      if (popupsCol) {
+        await popupsCol.updateOne({ _id: popupId } as never, { $set: personalPopupDoc }, { upsert: true }).catch(() => undefined);
+      }
+      if (!isFirestoreQuotaOpen()) {
+        await runFirestoreWithGuard(() => db.collection("popups").doc(popupId).set(personalPopupDoc), 3000).catch((err) => {
+          if (!popupsCol || !isQuotaExceededError(err)) throw err;
         });
-      return NextResponse.json({ message: "Personal popup sent.", id: ref.id });
+      }
+      invalidateCachePrefix("admin:");
+      return NextResponse.json({ message: "Personal popup sent.", id: popupId });
     }
 
     if (body.action === "sendPushNotification") {
@@ -593,12 +961,18 @@ export async function POST(request: NextRequest) {
       if (!title || !pushBody) throw new Error("Notification title and message are required.");
       const imageUrl = body.imageUrl ? popupImage(body.imageUrl) : "";
       const buttonUrl = body.buttonUrl ? popupUrl(body.buttonUrl) : "";
+      if (isFirestoreQuotaOpen()) {
+        throw new Error("Push notification device tokens are temporarily unavailable during database quota recovery.");
+      }
       const userSnapshots = body.uid
         ? [{ id: body.uid }]
-        : (await db.collection("users").get()).docs;
+        : (await runFirestoreWithGuard(() => db.collection("users").get(), 3500)).docs;
       const tokens: string[] = [];
       for (const user of userSnapshots) {
-        const tokenSnapshot = await db.collection("users").doc(user.id).collection("pushTokens").get();
+        const tokenSnapshot = await runFirestoreWithGuard(
+          () => db.collection("users").doc(user.id).collection("pushTokens").get(),
+          2500,
+        );
         tokenSnapshot.docs.forEach((tokenDoc) => {
           const token = tokenDoc.data().token;
           if (typeof token === "string" && token) tokens.push(token);
@@ -622,32 +996,25 @@ export async function POST(request: NextRequest) {
     }
 
     if (body.action === "importLeads") {
-      const leads = body.leads
-        ?.filter((lead) => lead && typeof lead === "object")
-        .slice(0, 500);
-      if (!leads?.length) throw new Error("Add at least one lead to import.");
-      const batch = db.batch();
-      leads.forEach((lead) => {
-        const ref = db.collection("leads").doc();
-        const source = lead as Record<string, unknown>;
-        const imported = Object.fromEntries(
-          ["businessName", "name", "phone", "address", "city", "category", "status", "website", "email", "instagram"]
-            .filter((key) => source[key] !== undefined)
-            .map((key) => [key, text(source[key], 500)]),
-        );
-        batch.set(ref, { ...imported, importedAt: now, importedBy: admin.email, status: text(source.status, 100) || "imported" });
+      const result = await importAdminLeadsToStores(
+        db,
+        Array.isArray(body.leads) ? body.leads : [],
+        admin.email,
+        now,
+      );
+      return NextResponse.json({
+        message: `${result.imported} available lead${result.imported === 1 ? "" : "s"} imported.${result.skipped ? ` ${result.skipped} skipped (invalid phone or name).` : ""}${result.quotaDegraded ? " (Saved in MongoDB; Firestore sync deferred due to quota)" : ""}`,
+        imported: result.imported,
+        skipped: result.skipped,
       });
-      await batch.commit();
-      return NextResponse.json({ message: `${leads.length} leads imported.` });
     }
 
     throw new Error("Unknown admin action.");
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Admin action failed.";
-    const status = message === "Admin access is required." ? 403
-      : message === "Missing Firebase authorization token." || message.includes("auth/") ? 401
-        : 400;
-    return NextResponse.json({ error: message }, { status });
+    const resolved = resolveApiError(error, "Admin action failed.", 400);
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
   }
 }

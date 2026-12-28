@@ -49,7 +49,274 @@ async function markUncertainContact(transaction, db, job) {
   }
 }
 
-async function claimNextWhatsAppJob(db, workerId, now = new Date(), leaseMs = 120000) {
+async function releaseContactReservationMongo(mongoDb, job, now) {
+  const walletCol = mongoDb.collection("wallet_accounts");
+  const savedCol = mongoDb.collection("saved_leads");
+  await savedCol.updateOne(
+    { _id: `${job.userId}:${job.leadId}`, contactJobId: job.id },
+    { $set: { contactInProgress: false, contactJobId: null, contactStatus: "failed", updatedAt: now } },
+  ).catch(() => undefined);
+  await walletCol.updateOne(
+    { _id: job.userId, contactDay: job.contactDay, contactCount: { $gt: 0 } },
+    { $inc: { contactCount: -1 }, $set: { updatedAt: now } },
+  ).catch(() => undefined);
+}
+
+async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idempotencyKey, normalizeNumber, now = new Date() }) {
+  const jobsCol = mongoDb.collection("whatsapp_send_jobs");
+  const walletCol = mongoDb.collection("wallet_accounts");
+  const savedCol = mongoDb.collection("saved_leads");
+  const leadsCol = mongoDb.collection("leads");
+
+  const jobId = whatsappJobId(userId, idempotencyKey);
+  const payloadHash = crypto.createHash("sha256").update(`${leadId.trim()}\n${message.trim()}`).digest("hex");
+  const day = now.toISOString().slice(0, 10);
+
+  const existingJob = await jobsCol.findOne({ _id: jobId });
+  if (existingJob) {
+    if (existingJob.payloadHash !== payloadHash) {
+      const err = new Error("Idempotency key was already used for a different message.");
+      err.status = 409;
+      throw err;
+    }
+    return {
+      jobId,
+      status: existingJob.status,
+      attemptCount: existingJob.attemptCount || 0,
+      reused: true,
+    };
+  }
+
+  const [account, savedDoc, mainLeadDoc] = await Promise.all([
+    walletCol.findOne({ _id: userId }),
+    savedCol.findOne({ _id: `${userId}:${leadId.trim()}` }),
+    leadsCol.findOne({ _id: leadId.trim() }),
+  ]);
+
+  if (!account) {
+    const err = new Error("User account was not found.");
+    err.status = 404;
+    throw err;
+  }
+  const ownedLead = savedDoc || (mainLeadDoc && (mainLeadDoc.buyerUid === userId || mainLeadDoc.purchasedBy === userId || mainLeadDoc.buyerId === userId) ? mainLeadDoc : null);
+  if (!ownedLead || (!savedDoc?.purchasedAt && !mainLeadDoc?.purchasedAt)) {
+    const err = new Error("This lead must be purchased before contacting it.");
+    err.status = 403;
+    throw err;
+  }
+  if (ownedLead.contactedAt || ownedLead.contactStatus === "sent") {
+    const err = new Error("This lead has already been contacted.");
+    err.status = 409;
+    throw err;
+  }
+  if (ownedLead.contactStatus === "uncertain") {
+    const err = new Error("The previous send has an uncertain outcome. Check WhatsApp before retrying.");
+    err.status = 409;
+    throw err;
+  }
+  if (ownedLead.contactInProgress && ownedLead.contactJobId) {
+    const active = await jobsCol.findOne({ _id: ownedLead.contactJobId });
+    if (active && ["queued", "running", "retrying", "sending"].includes(active.status)) {
+      return {
+        jobId: active.id || active._id,
+        status: active.status,
+        attemptCount: active.attemptCount || 0,
+        reused: true,
+      };
+    }
+  }
+
+  const number = normalizeNumber(String(ownedLead.phone || ""));
+  if (!number) {
+    const err = new Error("This lead does not have a valid WhatsApp number.");
+    err.status = 400;
+    throw err;
+  }
+
+  const updatedWallet = await walletCol.findOneAndUpdate(
+    {
+      _id: userId,
+      $or: [
+        { contactDay: { $ne: day } },
+        { contactDay: day, contactCount: { $lt: 20 } },
+        { contactDay: day, contactCount: { $exists: false } },
+      ],
+    },
+    [
+      {
+        $set: {
+          contactCount: {
+            $add: [{ $cond: [{ $eq: ["$contactDay", day] }, { $ifNull: ["$contactCount", 0] }, 0] }, 1],
+          },
+          contactDay: day,
+          updatedAt: now,
+        },
+      },
+    ],
+    { returnDocument: "after" },
+  );
+  if (!updatedWallet) {
+    const err = new Error("Daily WhatsApp contact limit of 20 leads has been reached.");
+    err.status = 429;
+    throw err;
+  }
+
+  const jobDoc = {
+    _id: jobId,
+    id: jobId,
+    userId,
+    leadId: leadId.trim(),
+    number,
+    message: message.trim(),
+    payloadHash,
+    status: "queued",
+    attemptCount: 0,
+    maxAttempts: MAX_ATTEMPTS,
+    nextAttemptAt: now,
+    leaseId: null,
+    leaseExpiresAt: null,
+    contactDay: day,
+    storage: "mongodb",
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  try {
+    await jobsCol.insertOne(jobDoc);
+  } catch (error) {
+    await walletCol.updateOne(
+      { _id: userId, contactDay: day, contactCount: { $gt: 0 } },
+      { $inc: { contactCount: -1 }, $set: { updatedAt: now } },
+    ).catch(() => undefined);
+    if (error?.code === 11000) {
+      const concurrent = await jobsCol.findOne({ _id: jobId });
+      if (concurrent) {
+        if (concurrent.payloadHash !== payloadHash) {
+          const err = new Error("Idempotency key was already used for a different message.");
+          err.status = 409;
+          throw err;
+        }
+        return {
+          jobId,
+          status: concurrent.status,
+          attemptCount: concurrent.attemptCount || 0,
+          reused: true,
+        };
+      }
+    }
+    throw error;
+  }
+
+  await savedCol.updateOne(
+    { _id: `${userId}:${leadId.trim()}` },
+    {
+      $set: {
+        contactInProgress: true,
+        contactJobId: jobId,
+        contactStatus: "queued",
+        updatedAt: now,
+      },
+    },
+    { upsert: true },
+  );
+
+  return { jobId, status: "queued", attemptCount: 0, reused: false };
+}
+
+async function claimNextWhatsAppJobMongo(mongoDb, workerId, now = new Date(), leaseMs = 120000) {
+  const jobsCol = mongoDb.collection("whatsapp_send_jobs");
+  const candidates = await jobsCol
+    .find({ status: { $in: ["queued", "retrying", "running", "sending"] } })
+    .sort({ createdAt: 1 })
+    .limit(50)
+    .toArray();
+
+  for (const current of candidates) {
+    const jobId = String(current.id || current._id || "");
+    if (!jobId) continue;
+    const nextAttemptAt = asDate(current.nextAttemptAt);
+    const leaseExpiresAt = asDate(current.leaseExpiresAt);
+    const eligible = current.status === "queued"
+      || (current.status === "retrying" && (!nextAttemptAt || nextAttemptAt <= now))
+      || (["running", "sending"].includes(current.status) && (!leaseExpiresAt || leaseExpiresAt <= now));
+    if (!eligible) continue;
+
+    if (["running", "sending"].includes(current.status) && current.deliveryStartedAt) {
+      const updated = await jobsCol.findOneAndUpdate(
+        { _id: jobId, status: current.status, leaseId: current.leaseId ?? null },
+        {
+          $set: {
+            status: "uncertain",
+            error: "The worker stopped after attempting delivery; check WhatsApp before retrying.",
+            leaseId: null,
+            leaseExpiresAt: null,
+            finishedAt: now,
+            updatedAt: now,
+          },
+        },
+        { returnDocument: "after" },
+      );
+      if (updated) {
+        await mongoDb.collection("saved_leads").updateOne(
+          { _id: `${current.userId}:${current.leadId}`, contactJobId: jobId },
+          { $set: { contactInProgress: false, contactStatus: "uncertain", updatedAt: now } },
+        ).catch(() => undefined);
+      }
+      continue;
+    }
+
+    const attempts = Number(current.attemptCount ?? 0);
+    const maxAttempts = Number(current.maxAttempts ?? MAX_ATTEMPTS);
+    if (attempts >= maxAttempts) {
+      const updated = await jobsCol.findOneAndUpdate(
+        { _id: jobId, status: current.status, leaseId: current.leaseId ?? null },
+        {
+          $set: {
+            status: "failed",
+            error: current.error || "WhatsApp worker exhausted its retry limit.",
+            leaseId: null,
+            leaseExpiresAt: null,
+            finishedAt: now,
+            updatedAt: now,
+          },
+        },
+        { returnDocument: "after" },
+      );
+      if (updated) {
+        await releaseContactReservationMongo(mongoDb, { ...current, id: jobId }, now);
+      }
+      continue;
+    }
+
+    const leaseId = crypto.randomUUID();
+    const claimed = await jobsCol.findOneAndUpdate(
+      { _id: jobId, status: current.status, leaseId: current.leaseId ?? null },
+      {
+        $set: {
+          status: "running",
+          attemptCount: attempts + 1,
+          leaseId,
+          leaseOwner: workerId,
+          leaseExpiresAt: new Date(now.getTime() + leaseMs),
+          updatedAt: now,
+          error: null,
+        },
+      },
+      { returnDocument: "after" },
+    );
+    if (claimed) {
+      return { ...claimed, id: jobId, storage: "mongodb" };
+    }
+  }
+  return null;
+}
+
+async function claimNextWhatsAppJob(db, workerId, now = new Date(), leaseMs = 120000, { mongoDb = null, allowFirestore = true } = {}) {
+  if (mongoDb) {
+    const mongoClaimed = await claimNextWhatsAppJobMongo(mongoDb, workerId, now, leaseMs);
+    if (mongoClaimed) return mongoClaimed;
+  }
+  if (!db || !allowFirestore) return null;
   const candidates = await db.collection("whatsapp_send_jobs")
     .where("status", "in", ["queued", "retrying", "running", "sending"])
     .limit(50)
@@ -113,7 +380,15 @@ async function claimNextWhatsAppJob(db, workerId, now = new Date(), leaseMs = 12
   return null;
 }
 
-async function markWhatsAppDeliveryStarted(db, job, now = new Date()) {
+async function markWhatsAppDeliveryStarted(db, job, now = new Date(), { mongoDb = null } = {}) {
+  if (job?.storage === "mongodb" && mongoDb) {
+    const updated = await mongoDb.collection("whatsapp_send_jobs").findOneAndUpdate(
+      { _id: job.id, status: "running", leaseId: job.leaseId },
+      { $set: { status: "sending", deliveryStartedAt: now, updatedAt: now } },
+      { returnDocument: "after" },
+    );
+    return Boolean(updated);
+  }
   const ref = db.collection("whatsapp_send_jobs").doc(job.id);
   return db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(ref);
@@ -129,7 +404,15 @@ async function markWhatsAppDeliveryStarted(db, job, now = new Date()) {
   });
 }
 
-async function heartbeatWhatsAppJob(db, job, now = new Date(), leaseMs = 120000) {
+async function heartbeatWhatsAppJob(db, job, now = new Date(), leaseMs = 120000, { mongoDb = null } = {}) {
+  if (job?.storage === "mongodb" && mongoDb) {
+    const updated = await mongoDb.collection("whatsapp_send_jobs").findOneAndUpdate(
+      { _id: job.id, status: { $in: ["running", "sending"] }, leaseId: job.leaseId },
+      { $set: { leaseExpiresAt: new Date(now.getTime() + leaseMs), updatedAt: now } },
+      { returnDocument: "after" },
+    );
+    return Boolean(updated);
+  }
   const ref = db.collection("whatsapp_send_jobs").doc(job.id);
   return db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(ref);
@@ -148,7 +431,39 @@ async function heartbeatWhatsAppJob(db, job, now = new Date(), leaseMs = 120000)
   });
 }
 
-async function completeWhatsAppJob(db, job, messageId, now = new Date()) {
+async function completeWhatsAppJob(db, job, messageId, now = new Date(), { mongoDb = null } = {}) {
+  if (job?.storage === "mongodb" && mongoDb) {
+    const updated = await mongoDb.collection("whatsapp_send_jobs").findOneAndUpdate(
+      { _id: job.id, status: "sending", leaseId: job.leaseId },
+      {
+        $set: {
+          status: "complete",
+          messageId: messageId || null,
+          sentAt: now,
+          finishedAt: now,
+          leaseId: null,
+          leaseExpiresAt: null,
+          updatedAt: now,
+        },
+      },
+      { returnDocument: "after" },
+    );
+    if (!updated) return false;
+    await mongoDb.collection("saved_leads").updateOne(
+      { _id: `${job.userId}:${job.leadId}` },
+      {
+        $set: {
+          contactedAt: now,
+          contactInProgress: false,
+          contactStatus: "sent",
+          contactJobId: job.id,
+          updatedAt: now,
+        },
+      },
+      { upsert: true },
+    );
+    return true;
+  }
   const jobRef = db.collection("whatsapp_send_jobs").doc(job.id);
   const savedRef = db.collection("users").doc(job.userId).collection("savedLeads").doc(job.leadId);
   return db.runTransaction(async (transaction) => {
@@ -178,7 +493,43 @@ async function completeWhatsAppJob(db, job, messageId, now = new Date()) {
   });
 }
 
-async function retryWhatsAppJob(db, job, error, { retryable = true, deliveryStarted = false, now = new Date() } = {}) {
+async function retryWhatsAppJob(db, job, error, { retryable = true, deliveryStarted = false, now = new Date(), mongoDb = null } = {}) {
+  if (job?.storage === "mongodb" && mongoDb) {
+    const jobsCol = mongoDb.collection("whatsapp_send_jobs");
+    const snapshot = await jobsCol.findOne({ _id: job.id, leaseId: job.leaseId });
+    if (!snapshot) return false;
+    const attempts = Number(snapshot.attemptCount || 1);
+    const maxAttempts = Number(snapshot.maxAttempts || MAX_ATTEMPTS);
+    const uncertain = deliveryStarted;
+    const terminal = uncertain || !retryable || attempts >= maxAttempts;
+    const status = uncertain ? "uncertain" : terminal ? "failed" : "retrying";
+    if (terminal) {
+      if (uncertain) {
+        await mongoDb.collection("saved_leads").updateOne(
+          { _id: `${job.userId}:${job.leadId}`, contactJobId: job.id },
+          { $set: { contactInProgress: false, contactStatus: "uncertain", updatedAt: now } },
+        ).catch(() => undefined);
+      } else {
+        await releaseContactReservationMongo(mongoDb, { ...snapshot, id: job.id }, now);
+      }
+    }
+    const delayMs = Math.min(5 * 60 * 1000, 10000 * (2 ** Math.max(0, attempts - 1)));
+    const updated = await jobsCol.findOneAndUpdate(
+      { _id: job.id, leaseId: job.leaseId },
+      {
+        $set: {
+          status,
+          error: error instanceof Error ? error.message : "WhatsApp worker failed.",
+          ...(terminal ? { finishedAt: now } : { nextAttemptAt: new Date(now.getTime() + delayMs) }),
+          leaseId: null,
+          leaseExpiresAt: null,
+          updatedAt: now,
+        },
+      },
+      { returnDocument: "after" },
+    );
+    return Boolean(updated);
+  }
   const jobRef = db.collection("whatsapp_send_jobs").doc(job.id);
   return db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(jobRef);
@@ -212,6 +563,7 @@ module.exports = {
   MAX_ATTEMPTS,
   claimNextWhatsAppJob,
   completeWhatsAppJob,
+  enqueueWhatsAppJobMongo,
   heartbeatWhatsAppJob,
   markWhatsAppDeliveryStarted,
   retryWhatsAppJob,

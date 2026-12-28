@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   GoogleAuthProvider,
   onAuthStateChanged,
@@ -10,6 +10,7 @@ import {
 } from "firebase/auth";
 import { auth } from "../../lib/firebase";
 import { ActionFeedback } from "../../components/ActionFeedback";
+import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
 
 function getTimeGreeting(hour = new Date().getHours()) {
   if (hour < 5) return "Good night";
@@ -52,6 +53,7 @@ type AdminData = {
     inactiveWeek: number;
     inactiveMonth: number;
   };
+  quotaDegraded?: boolean;
   monthlyReport: Array<{
     month: string;
     topup: number;
@@ -94,8 +96,11 @@ type AdminData = {
       id: string;
       type?: string;
       amount?: number;
-      note?: string;
-      createdAt?: { seconds?: number };
+      leadName?: string | null;
+      note?: string | null;
+      coupon?: string | null;
+      createdAtIso?: string | null;
+      createdAt?: { seconds?: number; _seconds?: number };
     }>;
   }>;
 };
@@ -127,6 +132,15 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [importText, setImportText] = useState("");
+  const [singleLead, setSingleLead] = useState({
+    businessName: "",
+    phone: "",
+    city: "",
+    category: "",
+    email: "",
+    website: "",
+    instagram: "",
+  });
   const [coupon, setCoupon] = useState({
     code: "",
     discountPercent: "10",
@@ -186,6 +200,8 @@ export default function AdminPage() {
   const [userModalTab, setUserModalTab] = useState<
     "access" | "promo" | "popup" | "history"
   >("access");
+  const loadDataPromiseRef = useRef<Promise<boolean> | null>(null);
+  const lastAdminLoadedAtRef = useRef<number>(0);
 
   const request = async (payload?: Record<string, unknown>, showFeedback = true) => {
     const user = auth.currentUser;
@@ -193,24 +209,25 @@ export default function AdminPage() {
     if (showFeedback && payload) setActionFeedback("loading");
     try {
       const token = await user.getIdToken();
-      const response = await fetch("/api/admin", {
-      method: payload ? "POST" : "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(payload ? { "Content-Type": "application/json" } : {}),
-      },
-      body: payload ? JSON.stringify(payload) : undefined,
-      });
-      const result = (await response.json()) as AdminData & {
-      error?: string;
-      message?: string;
-      };
-      if (!response.ok) throw new Error(result.error || "Admin request failed.");
+      const response = await fetchWithTimeout("/api/admin", {
+        method: payload ? "POST" : "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(payload ? { "Content-Type": "application/json" } : {}),
+        },
+        body: payload ? JSON.stringify(payload) : undefined,
+      }, 10_000);
+      const parsed = await readApiJson<AdminData>(response);
+      if (!parsed.ok) {
+        const err = new Error(sanitizeUiError(parsed.data.error, "Admin request failed."));
+        Object.assign(err, { status: parsed.status });
+        throw err;
+      }
       if (showFeedback && payload) {
         setActionFeedback("success");
         window.setTimeout(() => setActionFeedback("idle"), 1200);
       }
-      return result;
+      return parsed.data as AdminData & { error?: string; message?: string };
     } catch (error) {
       if (showFeedback && payload) {
         setActionFeedback("error");
@@ -220,24 +237,42 @@ export default function AdminPage() {
     }
   };
 
-  const loadData = async () => {
-    try {
-      const loaded = (await request(undefined, false)) as AdminData;
-      setData(loaded);
-      if (loaded.settings.maintenance)
-        setMaintenance(loaded.settings.maintenance);
-    } catch (error) {
-      const message = error instanceof Error
-        ? error.message
-        : "Admin data could not be loaded.";
-      setLoginError(message);
-      if (message === "Admin access is required.") {
-        await signOut(auth);
-        setAuthUser(null);
-      }
-      return false;
+  const loadData = async (force = false) => {
+    if (!force && loadDataPromiseRef.current) {
+      return loadDataPromiseRef.current;
     }
-    return true;
+    if (!force && Date.now() - lastAdminLoadedAtRef.current < 10_000 && authUser) {
+      return true;
+    }
+    const run = (async () => {
+      try {
+        const loaded = (await request(undefined, false)) as AdminData;
+        lastAdminLoadedAtRef.current = Date.now();
+        setData(loaded);
+        if (loaded.settings.maintenance)
+          setMaintenance(loaded.settings.maintenance);
+        setLoginError(
+          loaded.quotaDegraded
+            ? "Running with MongoDB/cached fallback because Firestore read quota is temporarily busy."
+            : "",
+        );
+        return true;
+      } catch (error) {
+        const message = sanitizeUiError(error, "Admin data could not be loaded.");
+        const status = error && typeof error === "object" && "status" in error ? Number(error.status) : 0;
+        setLoginError(message);
+        if (message === "Admin access is required." || status === 403 || status === 401) {
+          await signOut(auth);
+          setAuthUser(null);
+          return false;
+        }
+        return Boolean(auth.currentUser);
+      } finally {
+        loadDataPromiseRef.current = null;
+      }
+    })();
+    loadDataPromiseRef.current = run;
+    return run;
   };
 
   useEffect(() => {
@@ -252,18 +287,38 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
+    let mounted = true;
+    const authReadyRef = { current: false };
+    const safetyTimer = window.setTimeout(() => {
+      if (!mounted || authReadyRef.current) return;
+      if (auth.currentUser) {
+        setAuthUser(auth.currentUser);
+      }
+      authReadyRef.current = true;
+      setAuthReady(true);
+    }, 6000);
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!mounted) return;
       setAuthReady(false);
       if (!user) {
+        window.clearTimeout(safetyTimer);
+        authReadyRef.current = true;
         setAuthUser(null);
         setAuthReady(true);
         return;
       }
       const allowed = await loadData();
+      if (!mounted) return;
+      window.clearTimeout(safetyTimer);
       if (allowed) setAuthUser(user);
+      authReadyRef.current = true;
       setAuthReady(true);
     });
-    return unsubscribe;
+    return () => {
+      mounted = false;
+      window.clearTimeout(safetyTimer);
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -292,7 +347,7 @@ export default function AdminPage() {
       provider.setCustomParameters({ prompt: "select_account" });
       await signInWithPopup(auth, provider);
       setLoginError("");
-      await loadData();
+      await loadData(false);
       setActionFeedback("success");
       window.setTimeout(() => setActionFeedback("idle"), 1200);
     } catch (error) {
@@ -302,9 +357,7 @@ export default function AdminPage() {
       setLoginError(
         code === "auth/popup-closed-by-user"
           ? "Sign-in was cancelled."
-          : error instanceof Error
-            ? error.message
-            : "Google sign-in failed.",
+          : sanitizeUiError(error, "Google sign-in failed."),
       );
       setActionFeedback("error");
       window.setTimeout(() => setActionFeedback("idle"), 1800);
@@ -337,23 +390,20 @@ export default function AdminPage() {
     try {
       const token = await auth.currentUser?.getIdToken();
       if (!token) throw new Error("Please sign in as an admin.");
-      const response = await fetch("/api/maintenance", {
+      const response = await fetchWithTimeout("/api/maintenance", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(maintenance),
-      });
-      const result = (await response.json()) as {
-        maintenance?: typeof maintenance;
-        error?: string;
-      };
-      if (!response.ok)
+      }, 10_000);
+      const parsed = await readApiJson<{ maintenance?: typeof maintenance }>(response);
+      if (!parsed.ok)
         throw new Error(
-          result.error || "Maintenance settings could not be saved.",
+          sanitizeUiError(parsed.data.error, "Maintenance settings could not be saved."),
         );
-      if (result.maintenance) setMaintenance(result.maintenance);
+      if (parsed.data.maintenance) setMaintenance(parsed.data.maintenance);
       setMessage("Maintenance settings saved.");
       setActionFeedback("success");
       window.setTimeout(() => setActionFeedback("idle"), 1200);
@@ -375,7 +425,7 @@ export default function AdminPage() {
     setMessage("");
     try {
       await request(payload);
-      await loadData();
+      await loadData(true);
       setMessage(success);
     } catch (error) {
       setMessage(
@@ -466,13 +516,39 @@ export default function AdminPage() {
       const leads = JSON.parse(importText) as Array<Record<string, unknown>>;
       const result = await request({ action: "importLeads", leads });
       setImportText("");
-      await loadData();
+      await loadData(true);
       setMessage(result.message || "Leads imported.");
     } catch (error) {
       setMessage(
         error instanceof Error
           ? error.message
           : "Paste a valid JSON array of leads.",
+      );
+    }
+  };
+
+  const addSingleAvailableLead = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setMessage("");
+    try {
+      const result = await request({
+        action: "importLeads",
+        leads: [{ ...singleLead, status: "available" }],
+      });
+      setSingleLead({
+        businessName: "",
+        phone: "",
+        city: "",
+        category: "",
+        email: "",
+        website: "",
+        instagram: "",
+      });
+      await loadData();
+      setMessage(result.message || "Available lead added.");
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Lead could not be added.",
       );
     }
   };
@@ -501,7 +577,7 @@ export default function AdminPage() {
       });
       setPopupImageName("");
       setEditingPopupId(null);
-      await loadData();
+      await loadData(true);
       setMessage(editingPopupId ? "Popup updated." : "Popup sent to users.");
     } catch (error) {
       setMessage(
@@ -541,6 +617,7 @@ export default function AdminPage() {
   };
 
   const editPopup = (item: AdminData["popups"][number]) => {
+    if (!item?.id) return;
     setEditingPopupId(item.id);
     setPopup({
       title: item.title,
@@ -562,7 +639,7 @@ export default function AdminPage() {
     if (!window.confirm("Delete this popup permanently?")) return;
     try {
       await request({ action: "deletePopup", id });
-      await loadData();
+      await loadData(true);
       setMessage("Popup deleted.");
     } catch (error) {
       setMessage(
@@ -646,7 +723,9 @@ export default function AdminPage() {
               place.
             </p>
           </div>
-          <span className="admin-status">● System live</span>
+          <span className="admin-status">
+            {data.quotaDegraded ? "● Quota fallback mode" : "● System live"}
+          </span>
         </div>
         <nav className="admin-section-menu" aria-label="Admin sections">
           {[
@@ -818,7 +897,7 @@ export default function AdminPage() {
               <span className="report-record-count">{data.contactMessages.length} messages</span>
             </div>
             <div className="contact-message-list">
-              {data.contactMessages.map((item) => (
+              {data.contactMessages.filter((item) => Boolean(item?.id)).map((item) => (
                 <article className="contact-message-item" key={item.id}>
                   <div className="contact-message-meta">
                     <div><strong>{item.name}</strong><a href={`mailto:${item.email}`}>{item.email}</a></div>
@@ -1151,6 +1230,22 @@ export default function AdminPage() {
                     </button>
                     <button
                       type="button"
+                      className="text-button"
+                      onClick={() =>
+                        void userAction(
+                          {
+                            action: "blockUser",
+                            uid: selectedUser.uid,
+                            mode: "unblock",
+                          },
+                          "Account unblocked and security limits cleared.",
+                        )
+                      }
+                    >
+                      Reset blocks & limits
+                    </button>
+                    <button
+                      type="button"
                       className="coupon-off coupon-action"
                       onClick={() => {
                         if (
@@ -1399,15 +1494,37 @@ export default function AdminPage() {
                     Recent account history
                   </h4>
                   <div className="admin-user-history">
-                    {selectedUser.history.map((item) => (
-                      <div key={item.id}>
-                        <strong>{item.type || "Transaction"}</strong>
-                        <span>
-                          {item.note || ""} · ₹
-                          {Number(item.amount || 0).toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                    ))}
+                    {selectedUser.history.length ? (
+                      selectedUser.history.map((item) => {
+                        const amount = Number(item.amount || 0);
+                        const debit =
+                          item.type === "lead_purchase" ||
+                          item.type === "discovery_search" ||
+                          amount < 0;
+                        const detail = item.leadName || item.note || (item.coupon ? `Coupon ${item.coupon}` : "");
+                        const secs = item.createdAt?.seconds ?? item.createdAt?._seconds;
+                        const when = item.createdAtIso
+                          ? new Date(item.createdAtIso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+                          : secs
+                            ? new Date(secs * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+                            : "";
+                        return (
+                          <div key={item?.id || `${item?.type || "tx"}-${amount}-${when}`}>
+                            <strong>
+                              {item.type || "Transaction"}
+                              {detail ? ` · ${detail}` : ""}
+                            </strong>
+                            <span>
+                              {when ? `${when} · ` : ""}
+                              {debit ? "−" : "+"} ₹
+                              {Math.abs(amount).toLocaleString("en-IN")}
+                            </span>
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <p className="admin-help">No account transactions yet.</p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1748,7 +1865,7 @@ export default function AdminPage() {
           <h2>Sent popups</h2>
           <div className="admin-table">
             {data.popups.length ? (
-              data.popups.map((item) => (
+              data.popups.filter((item) => Boolean(item?.id)).map((item) => (
                 <div key={item.id}>
                   <strong>{item.title}</strong>
                   <span>{item.type}</span>
@@ -1782,9 +1899,70 @@ export default function AdminPage() {
           id="leads"
         >
           <span className="panel-kicker">Lead library</span>
-          <h2>Import leads</h2>
+          <h2>Add to Available leads (₹1/lead)</h2>
           <p className="admin-help">
-            Paste a JSON array with fields like <code>businessName</code>,{" "}
+            Add individual leads directly into Available leads so users can purchase them for ₹1 into Saved leads, or paste a bulk JSON array below.
+          </p>
+          <form onSubmit={addSingleAvailableLead} className="admin-single-lead-form">
+            <label>
+              Business name
+              <input
+                required
+                value={singleLead.businessName}
+                onChange={(event) => setSingleLead({ ...singleLead, businessName: event.target.value })}
+                placeholder="Acme Dental Studio"
+              />
+            </label>
+            <label>
+              Indian mobile (+91)
+              <input
+                required
+                value={singleLead.phone}
+                onChange={(event) => setSingleLead({ ...singleLead, phone: event.target.value })}
+                placeholder="+91 98765 43210"
+              />
+            </label>
+            <label>
+              City
+              <input
+                required
+                value={singleLead.city}
+                onChange={(event) => setSingleLead({ ...singleLead, city: event.target.value })}
+                placeholder="Delhi"
+              />
+            </label>
+            <label>
+              Category
+              <input
+                required
+                value={singleLead.category}
+                onChange={(event) => setSingleLead({ ...singleLead, category: event.target.value })}
+                placeholder="Dental clinics"
+              />
+            </label>
+            <label>
+              Email (optional)
+              <input
+                type="email"
+                value={singleLead.email}
+                onChange={(event) => setSingleLead({ ...singleLead, email: event.target.value })}
+                placeholder="hello@business.in"
+              />
+            </label>
+            <label>
+              Instagram (optional)
+              <input
+                value={singleLead.instagram}
+                onChange={(event) => setSingleLead({ ...singleLead, instagram: event.target.value })}
+                placeholder="https://instagram.com/handle"
+              />
+            </label>
+            <button className="primary-button" type="submit">
+              Add to Available leads <span>→</span>
+            </button>
+          </form>
+          <p className="admin-help">
+            Or paste a JSON array with fields like <code>businessName</code>,{" "}
             <code>phone</code>, <code>city</code>, <code>category</code> and{" "}
             <code>website</code>.
           </p>
@@ -1793,11 +1971,11 @@ export default function AdminPage() {
               value={importText}
               onChange={(event) => setImportText(event.target.value)}
               placeholder={
-                '[{"businessName":"Acme Studio","phone":"+91...","city":"Delhi","category":"SaaS"}]'
+                '[{"businessName":"Acme Studio","phone":"+919876543210","city":"Delhi","category":"SaaS"}]'
               }
             />
             <button className="primary-button">
-              Import leads <span>→</span>
+              Import JSON leads <span>→</span>
             </button>
           </form>
         </section>
@@ -1812,7 +1990,7 @@ export default function AdminPage() {
           <h2>Coupons</h2>
           <div className="admin-table">
             {data.coupons.length ? (
-              data.coupons.map((item) => (
+              data.coupons.filter((item) => Boolean(item?.id)).map((item) => (
                 <div key={item.id}>
                   <strong>{item.code}</strong>
                   <span>

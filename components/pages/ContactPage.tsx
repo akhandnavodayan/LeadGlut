@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
 
 export function ContactPage() {
   const [form, setForm] = useState({ name: "", email: "", subject: "", message: "" });
@@ -12,17 +13,17 @@ export function ContactPage() {
     setSending(true);
     setStatus("");
     try {
-      const response = await fetch("/api/contact", {
+      const response = await fetchWithTimeout("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
-      });
-      const result = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(result.error || "Message could not be sent.");
+      }, 10_000);
+      const parsed = await readApiJson(response);
+      if (!parsed.ok) throw new Error(parsed.data.error || "Message could not be sent.");
       setForm({ name: "", email: "", subject: "", message: "" });
       setStatus("Thanks! Your message has been sent to the LeadGlut team.");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Message could not be sent.");
+      setStatus(sanitizeUiError(error, "Message could not be sent."));
     } finally {
       setSending(false);
     }

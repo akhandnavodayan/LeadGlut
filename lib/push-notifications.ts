@@ -2,6 +2,7 @@
 
 import { getMessaging, getToken, isSupported } from "firebase/messaging";
 import { app, auth } from "./firebase";
+import { fetchWithTimeout, readApiJson, sanitizeUiError } from "./safe-fetch";
 
 export async function registerPushNotifications() {
   if (!("Notification" in window) || !("serviceWorker" in navigator)) {
@@ -17,11 +18,13 @@ export async function registerPushNotifications() {
   const token = await getToken(getMessaging(app), { vapidKey, serviceWorkerRegistration: registration });
   if (!token) throw new Error("Could not register this device for notifications.");
   const idToken = await auth.currentUser.getIdToken();
-  const response = await fetch("/api/push/token", {
+  const response = await fetchWithTimeout("/api/push/token", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
     body: JSON.stringify({ token }),
-  });
-  const result = (await response.json()) as { error?: string };
-  if (!response.ok) throw new Error(result.error || "Could not save notification settings.");
+  }, 8000);
+  const parsed = await readApiJson(response);
+  if (!parsed.ok) {
+    throw new Error(sanitizeUiError(parsed.data.error, "Could not save notification settings."));
+  }
 }

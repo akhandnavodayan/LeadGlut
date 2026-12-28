@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { confirmPasswordReset } from "firebase/auth";
+import { PasswordInput } from "../../components/PasswordInput";
 import { auth } from "../../lib/firebase";
 import styles from "./page.module.css";
 
@@ -99,8 +100,7 @@ function ResetPasswordForm() {
             <form className={styles.form} onSubmit={submit}>
               <label className={styles.field}>
                 <span>New Password</span>
-                <input
-                  type="password"
+                <PasswordInput
                   autoComplete="new-password"
                   minLength={6}
                   required
@@ -113,8 +113,7 @@ function ResetPasswordForm() {
 
               <label className={styles.field}>
                 <span>Confirm Password</span>
-                <input
-                  type="password"
+                <PasswordInput
                   autoComplete="new-password"
                   minLength={6}
                   required

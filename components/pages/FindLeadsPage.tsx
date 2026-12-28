@@ -1,5 +1,9 @@
 import { ReactNode } from "react";
 
 export function FindLeadsPage({ children }: { children: ReactNode }) {
-  return <div data-page="find-leads">{children}</div>;
+  return (
+    <div className="dashboard-view macos-view find-leads-view" data-page="find-leads">
+      {children}
+    </div>
+  );
 }

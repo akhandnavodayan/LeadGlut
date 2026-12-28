@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
+import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { loadMongoWalletAccount, syncWalletAccountToMongo } from "../../../../lib/wallet-mongo";
 
 const defaults = {
   enabled: false,
@@ -11,33 +13,72 @@ const defaults = {
   city: "Delhi",
 };
 
+function formatAutomationResponse(data: Record<string, unknown>, today: string) {
+  return {
+    settings: {
+      enabled: typeof data.autoLeadEnabled === "boolean" ? data.autoLeadEnabled : defaults.enabled,
+      autoContact:
+        typeof data.autoLeadAutoContact === "boolean" ? data.autoLeadAutoContact : defaults.autoContact,
+      random: typeof data.autoLeadRandom === "boolean" ? data.autoLeadRandom : defaults.random,
+      dailyLimit: Number(data.autoLeadDailyLimit ?? defaults.dailyLimit),
+      category:
+        typeof data.autoLeadCategory === "string" && data.autoLeadCategory
+          ? data.autoLeadCategory
+          : defaults.category,
+      city:
+        typeof data.autoLeadCity === "string" && data.autoLeadCity
+          ? data.autoLeadCity
+          : defaults.city,
+    },
+    dailyFound: data.autoLeadDay === today ? Number(data.autoLeadCount ?? 0) : 0,
+    dailyContacted: data.contactDay === today ? Number(data.contactCount ?? 0) : 0,
+  };
+}
+
 export async function GET(request: NextRequest) {
+  let uid = "";
+  const today = new Date().toISOString().slice(0, 10);
   try {
-    const user = await requireUser(request);
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    uid = user.uid;
+    const mongoAccount = await loadMongoWalletAccount(user.uid).catch(() => null);
+    if (mongoAccount && typeof mongoAccount.autoLeadEnabled === "boolean") {
+      return NextResponse.json(formatAutomationResponse(mongoAccount, today));
+    }
     const { db } = adminServices();
     const snapshot = await db.collection("users").doc(user.uid).get();
-    const data = snapshot.data() || {};
-    const today = new Date().toISOString().slice(0, 10);
-    return NextResponse.json({
-      settings: {
-        enabled: data.autoLeadEnabled ?? defaults.enabled,
-        autoContact: data.autoLeadAutoContact ?? defaults.autoContact,
-        random: data.autoLeadRandom ?? defaults.random,
-        dailyLimit: Number(data.autoLeadDailyLimit ?? defaults.dailyLimit),
-        category: data.autoLeadCategory || defaults.category,
-        city: data.autoLeadCity || defaults.city,
-      },
-      dailyFound: data.autoLeadDay === today ? Number(data.autoLeadCount ?? 0) : 0,
-      dailyContacted: data.contactDay === today ? Number(data.contactCount ?? 0) : 0,
-    });
+    const data = (snapshot.data() || {}) as Record<string, unknown>;
+    await syncWalletAccountToMongo(user.uid, {
+      autoLeadEnabled: data.autoLeadEnabled ?? defaults.enabled,
+      autoLeadAutoContact: data.autoLeadAutoContact ?? defaults.autoContact,
+      autoLeadRandom: data.autoLeadRandom ?? defaults.random,
+      autoLeadDailyLimit: Number(data.autoLeadDailyLimit ?? defaults.dailyLimit),
+      autoLeadCategory: data.autoLeadCategory || defaults.category,
+      autoLeadCity: data.autoLeadCity || defaults.city,
+    }).catch(() => false);
+    return NextResponse.json(formatAutomationResponse(data, today));
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Automation settings could not be loaded." }, { status: 401 });
+    if (isQuotaExceededError(error)) {
+      const mongoAccount = uid ? await loadMongoWalletAccount(uid).catch(() => null) : null;
+      if (mongoAccount) {
+        return NextResponse.json({
+          ...formatAutomationResponse(mongoAccount, today),
+          quotaDegraded: true,
+        });
+      }
+      return NextResponse.json({ settings: defaults, dailyFound: 0, dailyContacted: 0, quotaDegraded: true });
+    }
+    const resolved = resolveApiError(error, "Automation settings could not be loaded.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const user = await requireUser(request);
+    const user = await requireUser(request, { allowQuotaFallback: true });
     const body = await request.json().catch(() => ({})) as Partial<typeof defaults>;
     const dailyLimit = Number(body.dailyLimit);
     if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 20) {
@@ -48,27 +89,43 @@ export async function POST(request: NextRequest) {
     if (!body.random && (!category || !city)) {
       return NextResponse.json({ error: "Enter a category and city, or enable random leads." }, { status: 400 });
     }
-    const { db } = adminServices();
-    await db.collection("users").doc(user.uid).set({
+    const now = new Date();
+    const fields = {
       autoLeadEnabled: Boolean(body.enabled),
       autoLeadAutoContact: Boolean(body.autoContact),
       autoLeadRandom: Boolean(body.random),
       autoLeadDailyLimit: dailyLimit,
       autoLeadCategory: category || defaults.category,
       autoLeadCity: city || defaults.city,
-      updatedAt: new Date(),
-    }, { merge: true });
+    };
+    const syncedMongo = await syncWalletAccountToMongo(user.uid, fields, now).catch(() => false);
+    const { db } = adminServices();
+    try {
+      await db.collection("users").doc(user.uid).set(
+        { ...fields, updatedAt: now },
+        { merge: true },
+      );
+    } catch (firestoreError) {
+      if (!syncedMongo || !isQuotaExceededError(firestoreError)) {
+        throw firestoreError;
+      }
+    }
     return NextResponse.json({
       settings: {
-        enabled: Boolean(body.enabled),
-        autoContact: Boolean(body.enabled) && Boolean(body.autoContact),
-        random: Boolean(body.random),
+        enabled: fields.autoLeadEnabled,
+        autoContact: fields.autoLeadEnabled && fields.autoLeadAutoContact,
+        random: fields.autoLeadRandom,
         dailyLimit,
-        category: category || defaults.category,
-        city: city || defaults.city,
+        category: fields.autoLeadCategory,
+        city: fields.autoLeadCity,
       },
+      quotaDegraded: syncedMongo ? undefined : false,
     });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Automation settings could not be saved." }, { status: 400 });
+    const resolved = resolveApiError(error, "Automation settings could not be saved.", 400);
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
   }
 }

@@ -1,16 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../lib/api-auth";
 import { adminServices } from "../../../lib/firebase-admin";
-import { enforceFirestoreRateLimit } from "../../../lib/firestore-rate-limit";
-import { isAvailableLead } from "../../../lib/wallet-ledger";
+import { resolveApiError } from "../../../lib/api-errors";
+import { enforceRateLimit } from "../../../lib/rate-limit";
+import {
+  listAvailableLeadsWithFallback,
+  listSavedLeadsWithFallback,
+} from "../../../lib/leads-store";
 
 export async function GET(request: NextRequest) {
   try {
-    const user = await requireUser(request);
+    const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
     const savedOnly = request.nextUrl.searchParams.get("saved") === "1";
-    const rate = await enforceFirestoreRateLimit(
-      db,
+    const fresh = request.nextUrl.searchParams.get("fresh") === "1";
+    const rate = enforceRateLimit(
       `${savedOnly ? "saved-leads" : "lead-search"}:${user.uid}`,
       savedOnly ? 120 : 60,
       60 * 1000,
@@ -18,52 +22,35 @@ export async function GET(request: NextRequest) {
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "Lead search rate limit reached. Try again shortly." },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
+
     if (savedOnly) {
-      const savedSnapshot = await db.collection("users").doc(user.uid).collection("savedLeads").limit(250).get();
-      return NextResponse.json({
-        leads: savedSnapshot.docs.map((document) => {
-          const lead = document.data() as Record<string, any>;
-          return {
-            id: document.id,
-            name: lead.name || lead.businessName || "Unnamed business",
-            phone: null,
-            work: lead.work || [lead.category, lead.status].filter(Boolean).join(" · ") || "Business lead",
-            location: lead.location || lead.city || lead.address || "India",
-            website: lead.website || null,
-            email: lead.email || null,
-            instagram: lead.instagram || null,
-            category: lead.category || null,
-            status: lead.status || null,
-            contactedAt: lead.contactedAt || null,
-            contactJobId: lead.contactJobId || null,
-            contactStatus: lead.contactStatus || null,
-          };
-        }),
-      });
+      const result = await listSavedLeadsWithFallback(db, user.uid, { fresh });
+      return NextResponse.json(
+        {
+          leads: result.leads,
+          instagramQuota: result.instagramQuota,
+          ...(result.quotaDegraded ? { quotaDegraded: true } : {}),
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
     }
-    const snapshot = await db.collection("leads").limit(250).get();
-    const leads = snapshot.docs
-      .map((document) => ({ id: document.id, ...document.data() } as Record<string, any>))
-      .filter((lead) => isAvailableLead(lead))
-      .map((lead) => ({
-        id: lead.id,
-        name: lead.businessName || lead.name || "Unnamed business",
-        phone: null,
-        category: lead.category || null,
-        status: lead.status || null,
-        work: [lead.category, lead.status].filter(Boolean).join(" · ") || "Business lead",
-        location: lead.city || lead.address || "India",
-        website: null,
-        email: null,
-        instagram: null,
-        contactedAt: lead.contactedAt || null,
-      }));
-    return NextResponse.json({ leads });
+
+    const available = await listAvailableLeadsWithFallback(db, { fresh });
+    return NextResponse.json(
+      {
+        leads: available.leads,
+        ...(available.quotaDegraded ? { quotaDegraded: true } : {}),
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Leads could not be loaded.";
-    return NextResponse.json({ error: message }, { status: 401 });
+    const resolved = resolveApiError(error, "Leads could not be loaded.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
   }
 }

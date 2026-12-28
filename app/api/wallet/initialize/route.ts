@@ -1,40 +1,133 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
+import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
-import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
+import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
+import { enforceRateLimit } from "../../../../lib/rate-limit";
 import {
+  listMongoWalletTransactions,
+  loadMongoWalletAccount,
+  syncWalletAccountToMongo,
+} from "../../../../lib/wallet-mongo";
+import {
+  getWalletTransactionHistory,
   initializeWallet,
-  WalletOperationError,
 } from "../../../../lib/wallet-ledger";
 
-export async function POST(request: NextRequest) {
+async function recoverLinkedPhoneFromAuth(uid: string, tokenPhone: unknown): Promise<string | null> {
+  const fromToken = normalizePhoneToE164(tokenPhone);
+  if (fromToken) return fromToken;
   try {
-    const user = await requireUser(request);
-    const { db } = adminServices();
-    const rate = await enforceFirestoreRateLimit(db, `wallet-initialize:${user.uid}`, 10, 24 * 60 * 60 * 1000);
+    const { auth } = adminServices();
+    const firebaseUser = await auth.getUser(uid);
+    return normalizePhoneToE164(firebaseUser.phoneNumber);
+  } catch {
+    return null;
+  }
+}
+
+async function handleInitialize(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`wallet-sync:${user.uid}`, 120, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
-        { error: "Wallet initialization limit reached. Try again later." },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
+        { error: "Too many wallet refresh requests. Please try again shortly." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
-    const userRef = db.collection("users").doc(user.uid);
-    const initialization = await initializeWallet(db, user);
+    const { db } = adminServices();
+    try {
+      const initialization = await initializeWallet(db, user);
+      let phoneVerified = initialization.phoneVerified === true;
+      let phoneE164 = typeof initialization.phoneE164 === "string" ? initialization.phoneE164 : null;
 
-    const historySnapshot = await userRef.collection("transactions")
-      .orderBy("createdAt", "desc")
-      .limit(20)
-      .get();
-    return NextResponse.json({
-      balance: initialization.balancePaise / 100,
-      phoneVerified: initialization.phoneVerified,
-      phoneE164: initialization.phoneE164,
-      firstRechargeBonusClaimed: initialization.firstRechargeBonusClaimed,
-      history: historySnapshot.docs.map((item) => item.data()),
-    });
+      if (!phoneVerified || !phoneE164) {
+        const authPhone = await recoverLinkedPhoneFromAuth(user.uid, (user as { phone_number?: unknown }).phone_number);
+        if (authPhone) {
+          phoneVerified = true;
+          phoneE164 = authPhone;
+          await syncWalletAccountToMongo(
+            user.uid,
+            { phoneVerified: true, phoneE164: authPhone, phoneVerifiedAt: new Date() },
+            new Date(),
+          ).catch(() => false);
+        }
+      }
+
+      const history = await getWalletTransactionHistory(db, user.uid, 50).catch(() => []);
+
+      return NextResponse.json(
+        {
+          balance: initialization.balancePaise / 100,
+          phoneVerified,
+          phoneE164,
+          firstRechargeBonusClaimed: initialization.firstRechargeBonusClaimed,
+          history,
+          ...(initialization.quotaDegraded ? { quotaDegraded: true } : {}),
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    } catch (innerError) {
+      if (
+        isQuotaExceededError(innerError) ||
+        (innerError && typeof innerError === "object" && "code" in innerError && innerError.code === "DEADLINE_EXCEEDED")
+      ) {
+        const [mongoAccount, mongoHistory] = await Promise.all([
+          loadMongoWalletAccount(user.uid).catch(() => null),
+          listMongoWalletTransactions(user.uid, 50).catch(() => []),
+        ]);
+        const fallbackBalancePaise =
+          mongoAccount && Number.isSafeInteger(mongoAccount.walletBalancePaise)
+            ? Number(mongoAccount.walletBalancePaise)
+            : 0;
+        let phoneE164 =
+          normalizePhoneToE164(mongoAccount?.phoneE164) ||
+          (typeof mongoAccount?.phoneE164 === "string" && mongoAccount.phoneE164.trim()
+            ? mongoAccount.phoneE164.trim()
+            : null);
+        let phoneVerified = mongoAccount?.phoneVerified === true || Boolean(phoneE164);
+
+        if (!phoneVerified || !phoneE164) {
+          const authPhone = await recoverLinkedPhoneFromAuth(user.uid, (user as { phone_number?: unknown }).phone_number);
+          if (authPhone) {
+            phoneVerified = true;
+            phoneE164 = authPhone;
+            await syncWalletAccountToMongo(
+              user.uid,
+              { phoneVerified: true, phoneE164: authPhone, phoneVerifiedAt: new Date() },
+              new Date(),
+            ).catch(() => false);
+          }
+        }
+
+        return NextResponse.json(
+          {
+            balance: fallbackBalancePaise / 100,
+            phoneVerified,
+            phoneE164,
+            firstRechargeBonusClaimed: mongoAccount?.firstRechargeBonusClaimed === true,
+            history: Array.isArray(mongoHistory) ? mongoHistory : [],
+            quotaDegraded: true,
+          },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      throw innerError;
+    }
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to initialize wallet.";
-    const status = error instanceof WalletOperationError ? error.status : 500;
-    return NextResponse.json({ error: message }, { status });
+    const resolved = resolveApiError(error, "Unable to initialize wallet.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
   }
+}
+
+export async function GET(request: NextRequest) {
+  return handleInitialize(request);
+}
+
+export async function POST(request: NextRequest) {
+  return handleInitialize(request);
 }

@@ -5,22 +5,80 @@ const fs = require("node:fs");
 const path = require("node:path");
 const express = require("express");
 const QRCode = require("qrcode");
-const chromium = require("@sparticuz/chromium").default;
 const mongoose = require("mongoose");
 const { cert, getApps, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
-const { Client, RemoteAuth } = require("whatsapp-web.js");
+const { Client } = require("whatsapp-web.js");
 const { rateLimit } = require("express-rate-limit");
 const { MongoStore } = require("wwebjs-mongo");
+const { PersistentRemoteAuth, hasUsableLocalProfile } = require("./persistent-remote-auth");
+const {
+  MAX_BOOT_RESTORE_SESSIONS,
+  WA_INIT_TIMEOUT_MS,
+  WA_STUCK_RECOVERY_MS,
+  findStuckWhatsAppUids,
+  isExplicitWhatsAppLogoutReason,
+  runWithBoundedTimeout,
+} = require("./whatsapp-recovery");
+const {
+  resolveWhatsAppPuppeteerConfig,
+  cleanStaleBrowserLocks,
+  isCorruptSessionError,
+  describeWhatsAppInitError,
+} = require("./browser-config");
 const {
   claimNextWhatsAppJob,
   completeWhatsAppJob,
+  enqueueWhatsAppJobMongo,
   heartbeatWhatsAppJob,
   markWhatsAppDeliveryStarted,
   retryWhatsAppJob,
   whatsappJobId,
 } = require("./job-queue");
+const {
+  connectInstagramWithCookies,
+  disconnectInstagramSession,
+  followInstagramProfile,
+  loginInstagramAccount,
+  sanitizeTargetHandle,
+} = require("./instagram-service");
+const {
+  DAILY_INSTAGRAM_FOLLOW_LIMIT,
+  claimNextInstagramFollowJob,
+  completeInstagramFollowJob,
+  enqueueInstagramFollowJob,
+  heartbeatInstagramFollowJob,
+  retryOrFailInstagramFollowJob,
+} = require("./instagram-queue");
+const {
+  DAILY_GOOGLE_MESSAGES_LIMIT,
+  GoogleMessagesManager,
+  normalizeSmsPhone: normalizeGoogleSmsPhone,
+} = require("./google-messages-service");
+const {
+  claimNextGoogleMessagesJob,
+  completeGoogleMessagesJob,
+  enqueueGoogleMessagesJob,
+  getGoogleMessagesSummaryMongo,
+  heartbeatGoogleMessagesJob,
+  markGoogleMessagesDeliveryStarted,
+  retryOrFailGoogleMessagesJob,
+} = require("./google-messages-queue");
+
+for (const envPath of [
+  path.resolve(__dirname, ".env"),
+  path.resolve(__dirname, "../.env.local"),
+  path.resolve(__dirname, "../../.env"),
+]) {
+  if (fs.existsSync(envPath)) {
+    try {
+      process.loadEnvFile?.(envPath);
+    } catch {
+      // Optional env fallback when started directly without `--env-file`.
+    }
+  }
+}
 
 const port = Number(process.env.PORT) || 10000;
 const host = process.env.HOST || "0.0.0.0";
@@ -63,8 +121,48 @@ const firebaseAuth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
 const mongoStore = new MongoStore({ mongoose });
 const clients = new Map();
+const gmManager = new GoogleMessagesManager({ authRoot: authPath, mongoose });
+const WA_RECONNECT_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 60_000];
 let queueTimer;
 let queueBusy = false;
+let queueIdleDelayMs = 2000;
+let igQueueTimer;
+let igQueueBusy = false;
+let igQueueIdleDelayMs = 3000;
+let gmQueueTimer;
+let gmQueueBusy = false;
+let gmQueueIdleDelayMs = 2500;
+let watchdogTimer;
+
+function isFirestoreQuotaError(error) {
+  return (
+    error?.code === 8 ||
+    error?.code === "resource-exhausted" ||
+    /RESOURCE_EXHAUSTED|Quota exceeded|quota[-_\s]?exceeded|daily.*usage limit|exceeded.*quota/i.test(String(error?.message || ""))
+  );
+}
+
+function scheduleNextWhatsAppPoll(delayMs = queueIdleDelayMs) {
+  if (queueTimer) clearTimeout(queueTimer);
+  queueTimer = setTimeout(() => void pollWhatsAppJobs(), delayMs);
+  queueTimer.unref?.();
+}
+
+function scheduleNextInstagramPoll(delayMs = igQueueIdleDelayMs) {
+  if (igQueueTimer) clearTimeout(igQueueTimer);
+  igQueueTimer = setTimeout(() => void pollInstagramFollowJobs(), delayMs);
+  igQueueTimer.unref?.();
+}
+
+function scheduleNextGoogleMessagesPoll(delayMs = gmQueueIdleDelayMs) {
+  if (gmQueueTimer) clearTimeout(gmQueueTimer);
+  gmQueueTimer = setTimeout(() => void pollGoogleMessagesJobs(), delayMs);
+  gmQueueTimer.unref?.();
+}
+
+function activeMongoDb() {
+  return mongoose.connection?.db || null;
+}
 
 fs.mkdirSync(authPath, { recursive: true });
 
@@ -110,86 +208,300 @@ async function authenticatedUid(request) {
   }
 }
 
-function createWhatsAppClient(uid) {
+function whatsappSessionsCollection() {
+  return mongoose.connection?.db?.collection("whatsapp_sessions") || null;
+}
+
+async function getWhatsAppSessionLink(uid) {
+  try {
+    const col = whatsappSessionsCollection();
+    if (!col) return null;
+    return await col.findOne({ _id: uid });
+  } catch {
+    return null;
+  }
+}
+
+async function saveWhatsAppSessionLink(uid, fields = {}) {
+  try {
+    const col = whatsappSessionsCollection();
+    if (!col) return;
+    const now = new Date();
+    await col.updateOne(
+      { _id: uid },
+      {
+        $set: {
+          uid,
+          clientId: sessionClientId(uid),
+          linked: true,
+          needsReauth: false,
+          phoneNumber: fields.phoneNumber || null,
+          lastConnectedAt: now,
+          updatedAt: now,
+        },
+        $setOnInsert: { linkedAt: now },
+      },
+      { upsert: true },
+    );
+  } catch (error) {
+    console.warn("Failed to record linked WhatsApp session:", error?.message || error);
+  }
+}
+
+async function markWhatsAppSessionUnlinked(uid, fields = {}) {
+  try {
+    const col = whatsappSessionsCollection();
+    if (!col) return;
+    await col.updateOne(
+      { _id: uid },
+      {
+        $set: {
+          uid,
+          clientId: sessionClientId(uid),
+          linked: false,
+          needsReauth: Boolean(fields.needsReauth),
+          unlinkedAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+      { upsert: true },
+    );
+  } catch (error) {
+    console.warn("Failed to mark WhatsApp session unlinked:", error?.message || error);
+  }
+}
+
+async function isWhatsAppSessionPersisted(uid) {
+  const [hasRemote, linkDoc] = await Promise.all([
+    mongoStore.sessionExists({ session: remoteSessionName(uid) }).catch(() => false),
+    getWhatsAppSessionLink(uid),
+  ]);
+  return Boolean(hasRemote || linkDoc?.linked === true);
+}
+
+function clearWhatsAppReconnectTimer(runtime) {
+  if (runtime?.reconnectTimer) {
+    clearTimeout(runtime.reconnectTimer);
+    runtime.reconnectTimer = null;
+  }
+}
+
+async function destroyClientInstance(runtime) {
+  if (!runtime) return;
+  try {
+    await Promise.race([
+      Promise.allSettled([runtime.initialization]).then(() => runtime.client?.destroy()),
+      new Promise((resolve) => setTimeout(resolve, 4000)),
+    ]);
+  } catch (error) {
+    console.warn("WhatsApp client browser shutdown warning:", error?.message || error);
+  }
+}
+
+async function scheduleWhatsAppAutoReconnect(uid, reasonMessage) {
+  const current = clients.get(uid);
+  if (!current || current.manualUnlink || current.reconnectingScheduled) return;
+
+  const persisted = await isWhatsAppSessionPersisted(uid);
+  if (!persisted) {
+    current.state = "disconnected";
+    current.qrDataUrl = null;
+    current.error = reasonMessage || "WhatsApp disconnected. Scan QR to link again.";
+    return;
+  }
+
+  const nextAttempt = (current.reconnectAttempts || 0) + 1;
+  if (nextAttempt > WA_RECONNECT_DELAYS_MS.length) {
+    current.state = "disconnected";
+    current.qrDataUrl = null;
+    current.error = reasonMessage || "WhatsApp temporarily lost connection. Retrying on next sync.";
+    return;
+  }
+
+  current.reconnectAttempts = nextAttempt;
+  current.state = "reconnecting";
+  current.qrDataUrl = null;
+  current.error = null;
+  current.reconnectingScheduled = true;
+
+  const delayMs = WA_RECONNECT_DELAYS_MS[nextAttempt - 1];
+  console.info(`Scheduling WhatsApp reconnect for ${sessionClientId(uid)} in ${delayMs}ms (attempt ${nextAttempt}).`);
+
+  clearWhatsAppReconnectTimer(current);
+  current.reconnectTimer = setTimeout(() => {
+    void (async () => {
+      const latest = clients.get(uid);
+      if (!latest || latest.manualUnlink) return;
+      latest.reconnectingScheduled = false;
+      latest.reconnectTimer = null;
+      await destroyClientInstance(latest);
+      if (clients.get(uid) === latest && !latest.manualUnlink) {
+        clients.delete(uid);
+        createWhatsAppClient(uid, {
+          qrRequested: false,
+          reconnectAttempts: nextAttempt,
+        });
+      }
+    })();
+  }, delayMs);
+  current.reconnectTimer.unref?.();
+}
+
+function createWhatsAppClient(uid, options = {}) {
   const clientId = sessionClientId(uid);
+  const existing = clients.get(uid);
+  if (existing && options.reconnectAttempts === undefined) {
+    clearWhatsAppReconnectTimer(existing);
+  }
+
   const runtime = {
     client: null,
-    state: "starting",
+    authStrategy: null,
+    state: options.reconnectAttempts ? "reconnecting" : "starting",
     qrDataUrl: null,
     error: null,
+    qrRequested: Boolean(options.qrRequested),
+    manualUnlink: false,
+    reconnectAttempts: Number(options.reconnectAttempts || 0),
+    reconnectTimer: null,
+    reconnectingScheduled: false,
+    lastAttemptAt: Date.now(),
+    phoneNumber: null,
     initialization: null,
   };
   clients.set(uid, runtime);
 
   runtime.initialization = (async () => {
-    const executablePath =
-      process.env.PUPPETEER_EXECUTABLE_PATH || (await chromium.executablePath());
-    const client = new Client({
-      authTimeoutMs: 120000,
-      authStrategy: new RemoteAuth({
+    const puppeteerConfig = await resolveWhatsAppPuppeteerConfig();
+    const sessionDir = path.join(authPath, remoteSessionName(uid));
+    cleanStaleBrowserLocks(sessionDir);
+
+    const buildClient = () => {
+      const authStrategy = new PersistentRemoteAuth({
         clientId,
         dataPath: authPath,
         store: mongoStore,
-        backupSyncIntervalMs: 5 * 60 * 1000,
-      }),
-      puppeteer: {
-        headless: true,
-        args: [
-          ...chromium.args,
-          "--no-sandbox",
-          "--disable-setuid-sandbox",
-          "--disable-dev-shm-usage",
-        ],
-        executablePath,
-      },
-    });
-    runtime.client = client;
+        backupSyncIntervalMs: 60_000,
+        initialSyncDelayMs: 12_000,
+      });
+      runtime.authStrategy = authStrategy;
 
-    client.on("qr", (qr) => {
-      runtime.state = "qr";
-      runtime.error = null;
-      QRCode.toDataURL(qr)
-        .then((dataUrl) => {
-          runtime.qrDataUrl = dataUrl;
-        })
-        .catch((error) => {
-          runtime.error = "Could not render the WhatsApp QR code.";
-          console.error("WhatsApp QR rendering failed:", error);
-        });
-    });
-    client.on("authenticated", () => {
-      runtime.state = "connecting";
-      runtime.qrDataUrl = null;
-    });
-    client.on("ready", () => {
-      runtime.state = "connected";
-      runtime.qrDataUrl = null;
-      runtime.error = null;
-      console.info(`WhatsApp session ready for ${clientId}.`);
-    });
-    client.on("remote_session_saved", () => {
-      console.info(`WhatsApp session backup saved to MongoDB for ${clientId}.`);
-    });
-    client.on("auth_failure", (message) => {
-      runtime.state = "disconnected";
-      runtime.qrDataUrl = null;
-      runtime.error = "WhatsApp authentication failed. Retry the connection.";
-      console.error(`WhatsApp authentication failed for ${clientId}:`, message);
-    });
-    client.on("disconnected", (reason) => {
-      runtime.state = "disconnected";
-      runtime.qrDataUrl = null;
-      runtime.error = "WhatsApp disconnected. Retry the connection.";
-      console.warn(`WhatsApp disconnected for ${clientId}:`, reason);
-    });
+      const client = new Client({
+        authTimeoutMs: 120000,
+        takeoverOnConflict: true,
+        takeoverTimeoutMs: 5000,
+        authStrategy,
+        puppeteer: {
+          headless: puppeteerConfig.headless,
+          args: puppeteerConfig.args,
+          executablePath: puppeteerConfig.executablePath,
+        },
+      });
+      runtime.client = client;
 
-    console.info(`Using bundled Chromium executable at ${executablePath}.`);
-    await client.initialize();
+      client.on("qr", (qr) => {
+        if (runtime.manualUnlink) return;
+        runtime.state = "qr";
+        if (!runtime.qrRequested) {
+          void getWhatsAppSessionLink(uid).then((linkDoc) => {
+            if (linkDoc?.linked) {
+              void markWhatsAppSessionUnlinked(uid, { needsReauth: true });
+            }
+          });
+          runtime.error = "WhatsApp phone link expired or was logged out on device. Scan QR to re-link.";
+        } else {
+          runtime.error = null;
+        }
+        QRCode.toDataURL(qr)
+          .then((dataUrl) => {
+            runtime.qrDataUrl = dataUrl;
+          })
+          .catch((error) => {
+            runtime.error = "Could not render the WhatsApp QR code.";
+            console.error("WhatsApp QR rendering failed:", error);
+          });
+      });
+      client.on("authenticated", () => {
+        if (runtime.manualUnlink) return;
+        runtime.state = "connecting";
+        runtime.qrDataUrl = null;
+        runtime.error = null;
+      });
+      client.on("ready", () => {
+        if (runtime.manualUnlink) return;
+        clearWhatsAppReconnectTimer(runtime);
+        runtime.state = "connected";
+        runtime.qrDataUrl = null;
+        runtime.error = null;
+        runtime.qrRequested = false;
+        runtime.reconnectAttempts = 0;
+        runtime.reconnectingScheduled = false;
+        runtime.phoneNumber = client.info?.wid?.user || null;
+        void saveWhatsAppSessionLink(uid, { phoneNumber: runtime.phoneNumber });
+        console.info(`WhatsApp session ready for ${clientId}.`);
+      });
+      client.on("remote_session_saved", () => {
+        console.info(`WhatsApp session backup saved to MongoDB for ${clientId}.`);
+      });
+      client.on("auth_failure", (message) => {
+        if (runtime.manualUnlink) return;
+        console.error(`WhatsApp authentication failed for ${clientId}:`, message);
+        void scheduleWhatsAppAutoReconnect(uid, "WhatsApp authentication check interrupted. Retrying connection.");
+      });
+      client.on("disconnected", (reason) => {
+        if (runtime.manualUnlink) return;
+        console.warn(`WhatsApp disconnected for ${clientId}:`, reason);
+        if (isExplicitWhatsAppLogoutReason(reason)) {
+          clearWhatsAppReconnectTimer(runtime);
+          runtime.reconnectingScheduled = false;
+          runtime.state = "disconnected";
+          runtime.qrDataUrl = null;
+          runtime.error = "WhatsApp was logged out on your phone. Click Connect WhatsApp to scan a new QR.";
+          void markWhatsAppSessionUnlinked(uid, { needsReauth: true });
+          void destroyClientInstance(runtime);
+          return;
+        }
+        void scheduleWhatsAppAutoReconnect(uid, "WhatsApp connection dropped. Reconnecting automatically.");
+      });
+      return client;
+    };
+
+    console.info(
+      `Launching WhatsApp Chromium (${puppeteerConfig.source}, headless=${puppeteerConfig.headless}) at ${puppeteerConfig.executablePath}.`,
+    );
+
+    const primaryClient = buildClient();
+    try {
+      await runWithBoundedTimeout(
+        primaryClient.initialize(),
+        WA_INIT_TIMEOUT_MS,
+        "WhatsApp Web timed out while loading.",
+        () => primaryClient.destroy().catch(() => undefined),
+      );
+    } catch (initError) {
+      if (!isCorruptSessionError(initError) || hasUsableLocalProfile(sessionDir)) {
+        throw initError;
+      }
+      console.warn(`Corrupt WhatsApp RemoteAuth archive for ${clientId}; resetting corrupt zip and retrying:`, initError);
+      await primaryClient.destroy().catch(() => undefined);
+      await mongoStore.delete({ session: remoteSessionName(uid) }).catch(() => undefined);
+      fs.rmSync(sessionDir, { recursive: true, force: true });
+      fs.rmSync(path.join(authPath, `${remoteSessionName(uid)}.zip`), { force: true });
+      const freshClient = buildClient();
+      await runWithBoundedTimeout(
+        freshClient.initialize(),
+        WA_INIT_TIMEOUT_MS,
+        "WhatsApp Web timed out while loading.",
+        () => freshClient.destroy().catch(() => undefined),
+      );
+    }
   })().catch((error) => {
-    runtime.state = "disconnected";
-    runtime.qrDataUrl = null;
-    runtime.error = "WhatsApp could not start. Check the service logs and try again.";
+    if (runtime.manualUnlink) {
+      runtime.state = "disconnected";
+      return;
+    }
     console.error(`WhatsApp initialization failed for ${clientId}:`, error);
+    void scheduleWhatsAppAutoReconnect(uid, describeWhatsAppInitError(error));
   });
 
   return runtime;
@@ -198,13 +510,28 @@ function createWhatsAppClient(uid) {
 async function resetWhatsAppClient(uid) {
   const runtime = clients.get(uid);
   if (!runtime) return;
+  clearWhatsAppReconnectTimer(runtime);
   clients.delete(uid);
-  try {
-    await runtime.initialization;
-    await runtime.client?.destroy();
-  } catch (error) {
-    console.warn("WhatsApp client shutdown failed:", error);
+  await destroyClientInstance(runtime);
+}
+
+async function unlinkWhatsAppClient(uid) {
+  const runtime = clients.get(uid);
+  if (runtime) {
+    runtime.manualUnlink = true;
+    clearWhatsAppReconnectTimer(runtime);
+    clients.delete(uid);
+    if (runtime.authStrategy?.forceUnlink) {
+      await runtime.authStrategy.forceUnlink().catch(() => undefined);
+    }
+    await destroyClientInstance(runtime);
   }
+  const sessionName = remoteSessionName(uid);
+  await mongoStore.delete({ session: sessionName }).catch(() => undefined);
+  await markWhatsAppSessionUnlinked(uid, { needsReauth: false });
+  const sessionDir = path.join(authPath, sessionName);
+  fs.rmSync(sessionDir, { recursive: true, force: true });
+  fs.rmSync(path.join(authPath, `${sessionName}.zip`), { force: true });
 }
 
 function normalizeNumber(value) {
@@ -229,17 +556,22 @@ function httpError(message, status, retryable = false) {
 }
 
 async function connectedClient(uid) {
-  const hasRemoteSession = await mongoStore.sessionExists({
-    session: remoteSessionName(uid),
-  });
-  if (!hasRemoteSession) {
+  const persisted = await isWhatsAppSessionPersisted(uid);
+  if (!persisted) {
     throw httpError("WhatsApp is not connected for this account. Connect it once before sending.", 409, false);
   }
   let runtime = clients.get(uid);
-  if (!runtime || runtime.state === "disconnected") runtime = createWhatsAppClient(uid);
+  if (!runtime || runtime.state === "disconnected" || (runtime.state === "reconnecting" && runtime.reconnectingScheduled)) {
+    await resetWhatsAppClient(uid);
+    runtime = createWhatsAppClient(uid, { qrRequested: false });
+  }
   const deadline = Date.now() + 120000;
   while (Date.now() < deadline) {
+    runtime = clients.get(uid) || runtime;
     if (runtime.state === "connected" && runtime.client) return runtime.client;
+    if (runtime.state === "qr") {
+      throw httpError("WhatsApp session requires re-scanning the QR code from Connect WhatsApp.", 409, false);
+    }
     if (runtime.state === "disconnected") {
       throw httpError(runtime.error || "WhatsApp could not restore its saved session.", 503, true);
     }
@@ -250,8 +582,9 @@ async function connectedClient(uid) {
 
 async function processWhatsAppJob(job) {
   let deliveryStarted = false;
+  const currentMongoDb = activeMongoDb();
   const heartbeat = setInterval(() => {
-    void heartbeatWhatsAppJob(db, job)
+    void heartbeatWhatsAppJob(db, job, new Date(), 120000, { mongoDb: currentMongoDb })
       .then((active) => {
         if (!active) console.warn(`WhatsApp job ${job.id} lost its lease.`);
       })
@@ -262,15 +595,16 @@ async function processWhatsAppJob(job) {
     const recipient = await client.getNumberId(job.number);
     if (!recipient) throw httpError("This number is not registered on WhatsApp.", 400, false);
 
-    const started = await markWhatsAppDeliveryStarted(db, job);
+    const started = await markWhatsAppDeliveryStarted(db, job, new Date(), { mongoDb: currentMongoDb });
     if (!started) return;
     deliveryStarted = true;
     const sent = await client.sendMessage(recipient._serialized, job.message);
-    await completeWhatsAppJob(db, job, sent.id?._serialized || null);
+    await completeWhatsAppJob(db, job, sent?.id?._serialized || null, new Date(), { mongoDb: currentMongoDb });
   } catch (error) {
     await retryWhatsAppJob(db, job, error, {
       retryable: error?.retryable !== false,
       deliveryStarted,
+      mongoDb: currentMongoDb,
     });
     console.error(`WhatsApp send job ${job.id} failed:`, error);
   } finally {
@@ -282,19 +616,161 @@ async function pollWhatsAppJobs() {
   if (queueBusy) return;
   queueBusy = true;
   try {
+    const currentMongoDb = activeMongoDb();
     const job = await claimNextWhatsAppJob(
       db,
       process.env.WHATSAPP_WORKER_ID || `whatsapp-${process.pid}`,
+      new Date(),
+      120000,
+      { mongoDb: currentMongoDb, allowFirestore: false },
     );
-    if (job) await processWhatsAppJob(job);
+    if (job) {
+      queueIdleDelayMs = 2000;
+      await processWhatsAppJob(job);
+    } else {
+      queueIdleDelayMs = Math.min(30000, queueIdleDelayMs + 5000);
+    }
   } catch (error) {
+    queueIdleDelayMs = isFirestoreQuotaError(error) ? 60000 : Math.min(30000, queueIdleDelayMs + 5000);
     console.error("WhatsApp job queue polling failed:", error);
   } finally {
     queueBusy = false;
+    scheduleNextWhatsAppPoll(queueIdleDelayMs);
+  }
+}
+
+async function processInstagramFollowJob(job) {
+  const currentMongoDb = activeMongoDb();
+  const heartbeat = setInterval(() => {
+    void heartbeatInstagramFollowJob(db, job, new Date(), 120_000, { mongoDb: currentMongoDb })
+      .then((active) => {
+        if (!active) console.warn(`Instagram follow job ${job.id} lost its lease.`);
+      })
+      .catch((error) => console.error(`Instagram heartbeat failed for ${job.id}:`, error));
+  }, 30000);
+  try {
+    const outcome = await followInstagramProfile({
+      uid: job.userId,
+      authRoot: authPath,
+      mongoose,
+      targetHandle: job.targetHandle,
+      targetUrl: job.targetUrl,
+    });
+    await completeInstagramFollowJob(db, job, outcome, { mongoDb: currentMongoDb });
+    console.info(`Instagram follow job ${job.id} completed (@${outcome.targetHandle}: ${outcome.followState}).`);
+  } catch (error) {
+    await retryOrFailInstagramFollowJob(db, job, error, {
+      retryable: error?.retryable !== false,
+      mongoDb: currentMongoDb,
+    });
+    console.error(`Instagram follow job ${job.id} failed:`, error);
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+
+async function pollInstagramFollowJobs() {
+  if (igQueueBusy) return;
+  igQueueBusy = true;
+  let nextDelayMs = igQueueIdleDelayMs;
+  try {
+    const currentMongoDb = activeMongoDb();
+    const claimed = await claimNextInstagramFollowJob(
+      db,
+      process.env.WHATSAPP_WORKER_ID || `instagram-${process.pid}`,
+      new Date(),
+      120_000,
+      { mongoDb: currentMongoDb, allowFirestore: false },
+    );
+    if (claimed?.job) {
+      igQueueIdleDelayMs = 3000;
+      await processInstagramFollowJob(claimed.job);
+      nextDelayMs = 2500;
+    } else if (typeof claimed?.nextWaitMs === "number") {
+      igQueueIdleDelayMs = 3000;
+      nextDelayMs = Math.max(1000, Math.min(claimed.nextWaitMs + 300, 30_000));
+    } else {
+      igQueueIdleDelayMs = Math.min(30000, igQueueIdleDelayMs + 5000);
+      nextDelayMs = igQueueIdleDelayMs;
+    }
+  } catch (error) {
+    igQueueIdleDelayMs = isFirestoreQuotaError(error) ? 60000 : Math.min(30000, igQueueIdleDelayMs + 5000);
+    nextDelayMs = igQueueIdleDelayMs;
+    console.error("Instagram follow queue polling failed:", error);
+  } finally {
+    igQueueBusy = false;
+    scheduleNextInstagramPoll(nextDelayMs);
+  }
+}
+
+async function processGoogleMessagesJob(job) {
+  const currentMongoDb = activeMongoDb();
+  if (!currentMongoDb) return;
+  let deliveryStarted = false;
+  const heartbeat = setInterval(() => {
+    void heartbeatGoogleMessagesJob(currentMongoDb, job)
+      .then((active) => {
+        if (!active) console.warn(`Google Messages SMS job ${job.id} lost its lease.`);
+      })
+      .catch((error) => console.error(`Google Messages heartbeat failed for ${job.id}:`, error));
+  }, 30000);
+  try {
+    const outcome = await gmManager.sendSms({
+      uid: job.userId,
+      to: job.to,
+      text: job.message,
+      onDeliveryAttempted: async () => {
+        const started = await markGoogleMessagesDeliveryStarted(currentMongoDb, job);
+        if (started) deliveryStarted = true;
+        return started;
+      },
+    });
+    await completeGoogleMessagesJob(currentMongoDb, job, outcome);
+    console.info(`Google Messages SMS job ${job.id} sent to ${job.to}.`);
+  } catch (error) {
+    await retryOrFailGoogleMessagesJob(currentMongoDb, job, error, {
+      retryable: error?.retryable !== false,
+      deliveryStarted,
+    });
+    console.error(`Google Messages SMS job ${job.id} failed:`, error);
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+
+async function pollGoogleMessagesJobs() {
+  if (gmQueueBusy) return;
+  gmQueueBusy = true;
+  let nextDelayMs = gmQueueIdleDelayMs;
+  try {
+    const currentMongoDb = activeMongoDb();
+    const claimed = await claimNextGoogleMessagesJob(
+      currentMongoDb,
+      process.env.WHATSAPP_WORKER_ID || `gm-${process.pid}`,
+    );
+    if (claimed?.job) {
+      gmQueueIdleDelayMs = 2500;
+      await processGoogleMessagesJob(claimed.job);
+      nextDelayMs = 1500;
+    } else if (typeof claimed?.nextWaitMs === "number") {
+      gmQueueIdleDelayMs = 2500;
+      nextDelayMs = Math.max(1000, Math.min(claimed.nextWaitMs + 300, 30_000));
+    } else {
+      gmQueueIdleDelayMs = Math.min(30000, gmQueueIdleDelayMs + 5000);
+      nextDelayMs = gmQueueIdleDelayMs;
+    }
+  } catch (error) {
+    gmQueueIdleDelayMs = Math.min(30000, gmQueueIdleDelayMs + 5000);
+    nextDelayMs = gmQueueIdleDelayMs;
+    console.error("Google Messages queue polling failed:", error);
+  } finally {
+    gmQueueBusy = false;
+    scheduleNextGoogleMessagesPoll(nextDelayMs);
   }
 }
 
 const app = express();
+app.set("trust proxy", 1);
 app.disable("x-powered-by");
 app.use((request, response, next) => {
   const origin = request.get("origin");
@@ -317,6 +793,20 @@ app.use("/api/whatsapp", rateLimit({
   legacyHeaders: false,
   message: { error: "WhatsApp service rate limit reached." },
 }));
+app.use("/api/instagram", rateLimit({
+  windowMs: 60 * 1000,
+  limit: 200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Instagram service rate limit reached." },
+}));
+app.use("/api/google-messages", rateLimit({
+  windowMs: 60 * 1000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Google Messages SMS service rate limit reached." },
+}));
 
 app.get("/health", (_request, response) => {
   response.json({ ok: true });
@@ -324,22 +814,60 @@ app.get("/health", (_request, response) => {
 
 app.get("/api/whatsapp/status", async (request, response) => {
   try {
-    const uid = await authenticatedUid(request);
+    const uid =
+      hasValidApiKey(request) &&
+      typeof request.query?.userId === "string" &&
+      request.query.userId.trim()
+        ? request.query.userId.trim()
+        : await authenticatedUid(request);
     if (request.query.retry === "1") {
       await resetWhatsAppClient(uid);
     }
 
     let runtime = clients.get(uid);
-    const hasRemoteSession = await mongoStore.sessionExists({
-      session: remoteSessionName(uid),
-    });
-    const shouldRestore = request.query.restore === "1" && hasRemoteSession;
     if (
-      request.query.start === "1" ||
-      request.query.retry === "1" ||
-      shouldRestore
+      runtime &&
+      (runtime.state === "starting" || runtime.state === "reconnecting") &&
+      !runtime.reconnectingScheduled &&
+      runtime.lastAttemptAt &&
+      Date.now() - runtime.lastAttemptAt > WA_STUCK_RECOVERY_MS
     ) {
-      runtime ||= createWhatsAppClient(uid);
+      console.warn(`Resetting wedged WhatsApp runtime (${runtime.state}) for ${sessionClientId(uid)}.`);
+      await resetWhatsAppClient(uid);
+      runtime = undefined;
+    }
+    const [hasRemoteSession, linkDoc] = await Promise.all([
+      mongoStore.sessionExists({ session: remoteSessionName(uid) }).catch(() => false),
+      getWhatsAppSessionLink(uid),
+    ]);
+    const sessionPersisted = Boolean(hasRemoteSession || linkDoc?.linked === true);
+    const shouldRestore =
+      request.query.restore === "1" &&
+      sessionPersisted &&
+      linkDoc?.linked !== false;
+    const wantsStart = request.query.start === "1" || request.query.retry === "1";
+
+    if (wantsStart) {
+      if (runtime?.state === "disconnected" || (runtime?.state === "reconnecting" && runtime.reconnectingScheduled)) {
+        await resetWhatsAppClient(uid);
+        runtime = undefined;
+      } else if (runtime) {
+        runtime.qrRequested = true;
+      }
+    } else if (
+      shouldRestore &&
+      runtime?.state === "disconnected" &&
+      (!runtime.lastAttemptAt ||
+        (Number(runtime.reconnectAttempts || 0) < WA_RECONNECT_DELAYS_MS.length
+          ? Date.now() - runtime.lastAttemptAt > 30_000
+          : Date.now() - runtime.lastAttemptAt > 5 * 60_000))
+    ) {
+      await resetWhatsAppClient(uid);
+      runtime = undefined;
+    }
+
+    if (wantsStart || shouldRestore) {
+      runtime ||= createWhatsAppClient(uid, { qrRequested: wantsStart });
     }
 
     runtime ||= {
@@ -362,10 +890,14 @@ app.get("/api/whatsapp/status", async (request, response) => {
           ? "ready"
           : state === "qr"
             ? "qr"
-            : state === "disconnected"
-              ? "disconnected"
-              : "starting",
-      sessionExists: hasRemoteSession,
+            : state === "reconnecting"
+              ? "reconnecting"
+              : state === "disconnected"
+                ? "disconnected"
+                : "starting",
+      sessionExists: sessionPersisted,
+      linked: Boolean(linkDoc?.linked === true || (hasRemoteSession && state !== "qr")),
+      phoneNumber: linkDoc?.phoneNumber || runtime.phoneNumber || null,
       qrDataUrl: runtime.qrDataUrl || null,
       error: runtime.error || null,
     });
@@ -378,6 +910,29 @@ app.get("/api/whatsapp/status", async (request, response) => {
           : status === 503
             ? "Firebase token verification is temporarily unavailable."
             : "WhatsApp status could not be loaded.",
+    });
+  }
+});
+
+app.post("/api/whatsapp/disconnect", async (request, response) => {
+  try {
+    let uid = null;
+    if (hasValidApiKey(request) && typeof request.body?.userId === "string" && request.body.userId.trim()) {
+      uid = request.body.userId.trim();
+    } else {
+      uid = await authenticatedUid(request);
+    }
+    await unlinkWhatsAppClient(uid);
+    return response.json({
+      disconnected: true,
+      state: "disconnected",
+      linked: false,
+      sessionExists: false,
+    });
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    return response.status(status).json({
+      error: error?.message || "WhatsApp could not be unlinked.",
     });
   }
 });
@@ -405,6 +960,19 @@ app.post("/api/whatsapp/send", async (request, response) => {
   }
 
   try {
+    const currentMongoDb = activeMongoDb();
+    if (currentMongoDb) {
+      const result = await enqueueWhatsAppJobMongo(currentMongoDb, {
+        userId,
+        leadId,
+        message,
+        idempotencyKey,
+        normalizeNumber,
+      });
+      scheduleNextWhatsAppPoll(200);
+      return response.status(202).json(result);
+    }
+
     const jobId = whatsappJobId(userId, idempotencyKey);
     const jobRef = db.collection("whatsapp_send_jobs").doc(jobId);
     const userRef = db.collection("users").doc(userId);
@@ -424,7 +992,12 @@ app.post("/api/whatsapp/send", async (request, response) => {
         if (jobSnapshot.get("payloadHash") !== payloadHash) {
           throw httpError("Idempotency key was already used for a different message.", 409, false);
         }
-        return { jobId, status: jobSnapshot.get("status"), attemptCount: jobSnapshot.get("attemptCount") || 0 };
+        return {
+          jobId,
+          status: jobSnapshot.get("status"),
+          attemptCount: jobSnapshot.get("attemptCount") || 0,
+          reused: true,
+        };
       }
       if (!userSnapshot.exists) throw httpError("User account was not found.", 404, false);
       if (!savedSnapshot.exists || !savedSnapshot.get("purchasedAt")) {
@@ -446,6 +1019,7 @@ app.post("/api/whatsapp/send", async (request, response) => {
             jobId: activeSnapshot.id,
             status: activeSnapshot.get("status"),
             attemptCount: activeSnapshot.get("attemptCount") || 0,
+            reused: true,
           };
         }
       }
@@ -483,8 +1057,9 @@ app.post("/api/whatsapp/send", async (request, response) => {
         contactCount: contactCount + 1,
         updatedAt: now,
       }, { merge: true });
-      return { jobId, status: "queued", attemptCount: 0 };
+      return { jobId, status: "queued", attemptCount: 0, reused: false };
     });
+    scheduleNextWhatsAppPoll(200);
     return response.status(202).json(result);
   } catch (error) {
     const status = Number(error?.status) || 500;
@@ -502,6 +1077,25 @@ app.get("/api/whatsapp/jobs/:jobId", async (request, response) => {
     return response.status(400).json({ error: "A valid userId and jobId are required." });
   }
   try {
+    const currentMongoDb = activeMongoDb();
+    if (currentMongoDb) {
+      const mongoJob = await currentMongoDb.collection("whatsapp_send_jobs").findOne({ _id: jobId }).catch(() => null);
+      if (mongoJob) {
+        if (mongoJob.userId !== userId) {
+          return response.status(404).json({ error: "WhatsApp job was not found." });
+        }
+        response.setHeader("Cache-Control", "no-store");
+        return response.json({
+          jobId: mongoJob.id || mongoJob._id || jobId,
+          status: mongoJob.status,
+          attemptCount: mongoJob.attemptCount || 0,
+          error: mongoJob.error || null,
+          createdAt: mongoJob.createdAt ? new Date(mongoJob.createdAt).toISOString() : null,
+          finishedAt: mongoJob.finishedAt ? new Date(mongoJob.finishedAt).toISOString() : null,
+        });
+      }
+    }
+
     const snapshot = await db.collection("whatsapp_send_jobs").doc(jobId).get();
     if (!snapshot.exists || snapshot.get("userId") !== userId) {
       return response.status(404).json({ error: "WhatsApp job was not found." });
@@ -522,6 +1116,412 @@ app.get("/api/whatsapp/jobs/:jobId", async (request, response) => {
   }
 });
 
+app.post("/api/instagram/login", async (request, response) => {
+  if (!hasValidApiKey(request)) {
+    return response.status(401).json({ error: "Unauthorized." });
+  }
+  const { userId, loginId, password, twoFactorCode, checkTwoFactorApproval, fallbackHandle } = request.body || {};
+  if (typeof userId !== "string" || !userId || typeof loginId !== "string" || !loginId.trim()) {
+    return response.status(400).json({ error: "userId and Instagram login ID are required." });
+  }
+  if (!twoFactorCode && !checkTwoFactorApproval && (typeof password !== "string" || !password)) {
+    return response.status(400).json({ error: "Instagram password is required." });
+  }
+  try {
+    const result = await loginInstagramAccount({
+      uid: userId,
+      authRoot: authPath,
+      mongoose,
+      loginId: loginId.trim(),
+      password: typeof password === "string" ? password : "",
+      twoFactorCode: typeof twoFactorCode === "string" ? twoFactorCode.trim() : "",
+      checkTwoFactorApproval: Boolean(checkTwoFactorApproval),
+      fallbackHandle: typeof fallbackHandle === "string" ? fallbackHandle.trim() : "",
+    });
+    if (result.requiresTwoFactor) {
+      return response.status(202).json(result);
+    }
+    return response.json(result);
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    return response.status(status).json({
+      error: error?.message || "Instagram login could not be completed.",
+      authState: error?.authState || "disconnected",
+      ...(error?.requiresTwoFactor ? { requiresTwoFactor: true } : {}),
+    });
+  }
+});
+
+app.post("/api/instagram/session", async (request, response) => {
+  if (!hasValidApiKey(request)) {
+    return response.status(401).json({ error: "Unauthorized." });
+  }
+  const { userId, sessionCookie, fallbackHandle } = request.body || {};
+  if (typeof userId !== "string" || !userId || typeof sessionCookie !== "string" || !sessionCookie.trim()) {
+    return response.status(400).json({ error: "userId and Instagram session cookie are required." });
+  }
+  try {
+    const result = await connectInstagramWithCookies({
+      uid: userId,
+      authRoot: authPath,
+      mongoose,
+      sessionCookie: sessionCookie.trim(),
+      fallbackHandle: typeof fallbackHandle === "string" ? fallbackHandle.trim() : "",
+    });
+    return response.json(result);
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    return response.status(status).json({
+      error: error?.message || "Instagram session cookie could not be verified.",
+      authState: error?.authState || "disconnected",
+    });
+  }
+});
+
+app.post("/api/instagram/disconnect", async (request, response) => {
+  if (!hasValidApiKey(request)) {
+    return response.status(401).json({ error: "Unauthorized." });
+  }
+  const { userId } = request.body || {};
+  if (typeof userId !== "string" || !userId) {
+    return response.status(400).json({ error: "userId is required." });
+  }
+  try {
+    await disconnectInstagramSession({ uid: userId, authRoot: authPath, mongoose });
+    return response.json({ disconnected: true });
+  } catch (error) {
+    return response.status(500).json({ error: error?.message || "Instagram session could not be disconnected." });
+  }
+});
+
+app.post("/api/instagram/follow", async (request, response) => {
+  if (!hasValidApiKey(request)) {
+    return response.status(401).json({ error: "Unauthorized." });
+  }
+  const { userId, leadId, target, idempotencyKey } = request.body || {};
+  const targetHandle = sanitizeTargetHandle(target);
+  if (
+    typeof userId !== "string" ||
+    !userId ||
+    typeof leadId !== "string" ||
+    !leadId.trim() ||
+    leadId.length > 1500 ||
+    leadId.includes("/") ||
+    !targetHandle ||
+    typeof idempotencyKey !== "string" ||
+    !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)
+  ) {
+    return response.status(400).json({ error: "A valid userId, purchased lead, Instagram handle, and idempotency key are required." });
+  }
+  try {
+    const igCol = mongoose.connection?.db?.collection("instagram_sessions");
+    const sessionDoc = igCol ? await igCol.findOne({ _id: userId }).catch(() => null) : null;
+    if (!sessionDoc || sessionDoc.linked !== true) {
+      return response.status(409).json({
+        error: "Connect your Instagram ID and password in Settings → Integrations before queuing follows.",
+        code: "INSTAGRAM_NOT_CONNECTED",
+      });
+    }
+
+    const result = await enqueueInstagramFollowJob(db, {
+      userId,
+      leadId: leadId.trim(),
+      targetHandle,
+      targetUrl: `https://www.instagram.com/${targetHandle}/`,
+      idempotencyKey,
+      dailyLimit: DAILY_INSTAGRAM_FOLLOW_LIMIT,
+      mongoDb: activeMongoDb(),
+    });
+    scheduleNextInstagramPoll(250);
+    return response.status(202).json(result);
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    return response.status(status).json({
+      error: error?.message || "Instagram follow job could not be queued.",
+      ...(error?.code ? { code: error.code } : {}),
+    });
+  }
+});
+
+app.get("/api/instagram/jobs/:jobId", async (request, response) => {
+  if (!hasValidApiKey(request)) {
+    return response.status(401).json({ error: "Unauthorized." });
+  }
+  const { jobId } = request.params;
+  const userId = request.query.userId;
+  if (!/^[a-f\d]{64}$/i.test(jobId) || typeof userId !== "string" || !userId) {
+    return response.status(400).json({ error: "A valid userId and jobId are required." });
+  }
+  try {
+    const currentMongoDb = activeMongoDb();
+    if (currentMongoDb) {
+      const mongoJob = await currentMongoDb.collection("instagram_follow_jobs").findOne({ _id: jobId }).catch(() => null);
+      if (mongoJob) {
+        if (mongoJob.userId !== userId) {
+          return response.status(404).json({ error: "Instagram follow job was not found." });
+        }
+        response.setHeader("Cache-Control", "no-store");
+        return response.json({
+          jobId: mongoJob.id || mongoJob._id || jobId,
+          leadId: mongoJob.leadId,
+          targetHandle: mongoJob.targetHandle,
+          status: mongoJob.status,
+          followState: mongoJob.followState || null,
+          attemptCount: mongoJob.attemptCount || 0,
+          error: mongoJob.error || null,
+          nextAttemptAt: mongoJob.nextAttemptAt ? new Date(mongoJob.nextAttemptAt).toISOString() : null,
+          finishedAt: mongoJob.finishedAt ? new Date(mongoJob.finishedAt).toISOString() : null,
+        });
+      }
+    }
+
+    const snapshot = await db.collection("instagram_follow_jobs").doc(jobId).get();
+    if (!snapshot.exists || snapshot.get("userId") !== userId) {
+      return response.status(404).json({ error: "Instagram follow job was not found." });
+    }
+    const job = snapshot.data() || {};
+    response.setHeader("Cache-Control", "no-store");
+    return response.json({
+      jobId: snapshot.id,
+      leadId: job.leadId,
+      targetHandle: job.targetHandle,
+      status: job.status,
+      followState: job.followState || null,
+      attemptCount: job.attemptCount || 0,
+      error: job.error || null,
+      nextAttemptAt: job.nextAttemptAt?.toDate?.().toISOString() || null,
+      finishedAt: job.finishedAt?.toDate?.().toISOString() || null,
+    });
+  } catch (error) {
+    console.error("Instagram job status lookup failed:", error);
+    return response.status(500).json({ error: "Instagram job status could not be loaded." });
+  }
+});
+
+app.get("/api/google-messages/status", async (request, response) => {
+  try {
+    let uid = null;
+    if (hasValidApiKey(request) && typeof request.query.userId === "string" && request.query.userId.trim()) {
+      uid = request.query.userId.trim();
+    } else {
+      uid = await authenticatedUid(request);
+    }
+    const currentMongoDb = activeMongoDb();
+    const retry = request.query.retry === "1";
+    const wantsStart = request.query.start === "1" || retry;
+    const linkDoc = await gmManager.getSessionLinkDoc(uid);
+    const shouldRestore = request.query.restore === "1" && Boolean(linkDoc?.linked);
+
+    let runtime = gmManager.clients.get(uid);
+    if (wantsStart || shouldRestore) {
+      runtime = await gmManager.startOrRestoreClient(uid, {
+        qrRequested: wantsStart,
+        retry,
+      });
+    }
+
+    const summary = currentMongoDb
+      ? await getGoogleMessagesSummaryMongo(currentMongoDb, uid)
+      : { linked: Boolean(linkDoc?.linked), dailyLimit: DAILY_GOOGLE_MESSAGES_LIMIT, usedToday: 0, remainingToday: DAILY_GOOGLE_MESSAGES_LIMIT, queuedCount: 0, nextSmsAt: null };
+
+    const state = runtime?.state || "disconnected";
+    response.setHeader("Cache-Control", "no-store");
+    return response.json({
+      status: state === "ready" ? "connected" : state === "disconnected" ? "disconnected" : "connecting",
+      state,
+      linked: Boolean(linkDoc?.linked || state === "ready"),
+      sessionExists: Boolean(linkDoc?.linked || runtime),
+      phoneLabel: linkDoc?.phoneLabel || runtime?.phoneLabel || null,
+      qrDataUrl: runtime?.qrDataUrl || null,
+      authStep: runtime?.authStep || null,
+      authPrompt: runtime?.authPrompt || null,
+      hasCodeInput: Boolean(runtime?.hasCodeInput),
+      error: runtime?.error || null,
+      dailyLimit: summary.dailyLimit,
+      usedToday: summary.usedToday,
+      remainingToday: summary.remainingToday,
+      queuedCount: summary.queuedCount,
+      nextSmsAt: summary.nextSmsAt,
+    });
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    return response.status(status).json({
+      error: status === 401 ? "Authentication failed." : "Google Messages status could not be loaded.",
+    });
+  }
+});
+
+app.post("/api/google-messages/auth", async (request, response) => {
+  try {
+    let uid = null;
+    if (hasValidApiKey(request) && typeof request.body?.userId === "string" && request.body.userId.trim()) {
+      uid = request.body.userId.trim();
+    } else {
+      uid = await authenticatedUid(request);
+    }
+    const currentMongoDb = activeMongoDb();
+    const { email, password, code, reset } = request.body || {};
+    const runtime = await gmManager.submitGoogleAuthStep(uid, {
+      email: typeof email === "string" ? email : "",
+      password: typeof password === "string" ? password : "",
+      code: typeof code === "string" ? code : "",
+      reset: Boolean(reset),
+    });
+    const linkDoc = await gmManager.getSessionLinkDoc(uid);
+    const summary = currentMongoDb
+      ? await getGoogleMessagesSummaryMongo(currentMongoDb, uid)
+      : { linked: Boolean(linkDoc?.linked), dailyLimit: DAILY_GOOGLE_MESSAGES_LIMIT, usedToday: 0, remainingToday: DAILY_GOOGLE_MESSAGES_LIMIT, queuedCount: 0, nextSmsAt: null };
+    const state = runtime?.state || "disconnected";
+    response.setHeader("Cache-Control", "no-store");
+    return response.json({
+      status: state === "ready" ? "connected" : state === "disconnected" ? "disconnected" : "connecting",
+      state,
+      linked: Boolean(linkDoc?.linked || state === "ready"),
+      sessionExists: Boolean(linkDoc?.linked || runtime),
+      phoneLabel: linkDoc?.phoneLabel || runtime?.phoneLabel || null,
+      qrDataUrl: runtime?.qrDataUrl || null,
+      authStep: runtime?.authStep || null,
+      authPrompt: runtime?.authPrompt || null,
+      hasCodeInput: Boolean(runtime?.hasCodeInput),
+      error: runtime?.error || null,
+      dailyLimit: summary.dailyLimit,
+      usedToday: summary.usedToday,
+      remainingToday: summary.remainingToday,
+      queuedCount: summary.queuedCount,
+      nextSmsAt: summary.nextSmsAt,
+    });
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    return response.status(status).json({
+      error: error?.message || "Google Messages sign-in step failed.",
+    });
+  }
+});
+
+app.post("/api/google-messages/disconnect", async (request, response) => {
+  try {
+    let uid = null;
+    if (hasValidApiKey(request) && typeof request.body?.userId === "string" && request.body.userId.trim()) {
+      uid = request.body.userId.trim();
+    } else {
+      uid = await authenticatedUid(request);
+    }
+    await gmManager.disconnect(uid);
+    return response.json({
+      disconnected: true,
+      state: "disconnected",
+      linked: false,
+    });
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    return response.status(status).json({
+      error: error?.message || "Google Messages could not be disconnected.",
+    });
+  }
+});
+
+app.get("/api/google-messages/summary", async (request, response) => {
+  if (!hasValidApiKey(request)) {
+    return response.status(401).json({ error: "Unauthorized." });
+  }
+  const userId = typeof request.query.userId === "string" ? request.query.userId.trim() : "";
+  if (!userId) {
+    return response.status(400).json({ error: "userId is required." });
+  }
+  try {
+    const currentMongoDb = activeMongoDb();
+    if (!currentMongoDb) {
+      return response.status(503).json({ error: "Database is temporarily unreachable." });
+    }
+    const summary = await getGoogleMessagesSummaryMongo(currentMongoDb, userId);
+    return response.json(summary, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return response.status(500).json({ error: "Google Messages SMS quota could not be loaded." });
+  }
+});
+
+app.post("/api/google-messages/send", async (request, response) => {
+  if (!hasValidApiKey(request)) {
+    return response.status(401).json({ error: "Unauthorized." });
+  }
+  const { userId, leadId, to, message, idempotencyKey } = request.body || {};
+  const normalizedTo = normalizeGoogleSmsPhone(to);
+  if (
+    typeof userId !== "string" ||
+    !userId ||
+    typeof leadId !== "string" ||
+    !leadId.trim() ||
+    leadId.length > 1500 ||
+    leadId.includes("/") ||
+    !normalizedTo ||
+    typeof message !== "string" ||
+    message.trim().length < 2 ||
+    message.length > 1600 ||
+    typeof idempotencyKey !== "string" ||
+    !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)
+  ) {
+    return response.status(400).json({
+      error: "A valid userId, leadId, phone number, message, and idempotency key are required.",
+    });
+  }
+  try {
+    const currentMongoDb = activeMongoDb();
+    const result = await enqueueGoogleMessagesJob(currentMongoDb, {
+      userId,
+      leadId: leadId.trim(),
+      to: normalizedTo,
+      message: message.trim(),
+      idempotencyKey,
+      dailyLimit: DAILY_GOOGLE_MESSAGES_LIMIT,
+    });
+    scheduleNextGoogleMessagesPoll(250);
+    return response.status(202).json({
+      ...result,
+      to: normalizedTo,
+      provider: "google_messages",
+    });
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    return response.status(status).json({
+      error: error?.message || "Google Messages SMS could not be queued.",
+      ...(error?.code ? { code: error.code } : {}),
+    });
+  }
+});
+
+app.get("/api/google-messages/jobs/:jobId", async (request, response) => {
+  if (!hasValidApiKey(request)) {
+    return response.status(401).json({ error: "Unauthorized." });
+  }
+  const { jobId } = request.params;
+  const userId = request.query.userId;
+  if (!/^[a-f\d]{64}$/i.test(jobId) || typeof userId !== "string" || !userId) {
+    return response.status(400).json({ error: "A valid userId and jobId are required." });
+  }
+  try {
+    const currentMongoDb = activeMongoDb();
+    const mongoJob = currentMongoDb
+      ? await currentMongoDb.collection("google_messages_jobs").findOne({ _id: jobId }).catch(() => null)
+      : null;
+    if (!mongoJob || mongoJob.userId !== userId) {
+      return response.status(404).json({ error: "Google Messages SMS job was not found." });
+    }
+    response.setHeader("Cache-Control", "no-store");
+    return response.json({
+      jobId: mongoJob.id || mongoJob._id || jobId,
+      leadId: mongoJob.leadId,
+      to: mongoJob.to,
+      status: mongoJob.status,
+      attemptCount: mongoJob.attemptCount || 0,
+      error: mongoJob.error || null,
+      nextAttemptAt: mongoJob.nextAttemptAt ? new Date(mongoJob.nextAttemptAt).toISOString() : null,
+      finishedAt: mongoJob.finishedAt ? new Date(mongoJob.finishedAt).toISOString() : null,
+    });
+  } catch {
+    return response.status(500).json({ error: "Google Messages SMS job status could not be loaded." });
+  }
+});
+
 app.use((error, _request, response, _next) => {
   if (error instanceof SyntaxError && "body" in error) {
     return response.status(400).json({ error: "Request body must contain valid JSON." });
@@ -532,35 +1532,117 @@ app.use((error, _request, response, _next) => {
 
 let server;
 
+async function restoreLinkedWhatsAppSessionsOnBoot() {
+  try {
+    const col = whatsappSessionsCollection();
+    if (!col) return;
+    const linkedDocs = await col
+      .find({ linked: true })
+      .sort({ lastConnectedAt: -1, updatedAt: -1 })
+      .limit(MAX_BOOT_RESTORE_SESSIONS)
+      .toArray();
+    if (!linkedDocs.length) return;
+    console.info(`Auto-restoring ${linkedDocs.length} linked WhatsApp session(s)...`);
+    linkedDocs.forEach((doc, index) => {
+      if (!doc?.uid || clients.has(doc.uid)) return;
+      const timer = setTimeout(() => {
+        if (!clients.has(doc.uid)) {
+          createWhatsAppClient(doc.uid, { qrRequested: false });
+        }
+      }, index * 2000);
+      timer.unref?.();
+    });
+  } catch (error) {
+    console.warn("WhatsApp boot auto-restore warning:", error?.message || error);
+  }
+}
+
+function startWhatsAppWatchdog() {
+  if (watchdogTimer) clearInterval(watchdogTimer);
+  watchdogTimer = setInterval(() => {
+    void (async () => {
+      for (const stuckUid of findStuckWhatsAppUids(clients.entries(), Date.now(), WA_STUCK_RECOVERY_MS)) {
+        console.warn(`Watchdog detected stuck WhatsApp startup for ${sessionClientId(stuckUid)}; resetting.`);
+        const stuckRuntime = clients.get(stuckUid);
+        if (!stuckRuntime || stuckRuntime.manualUnlink) continue;
+        await destroyClientInstance(stuckRuntime);
+        if (clients.get(stuckUid) === stuckRuntime && !stuckRuntime.manualUnlink) {
+          stuckRuntime.state = "disconnected";
+          stuckRuntime.qrDataUrl = null;
+          stuckRuntime.error = "WhatsApp session startup timed out. Click Connect WhatsApp or Retry to reconnect.";
+        }
+      }
+      for (const [uid, runtime] of clients.entries()) {
+        if (!runtime || runtime.manualUnlink || runtime.state !== "connected" || !runtime.client) continue;
+        const browserAlive = runtime.client.pupBrowser?.isConnected?.() !== false;
+        if (!browserAlive) {
+          console.warn(`Watchdog detected dead WhatsApp browser for ${sessionClientId(uid)}; reconnecting.`);
+          void scheduleWhatsAppAutoReconnect(uid, "WhatsApp browser restarted unexpectedly. Reconnecting.");
+          continue;
+        }
+        const waState = await Promise.race([
+          runtime.client.getState().catch(() => null),
+          new Promise((resolve) => setTimeout(() => resolve("CHECK_TIMEOUT"), 8000)),
+        ]);
+        if (
+          waState &&
+          waState !== "CHECK_TIMEOUT" &&
+          !["CONNECTED", "OPENING", "PAIRING", "CONFLICT"].includes(waState)
+        ) {
+          console.warn(`Watchdog detected WA state ${waState} for ${sessionClientId(uid)}; reconnecting.`);
+          void scheduleWhatsAppAutoReconnect(uid, "WhatsApp connection state dropped. Reconnecting.");
+        }
+      }
+    })();
+  }, 60_000);
+  watchdogTimer.unref?.();
+}
+
 async function startServer() {
   await mongoose.connect(mongoUri, { dbName: mongoDb });
   console.info("WhatsApp session store connected to MongoDB.");
-  queueTimer = setInterval(() => void pollWhatsAppJobs(), 2000);
-  queueTimer.unref();
+  try {
+    const browserConfig = await resolveWhatsAppPuppeteerConfig();
+    console.info(
+      `WhatsApp Chromium verified (${browserConfig.source}, headless=${browserConfig.headless}) at ${browserConfig.executablePath}.`,
+    );
+  } catch (error) {
+    console.warn("WhatsApp browser startup pre-check failed:", error?.message || error);
+  }
+  void restoreLinkedWhatsAppSessionsOnBoot();
+  void gmManager.restoreLinkedSessionsOnBoot();
+  startWhatsAppWatchdog();
   void pollWhatsAppJobs();
+  void pollInstagramFollowJobs();
+  void pollGoogleMessagesJobs();
   server = app.listen(port, host, () => {
     console.info(`WhatsApp service listening on port ${port}.`);
-    console.info("WhatsApp sessions are backed up to MongoDB.");
-    console.info("WhatsApp sessions will use the bundled Chromium binary.");
-    console.info("WhatsApp send jobs are polled from Firestore.");
+    console.info("WhatsApp, Instagram, and Google Messages sessions/queues are backed by MongoDB.");
   });
 }
 
 async function shutdown(signal) {
-  console.info(`${signal} received; closing WhatsApp sessions.`);
-  if (queueTimer) clearInterval(queueTimer);
+  console.info(`${signal} received; saving and closing WhatsApp sessions.`);
+  if (queueTimer) clearTimeout(queueTimer);
+  if (igQueueTimer) clearTimeout(igQueueTimer);
+  if (gmQueueTimer) clearTimeout(gmQueueTimer);
+  if (watchdogTimer) clearInterval(watchdogTimer);
   if (server) {
     await new Promise((resolve) => server.close(resolve));
   }
-  await Promise.all(
-    [...clients.values()].map((runtime) =>
-      runtime.initialization
-        .then(() => runtime.client?.destroy())
-        .catch((error) => {
-          console.warn("WhatsApp client shutdown failed:", error);
-        }),
-    ),
-  );
+  await Promise.all([
+    gmManager.closeAll(),
+    ...[...clients.values()].map(async (runtime) => {
+      clearWhatsAppReconnectTimer(runtime);
+      if (runtime.state === "connected" && runtime.authStrategy?.safeStoreRemoteSession) {
+        await Promise.race([
+          runtime.authStrategy.safeStoreRemoteSession({ allowAfterDestroy: true }),
+          new Promise((resolve) => setTimeout(resolve, 6000)),
+        ]).catch(() => undefined);
+      }
+      await destroyClientInstance(runtime);
+    }),
+  ]);
   await mongoose.disconnect();
   process.exit(0);
 }

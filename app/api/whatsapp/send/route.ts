@@ -1,9 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
+import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
+import {
+  MAX_WHATSAPP_BATCH_SIZE,
+  executeBatchItems,
+  isValidLeadId,
+  parseBatchRequestItems,
+  resolveBatchIdempotencyKey,
+  type BatchExecutionItemResult,
+} from "../../../../lib/outreach-batch";
+import { recordOutreachEvent } from "../../../../lib/outreach-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
-import { recordSuspiciousActivity } from "../../../../lib/security-activity";
 import { adminServices } from "../../../../lib/firebase-admin";
+
+type WorkerWhatsAppResponse = {
+  jobId?: string;
+  status?: string;
+  attemptCount?: number;
+  reused?: boolean;
+  finishedAt?: string | null;
+  error?: string;
+  code?: string;
+};
+
+type BatchWhatsAppResult = BatchExecutionItemResult & {
+  jobId?: string | null;
+  jobStatus?: string;
+  reused?: boolean;
+};
 
 function whatsappService() {
   const url = process.env.WHATSAPP_SERVER_URL?.trim().replace(/\/+$/, "");
@@ -26,26 +51,61 @@ async function serviceRequest(url: string, apiKey: string, init: RequestInit) {
       cache: "no-store",
     });
   } catch {
-    throw new Error("WhatsApp worker is temporarily unavailable. The message was not queued.");
+    const unavailable = new Error("WhatsApp worker is temporarily unavailable. The message was not queued.");
+    Object.assign(unavailable, { status: 503, code: "WORKER_UNAVAILABLE" });
+    throw unavailable;
   }
-  const result = await response.json().catch(() => ({})) as {
-    jobId?: string;
-    status?: string;
-    attemptCount?: number;
-    error?: string;
-  };
+  const result = (await response.json().catch(() => ({}))) as WorkerWhatsAppResponse;
   if (!response.ok) {
     const error = new Error(result.error || "WhatsApp job could not be queued.");
-    Object.assign(error, { status: response.status });
+    Object.assign(error, {
+      status: response.status,
+      ...(result.code ? { code: result.code } : {}),
+    });
     throw error;
   }
   return result;
 }
 
+async function enqueueWhatsAppLead(params: {
+  db: ReturnType<typeof adminServices>["db"];
+  userId: string;
+  url: string;
+  apiKey: string;
+  leadId: string;
+  message: string;
+  idempotencyKey: string;
+}): Promise<WorkerWhatsAppResponse> {
+  const { db, userId, url, apiKey, leadId, message, idempotencyKey } = params;
+  const result = await serviceRequest(`${url}/api/whatsapp/send`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({
+      userId,
+      leadId,
+      message,
+      idempotencyKey,
+    }),
+  });
+  await recordOutreachEvent(db, {
+    uid: userId,
+    leadId,
+    channel: "whatsapp",
+    status: result.status || "queued",
+    provider: "whatsapp-web",
+    jobId: result.jobId || null,
+    savedFields: {
+      contactStatus: result.status || "queued",
+      contactJobId: result.jobId || null,
+      contactInProgress: !["sent", "complete", "failed"].includes(result.status || ""),
+    },
+  }).catch(() => undefined);
+  return result;
+}
+
 export async function GET(request: NextRequest) {
   try {
-    const user = await requireUser(request);
-    const rate = await enforceFirestoreRateLimit(adminServices().db, `whatsapp-status:${user.uid}`, 120, 60 * 1000);
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`whatsapp-status:${user.uid}`, 600, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "WhatsApp status request limit reached." },
@@ -64,51 +124,168 @@ export async function GET(request: NextRequest) {
     );
     return NextResponse.json(result);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "WhatsApp job status could not be loaded.";
-    const status = error && typeof error === "object" && "status" in error && typeof error.status === "number"
-      ? error.status
-      : message.includes("authorization token") ? 401 : 503;
-    return NextResponse.json({ error: message }, { status });
+    const resolved = resolveApiError(error, "WhatsApp job status could not be loaded.", 503);
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const user = await requireUser(request);
+    const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
-    const durableRate = await enforceFirestoreRateLimit(db, `whatsapp-send:${user.uid}`, 10, 60 * 1000);
+    let durableRate: { allowed: boolean; retryAfter: number };
+    try {
+      durableRate = await enforceFirestoreRateLimit(db, `whatsapp-send:${user.uid}`, 30, 60 * 1000);
+    } catch (error) {
+      if (!isQuotaExceededError(error)) throw error;
+      durableRate = enforceRateLimit(`whatsapp-send:${user.uid}`, 30, 60 * 1000);
+    }
     if (!durableRate.allowed) {
       return NextResponse.json(
         { error: "WhatsApp send rate limit reached. Try again shortly." },
         { status: 429, headers: { "Retry-After": String(durableRate.retryAfter) } },
       );
     }
-    const rate = enforceRateLimit(`whatsapp:${user.uid}`, 20, 24 * 60 * 60 * 1000);
+    const rate = enforceRateLimit(`whatsapp:${user.uid}`, 40, 24 * 60 * 60 * 1000);
     if (!rate.allowed) {
-      const activity = await recordSuspiciousActivity(
-        db,
-        user.uid,
-        4,
-        "Repeated WhatsApp messaging requests",
-      );
-      if (activity.blocked) {
-        return NextResponse.json({ error: "This account is currently blocked." }, { status: 403 });
-      }
       return NextResponse.json(
         { error: "Daily WhatsApp contact limit of 20 leads has been reached." },
         { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
       );
     }
 
-    const body = await request.json().catch(() => ({})) as {
+    const body = (await request.json().catch(() => ({}))) as {
       message?: string;
       leadId?: string;
       idempotencyKey?: string;
+      items?: unknown;
     };
+
+    if (Array.isArray(body.items)) {
+      const parsedBatch = parseBatchRequestItems<
+        Record<string, unknown>,
+        { message: string; idempotencyKey: string }
+      >({
+        rawItems: body.items,
+        maxItems: MAX_WHATSAPP_BATCH_SIZE,
+        channelLabel: "WhatsApp",
+        normalizeItem: (raw) => {
+          const leadId = isValidLeadId(raw.leadId) ? raw.leadId.trim() : "";
+          if (!leadId) {
+            return { ok: false, error: "A purchased lead is required." };
+          }
+          const message = typeof raw.message === "string" ? raw.message.trim() : "";
+          if (!message || message.length > 2000) {
+            return {
+              ok: false,
+              leadId,
+              error: "A message between 1 and 2,000 characters is required.",
+            };
+          }
+          return {
+            ok: true,
+            leadId,
+            value: {
+              message,
+              idempotencyKey: resolveBatchIdempotencyKey(raw.idempotencyKey, "wa", leadId),
+            },
+          };
+        },
+      });
+      if (!parsedBatch.ok) {
+        return NextResponse.json({ error: parsedBatch.error }, { status: parsedBatch.status });
+      }
+
+      const { url, apiKey } = whatsappService();
+      const results = await executeBatchItems<
+        { message: string; idempotencyKey: string },
+        BatchWhatsAppResult
+      >({
+        parsed: parsedBatch.data,
+        concurrency: 1,
+        isFatalStop: (item) =>
+          item.status === 429 ||
+          item.status === 503 ||
+          item.code === "WORKER_UNAVAILABLE" ||
+          item.code === "QUOTA_EXCEEDED" ||
+          item.code === "WHATSAPP_NOT_CONNECTED" ||
+          item.code === "DAILY_WHATSAPP_LIMIT_REACHED",
+        execute: async ({ leadId, value }) => {
+          try {
+            const result = await enqueueWhatsAppLead({
+              db,
+              userId: user.uid,
+              url,
+              apiKey,
+              leadId,
+              message: value.message,
+              idempotencyKey: value.idempotencyKey,
+            });
+            return {
+              leadId,
+              ok: true,
+              status: 202,
+              jobId: result.jobId || null,
+              jobStatus: result.status || "queued",
+              reused: Boolean(result.reused),
+            };
+          } catch (error) {
+            const resolved = resolveApiError(error, "WhatsApp job could not be queued.", 503);
+            return {
+              leadId,
+              ok: false,
+              status: resolved.status,
+              ...(resolved.code ? { code: resolved.code } : {}),
+              error: resolved.error,
+            };
+          }
+        },
+        createSkippedResult: ({ leadId }, blocker) => ({
+          leadId,
+          ok: false,
+          skipped: true,
+          status: blocker.status,
+          ...(blocker.code ? { code: blocker.code } : {}),
+          error: blocker.error,
+        }),
+        createFallbackResult: ({ leadId }) => ({
+          leadId,
+          ok: false,
+          status: 500,
+          error: "WhatsApp job did not return an outcome.",
+        }),
+      });
+
+      const queuedCount = results.filter((item) => item.ok).length;
+      const reusedCount = results.filter((item) => item.ok && item.reused).length;
+      const skippedCount = results.filter((item) => !item.ok && item.skipped).length;
+      const failedCount = results.filter((item) => !item.ok && !item.skipped).length;
+      const firstFailure = results.find((item) => !item.ok);
+      const httpStatus = queuedCount > 0 ? 202 : (firstFailure?.status || 400);
+
+      return NextResponse.json(
+        {
+          batch: true,
+          requestedCount: results.length,
+          queuedCount,
+          reusedCount,
+          skippedCount,
+          failedCount,
+          ...(queuedCount === 0 && firstFailure?.error ? { error: firstFailure.error } : {}),
+          ...(queuedCount === 0 && firstFailure?.code ? { code: firstFailure.code } : {}),
+          results,
+        },
+        { status: httpStatus, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     if (typeof body.message !== "string" || !body.message.trim() || body.message.length > 2000) {
       return NextResponse.json({ error: "A message between 1 and 2,000 characters is required." }, { status: 400 });
     }
-    if (typeof body.leadId !== "string" || !body.leadId.trim() || body.leadId.length > 1500 || body.leadId.includes("/")) {
+    if (!isValidLeadId(body.leadId)) {
       return NextResponse.json({ error: "A purchased lead is required." }, { status: 400 });
     }
     if (typeof body.idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{8,128}$/.test(body.idempotencyKey)) {
@@ -116,21 +293,21 @@ export async function POST(request: NextRequest) {
     }
 
     const { url, apiKey } = whatsappService();
-    const result = await serviceRequest(`${url}/api/whatsapp/send`, apiKey, {
-      method: "POST",
-      body: JSON.stringify({
-        userId: user.uid,
-        leadId: body.leadId.trim(),
-        message: body.message.trim(),
-        idempotencyKey: body.idempotencyKey,
-      }),
+    const result = await enqueueWhatsAppLead({
+      db,
+      userId: user.uid,
+      url,
+      apiKey,
+      leadId: body.leadId.trim(),
+      message: body.message.trim(),
+      idempotencyKey: body.idempotencyKey,
     });
     return NextResponse.json(result, { status: 202 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "WhatsApp job could not be queued.";
-    const status = error && typeof error === "object" && "status" in error && typeof error.status === "number"
-      ? error.status
-      : message.includes("authorization token") ? 401 : 503;
-    return NextResponse.json({ error: message }, { status });
+    const resolved = resolveApiError(error, "WhatsApp job could not be queued.", 503);
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
   }
 }

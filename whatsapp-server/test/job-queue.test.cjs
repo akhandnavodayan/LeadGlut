@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
   claimNextWhatsAppJob,
+  completeWhatsAppJob,
   heartbeatWhatsAppJob,
   markWhatsAppDeliveryStarted,
   retryWhatsAppJob,
@@ -104,6 +105,35 @@ test("pre-delivery failures retry with durable backoff", async () => {
   const reclaimed = await claimNextWhatsAppJob(db, "worker-restart", new Date(now.getTime() + 11000));
   assert.equal(reclaimed.id, "job-3");
   assert.equal(reclaimed.attemptCount, 2);
+});
+
+test("completed sends persist the sent state on the purchased lead", async () => {
+  const db = new FakeFirestore();
+  const now = new Date();
+  db.seed("whatsapp_send_jobs/job-complete", {
+    userId: "alice",
+    leadId: "lead-1",
+    status: "sending",
+    leaseId: "active-lease",
+  });
+  db.seed("users/alice/savedLeads/lead-1", {
+    purchasedAt: new Date(),
+    contactInProgress: true,
+    contactJobId: "job-complete",
+    contactStatus: "sending",
+  });
+
+  assert.equal(await completeWhatsAppJob(db, {
+    id: "job-complete",
+    userId: "alice",
+    leadId: "lead-1",
+    leaseId: "active-lease",
+  }, "message-1", now), true);
+  const saved = db.read("users/alice/savedLeads/lead-1");
+  assert.equal(saved.contactStatus, "sent");
+  assert.equal(saved.contactInProgress, false);
+  assert.equal(saved.contactedAt.getTime(), now.getTime());
+  assert.equal(db.read("whatsapp_send_jobs/job-complete").status, "complete");
 });
 
 test("WhatsApp idempotency keys are stable and user-scoped", () => {

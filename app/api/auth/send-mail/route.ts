@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { isQuotaExceededError } from "../../../../lib/api-errors";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 
@@ -29,13 +30,6 @@ export async function POST(request: NextRequest) {
     request.headers.get("x-real-ip") ||
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     "unknown";
-  const durableRate = await enforceFirestoreRateLimit(adminServices().db, `auth-mail:${ip}`, 5, 60 * 60 * 1000);
-  if (!durableRate.allowed) {
-    return NextResponse.json(
-      { error: "Too many email requests. Please try again later." },
-      { status: 429, headers: { "Retry-After": String(durableRate.retryAfter) } },
-    );
-  }
   const rate = enforceRateLimit(`auth-mail:${ip}`, 5, 60 * 60 * 1000);
   if (!rate.allowed) {
     return NextResponse.json(
@@ -45,6 +39,19 @@ export async function POST(request: NextRequest) {
         headers: { "Retry-After": String(rate.retryAfter) },
       },
     );
+  }
+  try {
+    const durableRate = await enforceFirestoreRateLimit(adminServices().db, `auth-mail:${ip}`, 5, 60 * 60 * 1000);
+    if (!durableRate.allowed) {
+      return NextResponse.json(
+        { error: "Too many email requests. Please try again later." },
+        { status: 429, headers: { "Retry-After": String(durableRate.retryAfter) } },
+      );
+    }
+  } catch (error) {
+    if (!isQuotaExceededError(error)) {
+      console.warn("Auth email durable rate-limit check failed, continuing with in-memory limit:", error);
+    }
   }
 
   let email = "";

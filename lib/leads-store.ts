@@ -1,0 +1,583 @@
+import { adminServices } from "./firebase-admin";
+import {
+  isFirestoreQuotaOpen,
+  isQuotaExceededError,
+  runFirestoreWithGuard,
+} from "./api-errors";
+import { isMongoConfigured, tryMongoCollection } from "./mongo-client";
+import { getOrLoadCached, invalidateCachePrefix } from "./ttl-cache";
+import { loadMongoWalletAccount } from "./wallet-mongo";
+import { isAvailableLead, normalizePhoneToE164 } from "./wallet-ledger";
+
+type FirestoreDb = ReturnType<typeof adminServices>["db"];
+type StoreRecord = Record<string, unknown>;
+
+const ACTIVE_CONTACT_STATUSES = new Set(["queued", "running", "retrying", "sending"]);
+const ACTIVE_FOLLOW_STATUSES = new Set(["queued", "running", "retrying"]);
+const DAILY_INSTAGRAM_FOLLOW_LIMIT = 30;
+
+function toMillis(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === "object") {
+    const obj = value as { toMillis?: () => number; toDate?: () => Date; seconds?: number; _seconds?: number };
+    if (typeof obj.toMillis === "function") return obj.toMillis();
+    if (typeof obj.toDate === "function") return obj.toDate().getTime();
+    if (typeof obj.seconds === "number") return obj.seconds * 1000;
+    if (typeof obj._seconds === "number") return obj._seconds * 1000;
+  }
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === "string" || typeof value === "number") {
+    const ms = new Date(value).getTime();
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  return 0;
+}
+
+function toIsoOrNull(value: unknown): string | null {
+  const ms = toMillis(value);
+  return ms > 0 ? new Date(ms).toISOString() : null;
+}
+
+function cleanStoredPhone(primary: unknown, fallback?: unknown): string | null {
+  for (const candidate of [primary, fallback]) {
+    const direct = normalizePhoneToE164(candidate);
+    if (direct) return direct;
+    if (typeof candidate === "string") {
+      const stripped = candidate.trim().replace(/^tel:/i, "").replace(/^phone\s*:/i, "").trim();
+      const normalized = normalizePhoneToE164(stripped);
+      if (normalized) return normalized;
+    }
+  }
+  return null;
+}
+
+function normalizeAvailableLeadView(lead: StoreRecord) {
+  return {
+    id: String(lead.id || lead._id || ""),
+    name: lead.businessName || lead.name || "Unnamed business",
+    phone: null,
+    category: lead.category || null,
+    status: lead.status || null,
+    work: [lead.category, lead.status].filter(Boolean).join(" · ") || "Business lead",
+    location: lead.city || lead.address || "India",
+    website: null,
+    email: null,
+    instagram: null,
+    contactedAt: null,
+  };
+}
+
+function isAdminProvidedLead(lead: StoreRecord) {
+  return !lead.discoveredByJob || Boolean(lead.importedBy);
+}
+
+export async function listAvailableLeadsWithFallback(db: FirestoreDb, options: { fresh?: boolean } = {}) {
+  if (options.fresh) {
+    invalidateCachePrefix("leads:available");
+  }
+  return getOrLoadCached("leads:available", 15_000, async () => {
+    let mongoDocs: Array<StoreRecord> = [];
+    if (isMongoConfigured()) {
+      const leadsCol = await tryMongoCollection("leads");
+      if (leadsCol) {
+        mongoDocs = await leadsCol
+          .find({
+            isSold: { $ne: true },
+            buyerUid: null,
+            purchasedBy: null,
+            buyerId: null,
+            status: { $in: ["available", "imported", "scraped"] },
+            $or: [
+              { discoveredByJob: { $exists: false } },
+              { discoveredByJob: null },
+              { importedBy: { $exists: true, $ne: null } },
+            ],
+          })
+          .sort({ updatedAt: -1, importedAt: -1, createdAt: -1 })
+          .limit(400)
+          .toArray()
+          .catch(() => []);
+      }
+    }
+
+    if (mongoDocs.length > 0) {
+      const leads = mongoDocs
+        .map((doc) => ({ id: String(doc.id || doc._id), ...doc } as StoreRecord))
+        .filter((lead) => isAvailableLead(lead) && isAdminProvidedLead(lead) && normalizePhoneToE164(lead.phone))
+        .map(normalizeAvailableLeadView);
+      return { leads, source: "mongodb", quotaDegraded: false };
+    }
+
+    if (isFirestoreQuotaOpen()) {
+      return { leads: [], source: "degraded", quotaDegraded: true };
+    }
+
+    let quotaDegraded = false;
+    try {
+      const leadsCollection = db.collection("leads");
+      const activeSnapshot = await runFirestoreWithGuard(
+        () =>
+          leadsCollection
+            .where("status", "in", ["available", "imported", "scraped"])
+            .limit(400)
+            .get(),
+        3500,
+      );
+      const legacySnapshot = activeSnapshot.size < 400
+        ? await runFirestoreWithGuard(() => leadsCollection.limit(100).get(), 3500)
+        : null;
+      const candidateDocuments = new Map([
+        ...activeSnapshot.docs.map((document) => [document.id, document] as const),
+        ...(legacySnapshot?.docs.map((document) => [document.id, document] as const) || []),
+      ]);
+      const rawLeads = [...candidateDocuments.values()]
+        .map((document) => ({ id: document.id, ...document.data() } as StoreRecord))
+        .filter((lead) => isAvailableLead(lead) && isAdminProvidedLead(lead) && normalizePhoneToE164(lead.phone))
+        .sort((a, b) => {
+          const msA = Math.max(toMillis(a.updatedAt), toMillis(a.importedAt), toMillis(a.createdAt));
+          const msB = Math.max(toMillis(b.updatedAt), toMillis(b.importedAt), toMillis(b.createdAt));
+          return msB - msA;
+        });
+
+      if (rawLeads.length > 0 && isMongoConfigured()) {
+        const leadsCol = await tryMongoCollection("leads");
+        if (leadsCol) {
+          void leadsCol.bulkWrite(
+            rawLeads.slice(0, 400).map((lead) => ({
+              updateOne: {
+                filter: { _id: lead.id } as never,
+                update: {
+                  $set: {
+                    ...lead,
+                    updatedAt: new Date(toMillis(lead.updatedAt) || Date.now()),
+                    createdAt: new Date(toMillis(lead.createdAt) || Date.now()),
+                  },
+                },
+                upsert: true,
+              },
+            })),
+            { ordered: false },
+          ).catch(() => undefined);
+        }
+      }
+
+      return {
+        leads: rawLeads.map(normalizeAvailableLeadView),
+        source: "firestore",
+        quotaDegraded: false,
+      };
+    } catch (error) {
+      if (isQuotaExceededError(error) || (error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")) {
+        quotaDegraded = true;
+        return { leads: [], source: "degraded", quotaDegraded };
+      }
+      throw error;
+    }
+  });
+}
+
+export async function listSavedLeadsWithFallback(db: FirestoreDb, uid: string, options: { fresh?: boolean } = {}) {
+  if (options.fresh) {
+    invalidateCachePrefix(`leads:saved:${uid}`);
+  }
+  return getOrLoadCached(`leads:saved:${uid}`, 8_000, async () => {
+    const savedById = new Map<string, StoreRecord>();
+    const ownedById = new Map<string, StoreRecord>();
+    let mongoHasSaved = false;
+
+    if (isMongoConfigured()) {
+      const [savedCol, leadsCol] = await Promise.all([
+        tryMongoCollection("saved_leads"),
+        tryMongoCollection("leads"),
+      ]);
+      if (savedCol) {
+        const docs = await savedCol.find({ userId: uid }).sort({ purchasedAt: -1 }).limit(500).toArray().catch(() => []);
+        if (docs.length > 0) mongoHasSaved = true;
+        for (const doc of docs) {
+          const leadId = String(doc.leadId || doc.id || "").trim();
+          if (leadId) savedById.set(leadId, { ...doc, id: leadId });
+        }
+      }
+      if (leadsCol) {
+        const docs = await leadsCol
+          .find({ $or: [{ buyerUid: uid }, { purchasedBy: uid }, { buyerId: uid }] })
+          .limit(500)
+          .toArray()
+          .catch(() => []);
+        for (const doc of docs) {
+          const leadId = String(doc.id || doc._id || "").trim();
+          if (leadId) ownedById.set(leadId, { ...doc, id: leadId });
+        }
+      }
+    }
+
+    const fsSyncKey = `leads:saved:fssync:${uid}`;
+    let quotaDegraded = isFirestoreQuotaOpen();
+    let shouldQueryFirestore = false;
+    if (!quotaDegraded) {
+      if (!mongoHasSaved) {
+        shouldQueryFirestore = true;
+      } else {
+        let syncDue = false;
+        await getOrLoadCached(fsSyncKey, 300_000, async () => {
+          syncDue = true;
+          return true;
+        });
+        shouldQueryFirestore = syncDue;
+      }
+    }
+    const leadsCollection = db.collection("leads");
+    const userRef = db.collection("users").doc(uid);
+    const savedCollection = userRef.collection("savedLeads");
+
+    if (shouldQueryFirestore) {
+      try {
+        const [savedSnapshot, buyerUidSnapshot, purchasedBySnapshot, buyerIdSnapshot] = await runFirestoreWithGuard(
+          () =>
+            Promise.all([
+              savedCollection.limit(500).get(),
+              leadsCollection.where("buyerUid", "==", uid).limit(500).get(),
+              leadsCollection.where("purchasedBy", "==", uid).limit(500).get(),
+              leadsCollection.where("buyerId", "==", uid).limit(500).get(),
+            ]),
+          3500,
+        );
+
+        for (const snap of [buyerUidSnapshot, purchasedBySnapshot, buyerIdSnapshot]) {
+          for (const doc of snap.docs) {
+            ownedById.set(doc.id, { id: doc.id, ...doc.data(), ...(ownedById.get(doc.id) || {}) });
+          }
+        }
+        for (const doc of savedSnapshot.docs) {
+          savedById.set(doc.id, { ...(savedById.get(doc.id) || {}), id: doc.id, ...doc.data() });
+        }
+      } catch (error) {
+        if (isQuotaExceededError(error) || (error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")) {
+          quotaDegraded = true;
+        } else {
+          throw error;
+        }
+      }
+    }
+
+    const allIds = new Set([...savedById.keys(), ...ownedById.keys()]);
+    const records: Array<StoreRecord & { _sortMs: number }> = [];
+    const mongoSavedBackfill: Array<{ id: string; data: StoreRecord & { _sortMs?: number } }> = [];
+    const backfillBatch = db.batch();
+    let backfillCount = 0;
+
+    for (const id of allIds) {
+      const saved = savedById.get(id);
+      const owned = ownedById.get(id);
+      const purchasedAt = saved?.purchasedAt || saved?.soldAt || owned?.purchasedAt || owned?.soldAt || null;
+      const isPurchasedRecord = Boolean(purchasedAt || owned || saved?.status === "purchased");
+      if (!isPurchasedRecord) continue;
+
+      const phone = cleanStoredPhone(saved?.phone, owned?.phone);
+      const name = saved?.name || saved?.businessName || owned?.businessName || owned?.name || "Unnamed business";
+      const work = saved?.work || [saved?.category || owned?.category, owned?.work].filter(Boolean).join(" · ") || "Business lead";
+      const location = saved?.location || saved?.city || owned?.city || owned?.address || "India";
+      const website = saved?.website || owned?.website || null;
+      const email = saved?.email || owned?.email || null;
+      const instagram = saved?.instagram || owned?.instagram || null;
+      const category = saved?.category || owned?.category || null;
+      const status = saved?.status || owned?.status || "purchased";
+
+      if (owned && (!saved || !saved.purchasedAt || (phone && saved.phone !== phone)) && !quotaDegraded) {
+        if (backfillCount < 450) {
+          backfillBatch.set(savedCollection.doc(id), {
+            id,
+            name,
+            phone,
+            work,
+            location,
+            website,
+            email,
+            instagram,
+            category,
+            status: "purchased",
+            purchasedAt: purchasedAt || owned.updatedAt || owned.createdAt || new Date(),
+          }, { merge: true });
+          backfillCount += 1;
+        }
+      }
+
+      const sortMs = Math.max(
+        toMillis(purchasedAt),
+        toMillis(saved?.updatedAt),
+        toMillis(saved?.createdAt),
+        toMillis(owned?.updatedAt),
+        toMillis(owned?.createdAt),
+      );
+
+      const record = {
+        id,
+        name,
+        phone,
+        work,
+        location,
+        website,
+        email,
+        instagram,
+        category,
+        status,
+        contactedAt: toIsoOrNull(saved?.contactedAt),
+        contactJobId: saved?.contactJobId || null,
+        contactStatus: saved?.contactStatus || null,
+        contactInProgress: saved?.contactInProgress === true,
+        emailedAt: toIsoOrNull(saved?.emailedAt),
+        emailStatus: saved?.emailStatus || null,
+        emailSender: saved?.emailSender || null,
+        smsSentAt: toIsoOrNull(saved?.smsSentAt),
+        smsStatus: saved?.smsStatus || null,
+        smsProvider: saved?.smsProvider || null,
+        instagramFollowedAt: toIsoOrNull(saved?.instagramFollowedAt),
+        instagramJobId: saved?.instagramJobId || null,
+        instagramStatus: saved?.instagramStatus || null,
+        instagramInProgress: saved?.instagramInProgress === true,
+        instagramTargetHandle: saved?.instagramTargetHandle || null,
+        instagramError: saved?.instagramError || null,
+        _sortMs: sortMs,
+      };
+      records.push(record);
+      mongoSavedBackfill.push({
+        id,
+        data: {
+          ...record,
+          userId: uid,
+          leadId: id,
+          purchasedAt: purchasedAt ? new Date(toMillis(purchasedAt) || Date.now()) : new Date(sortMs || Date.now()),
+          updatedAt: new Date(),
+        },
+      });
+    }
+
+    if (backfillCount > 0 && !quotaDegraded && !isFirestoreQuotaOpen()) {
+      await runFirestoreWithGuard(() => backfillBatch.commit(), 3000).catch(() => undefined);
+    }
+
+    if (mongoSavedBackfill.length > 0 && isMongoConfigured()) {
+      const savedCol = await tryMongoCollection("saved_leads");
+      if (savedCol) {
+        void savedCol.bulkWrite(
+          mongoSavedBackfill.map(({ id, data }) => {
+            const cleanData = { ...data };
+            delete cleanData._sortMs;
+            return {
+              updateOne: {
+                filter: { _id: `${uid}:${id}` } as never,
+                update: { $set: cleanData, $setOnInsert: { createdAt: new Date() } },
+                upsert: true,
+              },
+            };
+          }),
+          { ordered: false },
+        ).catch(() => undefined);
+      }
+    }
+
+    // Best-effort reconcile active WhatsApp / IG jobs without failing when quota-limited
+    const jobIdsToCheck = [...new Set(
+      records
+        .filter((record) => record.contactJobId && !record.contactedAt && record.contactStatus !== "sent")
+        .map((record) => String(record.contactJobId)),
+    )];
+    if (jobIdsToCheck.length > 0 && !quotaDegraded && !isFirestoreQuotaOpen()) {
+      const jobRefs = jobIdsToCheck.slice(0, 100).map((jobId) => db.collection("whatsapp_send_jobs").doc(jobId));
+      const jobSnapshots = await runFirestoreWithGuard(() => db.getAll(...jobRefs), 2500).catch(() => []);
+      const jobsById = new Map<string, StoreRecord>();
+      for (const snap of jobSnapshots) {
+        if (snap.exists && snap.get("userId") === uid) {
+          jobsById.set(snap.id, snap.data() || {});
+        }
+      }
+      for (const record of records) {
+        if (!record.contactJobId) continue;
+        const job = jobsById.get(String(record.contactJobId));
+        if (!job) continue;
+        if (job.status === "sent") {
+          record.contactStatus = "sent";
+          record.contactInProgress = false;
+          record.contactedAt = toIsoOrNull(job.sentAt || job.finishedAt) || new Date().toISOString();
+        } else if (job.status === "failed") {
+          record.contactStatus = "failed";
+          record.contactInProgress = false;
+          record.contactJobId = null;
+        } else if (job.status === "uncertain") {
+          record.contactStatus = "uncertain";
+          record.contactInProgress = false;
+        } else if (ACTIVE_CONTACT_STATUSES.has(String(job.status || ""))) {
+          record.contactStatus = job.status;
+          record.contactInProgress = true;
+        }
+      }
+    }
+
+    const followJobIdsToCheck = [...new Set(
+      records
+        .filter((record) => record.instagramJobId && !record.instagramFollowedAt && record.instagramStatus !== "followed" && record.instagramStatus !== "requested")
+        .map((record) => String(record.instagramJobId)),
+    )];
+    if (followJobIdsToCheck.length > 0 && !quotaDegraded && !isFirestoreQuotaOpen()) {
+      const igJobRefs = followJobIdsToCheck.slice(0, 100).map((jobId) => db.collection("instagram_follow_jobs").doc(jobId));
+      const igJobSnapshots = await runFirestoreWithGuard(() => db.getAll(...igJobRefs), 2500).catch(() => []);
+      const igJobsById = new Map<string, StoreRecord>();
+      for (const snap of igJobSnapshots) {
+        if (snap.exists && snap.get("userId") === uid) {
+          igJobsById.set(snap.id, snap.data() || {});
+        }
+      }
+      for (const record of records) {
+        if (!record.instagramJobId) continue;
+        const igJob = igJobsById.get(String(record.instagramJobId));
+        if (!igJob) continue;
+        if (igJob.status === "complete") {
+          record.instagramStatus = igJob.followState === "requested" ? "requested" : "followed";
+          record.instagramInProgress = false;
+          record.instagramFollowedAt = toIsoOrNull(igJob.followedAt || igJob.finishedAt) || new Date().toISOString();
+          record.instagramError = null;
+        } else if (igJob.status === "failed") {
+          record.instagramStatus = "failed";
+          record.instagramInProgress = false;
+          record.instagramError = igJob.error || null;
+        } else if (ACTIVE_FOLLOW_STATUSES.has(String(igJob.status || ""))) {
+          record.instagramStatus = igJob.status;
+          record.instagramInProgress = true;
+        }
+      }
+    }
+
+    const day = new Date().toISOString().slice(0, 10);
+    const mongoAccount = await loadMongoWalletAccount(uid).catch(() => null);
+    const userSnap =
+      mongoAccount?.instagramFollowDay !== undefined || quotaDegraded || isFirestoreQuotaOpen()
+        ? null
+        : await runFirestoreWithGuard(() => userRef.get(), 2500).catch(() => null);
+    const userData = (userSnap?.data() || mongoAccount || {}) as Record<string, unknown>;
+    const usedToday = userData.instagramFollowDay === day ? Number(userData.instagramFollowCount ?? 0) : 0;
+    const queuedFollowCount = records.filter(
+      (record) => ACTIVE_FOLLOW_STATUSES.has(String(record.instagramStatus || "")) || record.instagramInProgress,
+    ).length;
+
+    records.sort((a, b) => b._sortMs - a._sortMs);
+    return {
+      leads: records.map((record) => {
+        const cleanLead: StoreRecord & { _sortMs?: number } = { ...record };
+        delete cleanLead._sortMs;
+        return cleanLead;
+      }),
+      quotaDegraded,
+      instagramQuota: {
+        usedToday,
+        dailyLimit: DAILY_INSTAGRAM_FOLLOW_LIMIT,
+        remainingToday: Math.max(0, DAILY_INSTAGRAM_FOLLOW_LIMIT - usedToday),
+        queuedCount: queuedFollowCount,
+        nextFollowAt: toIsoOrNull(userData.nextInstagramFollowAt),
+      },
+    };
+  });
+}
+
+export async function importAdminLeadsToStores(
+  db: FirestoreDb,
+  rawLeads: Array<Record<string, unknown>>,
+  adminEmail: string | null | undefined,
+  now = new Date(),
+) {
+  const candidates = rawLeads
+    .filter((lead) => lead && typeof lead === "object")
+    .slice(0, 500);
+  if (!candidates.length) {
+    throw new Error("Add at least one lead to import.");
+  }
+
+  const batch = db.batch();
+  const normalizedDocs: Array<{ id: string; payload: Record<string, unknown> }> = [];
+  let skippedCount = 0;
+
+  for (const source of candidates) {
+    const businessName = String(source.businessName || source.name || "").trim().slice(0, 500);
+    const normalizedPhone = normalizePhoneToE164(source.phone);
+    if (!businessName || !normalizedPhone) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const ref = db.collection("leads").doc();
+    const rawStatus = String(source.status || "").trim().slice(0, 100).toLowerCase();
+    const status = rawStatus === "imported" || rawStatus === "available" ? rawStatus : "available";
+    const imported = Object.fromEntries(
+      ["address", "city", "category", "website", "email", "instagram"]
+        .filter((key) => source[key] !== undefined && String(source[key] || "").trim() !== "")
+        .map((key) => [key, String(source[key] || "").trim().slice(0, 500)]),
+    );
+    const payload: Record<string, unknown> = {
+      ...imported,
+      id: ref.id,
+      businessName,
+      name: businessName,
+      phone: normalizedPhone,
+      status,
+      buyerUid: null,
+      purchasedBy: null,
+      buyerId: null,
+      isSold: false,
+      price: 1,
+      pricePaise: 100,
+      source: String(source.source || "").trim().slice(0, 100) || "admin",
+      createdAt: now,
+      updatedAt: now,
+      importedAt: now,
+      importedBy: adminEmail || "admin",
+    };
+
+    batch.set(ref, payload);
+    normalizedDocs.push({ id: ref.id, payload });
+  }
+
+  if (!normalizedDocs.length) {
+    throw new Error("No valid leads with business name and valid Indian mobile (+91) phone number were found.");
+  }
+
+  let savedInMongo = false;
+  if (isMongoConfigured()) {
+    const leadsCol = await tryMongoCollection("leads");
+    if (leadsCol) {
+      await leadsCol.bulkWrite(
+        normalizedDocs.map(({ id, payload }) => ({
+          updateOne: {
+            filter: { _id: id } as never,
+            update: { $set: payload },
+            upsert: true,
+          },
+        })),
+        { ordered: false },
+      );
+      savedInMongo = true;
+    }
+  }
+
+  let savedInFirestore = false;
+  let quotaDegraded = false;
+  try {
+    await batch.commit();
+    savedInFirestore = true;
+  } catch (error) {
+    if (savedInMongo && isQuotaExceededError(error)) {
+      quotaDegraded = true;
+    } else {
+      throw error;
+    }
+  }
+
+  invalidateCachePrefix("leads:");
+  invalidateCachePrefix("admin:");
+
+  return {
+    imported: normalizedDocs.length,
+    skipped: skippedCount,
+    savedInMongo,
+    savedInFirestore,
+    quotaDegraded,
+  };
+}

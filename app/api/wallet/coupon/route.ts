@@ -1,15 +1,41 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
+import {
+  isFirestoreQuotaOpen,
+  isQuotaExceededError,
+  resolveApiError,
+  runFirestoreWithGuard,
+} from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { canonicalEmail } from "../../../../lib/email-identity";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
+import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
+import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { redeemLead100Coupon } from "../../../../lib/wallet-ledger";
 
 export async function POST(request: NextRequest) {
+  let user: Awaited<ReturnType<typeof requireUser>>;
   try {
-    const user = await requireUser(request);
+    user = await requireUser(request, { allowQuotaFallback: true });
+  } catch (error) {
+    const resolved = resolveApiError(error, "Authentication failed.", 401);
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
+  }
+
+  try {
     const { db } = adminServices();
-    const rate = await enforceFirestoreRateLimit(db, `coupon-preview:${user.uid}`, 20, 60 * 60 * 1000);
+    let rate: { allowed: boolean; retryAfter: number };
+    try {
+      rate = await enforceFirestoreRateLimit(db, `coupon-preview:${user.uid}`, 20, 60 * 60 * 1000);
+    } catch (error) {
+      if (!isQuotaExceededError(error)) throw error;
+      rate = enforceRateLimit(`coupon-preview:${user.uid}`, 20, 60 * 60 * 1000);
+    }
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "Coupon request limit reached. Try again later." },
@@ -17,41 +43,103 @@ export async function POST(request: NextRequest) {
       );
     }
     const body = await request.json().catch(() => ({})) as { code?: string };
-    const normalizedCode = body.code?.trim().toUpperCase();
+    const normalizedCode = typeof body.code === "string"
+      ? body.code.trim().toUpperCase()
+      : "";
     if (!normalizedCode) {
       return NextResponse.json({ error: "Enter a coupon code." }, { status: 400 });
     }
 
-    const couponSnapshot = await db.collection("coupons")
-      .where("code", "==", normalizedCode)
-      .where("active", "==", true)
-      .limit(1)
-      .get();
-    if (couponSnapshot.empty) {
-      return NextResponse.json({ error: "Invalid coupon code." }, { status: 400 });
+    if (normalizedCode === "LEAD100") {
+      const email = canonicalEmail(user.email);
+      if (user.email_verified !== true || !email) {
+        return NextResponse.json(
+          { error: "Verify your email before using a coupon." },
+          { status: 403 },
+        );
+      }
+      const redemption = await redeemLead100Coupon(db, {
+        uid: user.uid,
+        email,
+      });
+      invalidateCachePrefix("admin:");
+      return NextResponse.json({
+        redeemed: true,
+        discountPercent: 0,
+        creditAmount: redemption.creditAmount,
+        balance: redemption.balancePaise / 100,
+        transaction: redemption.historyEntry,
+        message: "LEAD100 redeemed: ₹100 has been added to your wallet.",
+      });
     }
 
-    const couponDocument = couponSnapshot.docs[0];
-    const coupon = couponDocument.data();
     const normalizedEmail = canonicalEmail(user.email);
     if (user.email_verified !== true || !normalizedEmail) {
       return NextResponse.json({ error: "Verify your email before using a coupon." }, { status: 403 });
     }
-    const expiresAt = coupon.expiresAt?.toDate
-      ? coupon.expiresAt.toDate()
-      : coupon.expiresAt
-        ? new Date(coupon.expiresAt)
+    const canonicalEmailId = crypto.createHash("sha256").update(normalizedEmail).digest("hex");
+
+    let coupon: Record<string, unknown> | null = null;
+    let couponDocument: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+    if (isMongoConfigured()) {
+      const [couponsCol, claimsCol] = await Promise.all([
+        tryMongoCollection<Record<string, unknown>>("coupons"),
+        tryMongoCollection<Record<string, unknown>>("coupon_redemptions"),
+      ]);
+      if (couponsCol) {
+        const found = await couponsCol.findOne({ code: normalizedCode, active: true }).catch(() => null);
+        if (found) {
+          coupon = found;
+          if (claimsCol) {
+            const [uidClaim, emailClaim] = await Promise.all([
+              claimsCol.findOne({ _id: `${normalizedCode}:uid:${user.uid}` } as never).catch(() => null),
+              claimsCol.findOne({ _id: `${normalizedCode}:email:${canonicalEmailId}` } as never).catch(() => null),
+            ]);
+            if (uidClaim || emailClaim) {
+              return NextResponse.json({ error: "This coupon has already been used by this account or email." }, { status: 409 });
+            }
+          }
+        }
+      }
+    }
+
+    if (!coupon) {
+      if (isFirestoreQuotaOpen()) {
+        return NextResponse.json({ error: "Invalid coupon code." }, { status: 400 });
+      }
+      const couponSnapshot = await runFirestoreWithGuard(
+        () =>
+          db.collection("coupons")
+            .where("code", "==", normalizedCode)
+            .where("active", "==", true)
+            .limit(1)
+            .get(),
+        3500,
+      );
+      if (couponSnapshot.empty) {
+        return NextResponse.json({ error: "Invalid coupon code." }, { status: 400 });
+      }
+      couponDocument = couponSnapshot.docs[0];
+      coupon = couponDocument.data() as Record<string, unknown>;
+    }
+
+    const rawExpires = coupon.expiresAt as { toDate?: () => Date } | string | number | Date | undefined;
+    const expiresAt = rawExpires && typeof rawExpires === "object" && "toDate" in rawExpires && typeof rawExpires.toDate === "function"
+      ? rawExpires.toDate()
+      : rawExpires
+        ? new Date(rawExpires as string | number | Date)
         : null;
     if (!expiresAt || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
       return NextResponse.json({ error: "This coupon has expired." }, { status: 400 });
     }
-    const canonicalEmailId = crypto.createHash("sha256").update(normalizedEmail).digest("hex");
-    const [userRedemption, emailRedemption] = await Promise.all([
-      couponDocument.ref.collection("userRedemptions").doc(user.uid).get(),
-      couponDocument.ref.collection("canonicalRedemptions").doc(canonicalEmailId).get(),
-    ]);
-    if (userRedemption.exists || emailRedemption.exists) {
-      return NextResponse.json({ error: "This coupon has already been used by this account or email." }, { status: 409 });
+    if (couponDocument && !isFirestoreQuotaOpen()) {
+      const [userRedemption, emailRedemption] = await Promise.all([
+        couponDocument.ref.collection("userRedemptions").doc(user.uid).get(),
+        couponDocument.ref.collection("canonicalRedemptions").doc(canonicalEmailId).get(),
+      ]);
+      if (userRedemption.exists || emailRedemption.exists) {
+        return NextResponse.json({ error: "This coupon has already been used by this account or email." }, { status: 409 });
+      }
     }
     const maxUses = Number(coupon.maxUses ?? 0);
     const uses = Number(coupon.uses ?? 0);
@@ -80,7 +168,10 @@ export async function POST(request: NextRequest) {
         : `Coupon applied: ${discountPercent}% off after successful payment.`,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Coupon could not be applied.";
-    return NextResponse.json({ error: message }, { status: 401 });
+    const resolved = resolveApiError(error, "Coupon could not be applied.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
   }
 }

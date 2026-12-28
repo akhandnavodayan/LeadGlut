@@ -1,27 +1,35 @@
-import { MongoClient, Db, Collection, Document } from "mongodb";
+import type { Collection, Db, Document } from "mongodb";
+import {
+  MongoStoreError,
+  ensureMongoIndexes,
+  isMongoConfigured,
+  isMongoUnavailableError,
+  mongoCollection as rawMongoCollection,
+  mongoDb as rawMongoDb,
+  resetMongoClientCache,
+  tryMongoCollection as rawTryMongoCollection,
+} from "./mongo-client";
 
-const uri = process.env.MONGODB_URI;
-const databaseName = process.env.MONGODB_DB || "leadglut";
-
-declare global {
-  // eslint-disable-next-line no-var
-  var leadglutMongoClient: Promise<MongoClient> | undefined;
-}
-
-function clientPromise() {
-  if (!uri) throw new Error("MONGODB_URI is not configured.");
-  if (!global.leadglutMongoClient) {
-    global.leadglutMongoClient = new MongoClient(uri).connect();
-  }
-  return global.leadglutMongoClient;
-}
+export {
+  MongoStoreError,
+  ensureMongoIndexes,
+  isMongoConfigured,
+  isMongoUnavailableError,
+  resetMongoClientCache,
+};
 
 export async function mongoDb(): Promise<Db> {
-  return (await clientPromise()).db(databaseName);
+  return rawMongoDb();
 }
 
 export async function mongoCollection<T extends Document = Document>(
   name: string,
 ): Promise<Collection<T>> {
-  return (await mongoDb()).collection<T>(name);
+  return rawMongoCollection<T>(name);
+}
+
+export async function tryMongoCollection<T extends Document = Document>(
+  name: string,
+): Promise<Collection<T> | null> {
+  return rawTryMongoCollection<T>(name);
 }

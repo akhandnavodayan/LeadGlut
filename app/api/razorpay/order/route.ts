@@ -5,26 +5,52 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { canonicalEmail } from "../../../../lib/email-identity";
 import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
-import { WalletOperationError, reserveWalletOrder } from "../../../../lib/wallet-ledger";
+import { enforceRateLimit } from "../../../../lib/rate-limit";
+import {
+  isFirestoreQuotaOpen,
+  isQuotaExceededError,
+  resolveApiError,
+  runFirestoreWithGuard,
+} from "../../../../lib/api-errors";
+import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
+import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
+import { reserveWalletOrder } from "../../../../lib/wallet-ledger";
 
 export async function POST(request: NextRequest) {
   try {
-    const user = await requireUser(request);
-    const { amount, couponCode } = await request.json() as { amount?: number; couponCode?: string };
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const body = (await request.json().catch(() => null)) as { amount?: number; couponCode?: string } | null;
+    const amount = body?.amount;
+    const couponCode = body?.couponCode;
     if (!Number.isInteger(amount) || !amount || amount < 100 || amount > 10000) {
       return NextResponse.json({ error: "Recharge must be between ₹100 and ₹10,000." }, { status: 400 });
     }
 
     const { db } = adminServices();
-    const userSnapshot = await db.collection("users").doc(user.uid).get();
-    const profile = userSnapshot.data() || {};
+    let profile: Record<string, unknown> = (await loadMongoWalletAccount(user.uid).catch(() => null)) || {};
+    if (profile.phoneVerified === undefined && !isFirestoreQuotaOpen()) {
+      try {
+        const userSnapshot = await runFirestoreWithGuard(() => db.collection("users").doc(user.uid).get(), 3000);
+        profile = (userSnapshot.data() || {}) as Record<string, unknown>;
+      } catch (error) {
+        if (!isQuotaExceededError(error) && !(error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")) {
+          throw error;
+        }
+      }
+    }
     if (profile.phoneVerified !== true || !normalizePhoneToE164(profile.phoneE164)) {
       return NextResponse.json(
         { error: "Verify your +91 phone number before recharging your wallet." },
         { status: 403 },
       );
     }
-    const rate = await enforceFirestoreRateLimit(db, `razorpay-order:${user.uid}`, 10, 60 * 60 * 1000);
+    let rate: { allowed: boolean; retryAfter: number };
+    try {
+      rate = await enforceFirestoreRateLimit(db, `razorpay-order:${user.uid}`, 10, 60 * 60 * 1000);
+    } catch (error) {
+      if (!isQuotaExceededError(error)) throw error;
+      rate = enforceRateLimit(`razorpay-order:${user.uid}`, 10, 60 * 60 * 1000);
+    }
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "Payment order limit reached. Try again later." },
@@ -33,32 +59,56 @@ export async function POST(request: NextRequest) {
     }
     const normalizedCoupon = typeof couponCode === "string" ? couponCode.trim().toUpperCase() : "";
     let couponDoc: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+    let mongoCoupon: Record<string, unknown> | null = null;
     let normalizedEmail: string | null = null;
     if (normalizedCoupon) {
+      if (normalizedCoupon === "LEAD100") {
+        return NextResponse.json(
+          { error: "LEAD100 is a direct wallet credit and cannot be applied to a recharge." },
+          { status: 400 },
+        );
+      }
       normalizedEmail = canonicalEmail(user.email);
       if (user.email_verified !== true || !normalizedEmail) {
         return NextResponse.json({ error: "Verify your email before using a coupon." }, { status: 403 });
       }
-      const couponSnapshot = await db.collection("coupons")
-        .where("code", "==", normalizedCoupon)
-        .where("active", "==", true)
-        .limit(1)
-        .get();
-      if (couponSnapshot.empty) {
-        return NextResponse.json({ error: "Invalid or inactive coupon code." }, { status: 400 });
+      if (isMongoConfigured()) {
+        const couponsCol = await tryMongoCollection<Record<string, unknown>>("coupons");
+        mongoCoupon = couponsCol
+          ? await couponsCol.findOne({ code: normalizedCoupon, active: true }).catch(() => null)
+          : null;
       }
-      couponDoc = couponSnapshot.docs[0];
-      const expiresAt = couponDoc.get("expiresAt")?.toDate
-        ? couponDoc.get("expiresAt").toDate()
-        : couponDoc.get("expiresAt")
-          ? new Date(couponDoc.get("expiresAt"))
+      if (!mongoCoupon) {
+        if (isFirestoreQuotaOpen()) {
+          return NextResponse.json({ error: "Invalid or inactive coupon code." }, { status: 400 });
+        }
+        const couponSnapshot = await runFirestoreWithGuard(
+          () =>
+            db.collection("coupons")
+              .where("code", "==", normalizedCoupon)
+              .where("active", "==", true)
+              .limit(1)
+              .get(),
+          3500,
+        );
+        if (couponSnapshot.empty) {
+          return NextResponse.json({ error: "Invalid or inactive coupon code." }, { status: 400 });
+        }
+        couponDoc = couponSnapshot.docs[0];
+      }
+      const rawCoupon = (mongoCoupon || couponDoc?.data() || {}) as Record<string, unknown>;
+      const rawExpires = rawCoupon.expiresAt as { toDate?: () => Date } | string | number | Date | undefined;
+      const expiresAt = rawExpires && typeof rawExpires === "object" && "toDate" in rawExpires && typeof rawExpires.toDate === "function"
+        ? rawExpires.toDate()
+        : rawExpires
+          ? new Date(rawExpires as string | number | Date)
           : null;
       if (!expiresAt || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
         return NextResponse.json({ error: "This coupon has expired." }, { status: 400 });
       }
     }
 
-    const coupon = couponDoc?.data() || {};
+    const coupon = (mongoCoupon || couponDoc?.data() || {}) as Record<string, unknown>;
     const discountPercent = Number(coupon.discountPercent ?? 0);
     const creditAmount = Number(coupon.creditAmount ?? 0);
     if (
@@ -98,6 +148,11 @@ export async function POST(request: NextRequest) {
       throw new Error("Razorpay returned an order with an unexpected amount or currency.");
     }
 
+    const couponIdResolved = typeof mongoCoupon?._id === "string"
+      ? mongoCoupon._id
+      : typeof mongoCoupon?.id === "string"
+        ? mongoCoupon.id
+        : couponDoc?.id || null;
     await reserveWalletOrder(db, {
       orderId: order.id,
       uid: user.uid,
@@ -105,12 +160,12 @@ export async function POST(request: NextRequest) {
       discountPaise,
       bonusPaise,
       payableAmountPaise,
-      couponId: couponDoc?.id || null,
+      couponId: couponIdResolved,
       couponCode: normalizedCoupon || null,
       canonicalEmail: normalizedEmail,
       couponDiscountPercent: discountPercent,
       couponCreditAmount: creditAmount,
-    }, couponDoc?.ref || null);
+    }, mongoCoupon ? { ...mongoCoupon, id: couponIdResolved } : couponDoc?.ref || null);
 
     return NextResponse.json({
       orderId: order.id,
@@ -123,8 +178,10 @@ export async function POST(request: NextRequest) {
       payableAmount: payableAmountPaise / 100,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to create payment order.";
-    const status = error instanceof WalletOperationError ? error.status : 500;
-    return NextResponse.json({ error: message }, { status });
+    const resolved = resolveApiError(error, "Unable to create payment order.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
   }
 }

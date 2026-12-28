@@ -7,9 +7,13 @@ const { canonicalEmail } = require("../lib/email-identity");
 const {
   WalletOperationError,
   creditVerifiedWalletOrder,
+  getWalletTransactionHistory,
   initializeWallet,
   purchaseLead,
+  redeemLead100Coupon,
+  reserveDiscoverySearch,
   reserveWalletOrder,
+  settleDiscoveryJobBilling,
 } = require("../lib/wallet-ledger");
 const { normalizePhoneToE164 } = require("../lib/phone-identity");
 const { FakeFirestore } = require("./fake-firestore.cjs");
@@ -49,6 +53,51 @@ test("double-click purchases by one account deduct the wallet only once", async 
   assert.equal(results.filter((result) => result.charged).length, 1);
   assert.equal(db.read("users/alice").walletBalancePaise, 100);
   assert.equal(db.read("users/alice/ledger/lead_purchase_lead-double-click").amountPaise, -100);
+});
+
+test("purchased lead records keep normalized contact metadata and do not charge on repeat", async () => {
+  const db = new FakeFirestore();
+  db.seed("users/alice", { walletBalancePaise: 500 });
+  db.seed("leads/lead-contact", {
+    status: "available",
+    businessName: "Example Studio",
+    category: "Fitness",
+    city: "Azamgarh",
+    phone: "09876543210",
+    email: "hello@example.com",
+    website: "https://example.com",
+  });
+
+  const first = await purchaseLead(db, "alice", "lead-contact");
+  assert.equal(first.charged, true);
+  assert.equal(first.lead.phone, "+919876543210");
+  assert.equal(first.lead.email, "hello@example.com");
+  assert.equal(db.read("users/alice/savedLeads/lead-contact").status, "purchased");
+  assert.equal(db.read("users/alice/savedLeads/lead-contact").phone, "+919876543210");
+
+  const repeated = await purchaseLead(db, "alice", "lead-contact");
+  assert.equal(repeated.charged, false);
+  assert.equal(repeated.lead.phone, "+919876543210");
+  assert.equal(db.read("users/alice").walletBalancePaise, 400);
+});
+
+test("legacy purchases owned by the user restore a durable saved lead without charging", async () => {
+  const db = new FakeFirestore();
+  db.seed("users/alice", { walletBalancePaise: 500 });
+  db.seed("leads/legacy-lead", {
+    status: "purchased",
+    buyerUid: "alice",
+    businessName: "Legacy Example",
+    city: "Delhi",
+    phone: "919876543210",
+  });
+
+  const result = await purchaseLead(db, "alice", "legacy-lead");
+  assert.equal(result.charged, false);
+  assert.equal(result.lead.status, "purchased");
+  assert.equal(result.lead.phone, "+919876543210");
+  assert.equal(db.read("users/alice/savedLeads/legacy-lead").purchasedAt instanceof Date, true);
+  assert.equal(db.read("users/alice").walletBalancePaise, 500);
 });
 
 test("insufficient funds do not mutate the lead or create a ledger entry", async () => {
@@ -91,6 +140,28 @@ test("wallet initialization never grants the first-recharge bonus", async () => 
   assert.equal(db.read(`email_bonus_claims/${aliasHash}`), undefined);
   assert.equal(db.read("users/bob/ledger/welcome_bonus"), undefined);
   assert.equal(db.read("users/alice/ledger/welcome_bonus"), undefined);
+
+  db.seed("users/returning", {
+    walletBalancePaise: 7500,
+    walletBalance: 75,
+    email: "returning@example.com",
+    canonicalEmail: "returning@example.com",
+    emailVerified: true,
+    displayName: "Returning User",
+    phoneVerified: true,
+    phoneE164: "+919876543210",
+  });
+  for (let i = 0; i < 15; i += 1) {
+    const repeated = await initializeWallet(db, {
+      uid: "returning",
+      email: "returning@example.com",
+      email_verified: true,
+      name: "Returning User",
+    }, now);
+    assert.equal(repeated.balancePaise, 7500);
+    assert.equal(repeated.phoneVerified, true);
+    assert.equal(repeated.phoneE164, "+919876543210");
+  }
 });
 
 test("unverified and disposable emails cannot initialize a wallet", async () => {
@@ -407,6 +478,7 @@ test("a phone number can earn the first-recharge bonus only once across accounts
 test("Indian phone numbers normalize to E.164 and reject unsupported formats", () => {
   assert.equal(normalizePhoneToE164("98765 43210"), "+919876543210");
   assert.equal(normalizePhoneToE164("+91 (98765) 43210"), "+919876543210");
+  assert.equal(normalizePhoneToE164("+91 098765 43210"), "+919876543210");
   assert.equal(normalizePhoneToE164("0091-98765-43210"), "+919876543210");
   assert.equal(normalizePhoneToE164("+1 415 555 2671"), null);
   assert.equal(normalizePhoneToE164("12345"), null);
@@ -588,6 +660,58 @@ test("coupon redemption is one-time per UID and canonical email and rejects expi
   );
 });
 
+test("LEAD100 credits a verified wallet exactly once per UID and canonical email", async () => {
+  const db = new FakeFirestore();
+  db.seed("users/alice", {
+    walletBalancePaise: 250,
+    canonicalEmail: "alice@example.com",
+    emailVerified: true,
+  });
+  db.seed("users/alice-alias", {
+    walletBalancePaise: 0,
+    canonicalEmail: "alice@example.com",
+    emailVerified: true,
+  });
+
+  const results = await Promise.allSettled([
+    redeemLead100Coupon(db, { uid: "alice", email: "alice@example.com" }),
+    redeemLead100Coupon(db, { uid: "alice", email: "alice@example.com" }),
+  ]);
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(
+    results.filter((result) => result.status === "rejected")[0].reason.code,
+    "COUPON_ALREADY_USED",
+  );
+  assert.equal(db.read("users/alice").walletBalancePaise, 10250);
+  assert.equal(db.read("users/alice").walletBalance, 102.5);
+  assert.equal(db.read("users/alice/ledger/coupon_LEAD100").amountPaise, 10000);
+  assert.equal(db.read("users/alice/transactions/coupon_LEAD100").couponCode, "LEAD100");
+  await assert.rejects(
+    redeemLead100Coupon(db, {
+      uid: "alice-alias",
+      email: "alice+second@example.com",
+    }),
+    (error) => error.code === "COUPON_ALREADY_USED",
+  );
+  assert.equal(db.read("users/alice-alias").walletBalancePaise, 0);
+});
+
+test("LEAD100 rejects wallets without verified canonical email", async () => {
+  const db = new FakeFirestore();
+  db.seed("users/alice", {
+    walletBalancePaise: 0,
+    canonicalEmail: "alice@example.com",
+    emailVerified: false,
+  });
+
+  await assert.rejects(
+    redeemLead100Coupon(db, { uid: "alice", email: "alice@example.com" }),
+    (error) => error.code === "EMAIL_NOT_VERIFIED",
+  );
+  assert.equal(db.read("users/alice").walletBalancePaise, 0);
+  assert.equal(db.read("users/alice/ledger/coupon_LEAD100"), undefined);
+});
+
 test("promo bonuses become wallet credit only after captured payment", async () => {
   const db = new FakeFirestore();
   db.seed("users/alice", { walletBalancePaise: 0, canonicalEmail: "alice@example.com" });
@@ -641,4 +765,136 @@ test("promo bonuses become wallet credit only after captured payment", async () 
   assert.equal(db.read("coupons/BONUS/reservations/order-bonus").status, "redeemed");
   assert.equal(db.read("coupons/BONUS/userRedemptions/alice").status, "redeemed");
   assert.equal(db.read(`coupons/BONUS/canonicalRedemptions/${canonicalHash}`).status, "redeemed");
+});
+
+test("discovery wallet checks disallow free searches, deduct exact per-lead amount, and enforce balance", async () => {
+  const db = new FakeFirestore();
+  db.seed("users/alice", { walletBalancePaise: 500, walletBalance: 5 });
+  db.seed("users/broke", { walletBalancePaise: 0, walletBalance: 0 });
+
+  await assert.rejects(
+    reserveDiscoverySearch(db, {
+      uid: "broke",
+      jobId: "job-free-blocked",
+      requestedLeads: 1,
+      payloadHash: "hash-broke",
+      idempotencyKey: "idem-broke-1",
+      jobPayload: { mode: "manual", category: "Clinics", city: "Delhi" },
+    }),
+    (error) => error instanceof WalletOperationError && error.status === 402 && error.code === "INSUFFICIENT_BALANCE",
+  );
+
+  // Balance is ₹5: asking for 6 must be rejected with INSUFFICIENT_BALANCE and leave wallet unchanged
+  await assert.rejects(
+    reserveDiscoverySearch(db, {
+      uid: "alice",
+      jobId: "job-too-many",
+      requestedLeads: 6,
+      payloadHash: "hash-6",
+      idempotencyKey: "idem-6",
+      jobPayload: { mode: "manual", category: "Clinics", city: "Delhi" },
+    }),
+    (error) =>
+      error instanceof WalletOperationError &&
+      error.status === 402 &&
+      error.code === "INSUFFICIENT_BALANCE" &&
+      error.details?.balance === 5 &&
+      error.details?.required === 6,
+  );
+  assert.equal(db.read("users/alice").walletBalancePaise, 500);
+
+  // Balance is ₹5: searching 4 leads deducts ₹4 cleanly leaving ₹1
+  const ok4 = await reserveDiscoverySearch(db, {
+    uid: "alice",
+    jobId: "job-4-leads",
+    requestedLeads: 4,
+    payloadHash: "hash-4",
+    idempotencyKey: "idem-4",
+    jobPayload: { mode: "manual", category: "Clinics", city: "Delhi" },
+  });
+  assert.equal(ok4.reused, false);
+  assert.equal(ok4.balancePaise, 100);
+  assert.equal(db.read("users/alice").walletBalance, 1);
+  assert.equal(db.read("users/alice/ledger/discovery_search_job-4-leads").amountPaise, -400);
+
+  // Idempotent retry must NOT double charge
+  const retry4 = await reserveDiscoverySearch(db, {
+    uid: "alice",
+    jobId: "job-4-leads",
+    requestedLeads: 4,
+    payloadHash: "hash-4",
+    idempotencyKey: "idem-4",
+    jobPayload: { mode: "manual", category: "Clinics", city: "Delhi" },
+  });
+  assert.equal(retry4.reused, true);
+  assert.equal(db.read("users/alice").walletBalancePaise, 100);
+
+  // Searching 1 lead with remaining ₹1 succeeds down to ₹0
+  const ok1 = await reserveDiscoverySearch(db, {
+    uid: "alice",
+    jobId: "job-1-lead",
+    requestedLeads: 1,
+    payloadHash: "hash-1",
+    idempotencyKey: "idem-1",
+    jobPayload: { mode: "manual", category: "Salons", city: "Pune" },
+  });
+  assert.equal(ok1.balancePaise, 0);
+
+  // Settle job with 0 delivered refunds 100 paise idempotently
+  const refund = await settleDiscoveryJobBilling(db, "job-1-lead", 0);
+  assert.equal(refund.refundedPaise, 100);
+  assert.equal(db.read("users/alice").walletBalancePaise, 100);
+});
+
+test("getWalletTransactionHistory merges ledger and transactions without duplicates and preserves normalized timestamps", async () => {
+  const db = new FakeFirestore();
+  db.seed("users/alice/transactions/order_ord-1", {
+    type: "topup",
+    amount: 100,
+    amountPaise: 10000,
+    createdAt: { _seconds: 1700000000, _nanoseconds: 0 },
+  });
+  db.seed("users/alice/ledger/topup_ord-1", {
+    type: "topup",
+    amount: 100,
+    amountPaise: 10000,
+    balanceAfterPaise: 10000,
+    createdAt: { _seconds: 1700000000, _nanoseconds: 0 },
+  });
+  db.seed("users/alice/transactions/lead_lead-1", {
+    type: "lead_purchase",
+    amount: 1, // legacy unsigned debit
+    leadName: "Acme Dental",
+    createdAt: new Date("2025-02-01T10:00:00.000Z"),
+  });
+  db.seed("users/alice/ledger/lead_purchase_lead-1", {
+    type: "lead_purchase",
+    amount: -1,
+    amountPaise: -100,
+    balanceAfterPaise: 9900,
+    leadName: "Acme Dental",
+    createdAt: new Date("2025-02-01T10:00:00.000Z"),
+  });
+  db.seed("users/alice/ledger/discovery_search_job-9", {
+    type: "discovery_search",
+    amount: -4,
+    amountPaise: -400,
+    balanceAfterPaise: 9500,
+    leadName: "Salons · Pune (4 leads)",
+    createdAt: new Date("2025-02-02T12:00:00.000Z"),
+  });
+
+  const history = await getWalletTransactionHistory(db, "alice", 50);
+  assert.equal(history.length, 3);
+  assert.equal(history[0].type, "discovery_search");
+  assert.equal(history[0].amount, -4);
+  assert.equal(history[0].balanceAfter, 95);
+  assert.equal(history[1].type, "lead_purchase");
+  assert.equal(history[1].amount, -1);
+  assert.equal(history[1].leadName, "Acme Dental");
+  assert.equal(history[2].type, "topup");
+  assert.equal(history[2].amount, 100);
+  assert.equal(history[2].createdAt.seconds, 1700000000);
+  assert.equal(history[2].createdAt._seconds, 1700000000);
+  assert.equal(typeof history[2].createdAtIso, "string");
 });

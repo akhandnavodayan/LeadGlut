@@ -6,13 +6,21 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { recordSuspiciousActivity } from "../../../../lib/security-activity";
-import { WalletOperationError, creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
+import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
+import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
 
 export async function POST(request: NextRequest) {
   try {
-    const user = await requireUser(request);
+    const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
-    const durableRate = await enforceFirestoreRateLimit(db, `payment-verify:${user.uid}`, 30, 60 * 60 * 1000);
+    let durableRate: { allowed: boolean; retryAfter: number };
+    try {
+      durableRate = await enforceFirestoreRateLimit(db, `payment-verify:${user.uid}`, 30, 60 * 60 * 1000);
+    } catch (error) {
+      if (!isQuotaExceededError(error)) throw error;
+      durableRate = enforceRateLimit(`payment-verify:${user.uid}`, 30, 60 * 60 * 1000);
+    }
     if (!durableRate.allowed) {
       return NextResponse.json(
         { error: "Payment verification rate limit reached." },
@@ -21,18 +29,21 @@ export async function POST(request: NextRequest) {
     }
     const rate = enforceRateLimit(`payment-verify:${user.uid}`, 30, 60 * 60 * 1000);
     if (!rate.allowed) {
-      await recordSuspiciousActivity(db, user.uid, 5, "Repeated payment verification requests");
+      await recordSuspiciousActivity(db, user.uid, 5, "Repeated payment verification requests").catch(() => undefined);
       return NextResponse.json(
         { error: "Payment verification rate limit reached." },
         { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
       );
     }
 
-    const body = await request.json() as {
+    const body = (await request.json().catch(() => null)) as {
       razorpay_order_id?: string;
       razorpay_payment_id?: string;
       razorpay_signature?: string;
-    };
+    } | null;
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Incomplete payment verification request." }, { status: 400 });
+    }
     const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = body;
     const secret = process.env.RAZORPAY_KEY_SECRET;
     const keyId = process.env.RAZORPAY_KEY_ID;
@@ -54,7 +65,7 @@ export async function POST(request: NextRequest) {
       .digest();
     const received = Buffer.from(signature, "hex");
     if (received.length !== expected.length || !crypto.timingSafeEqual(expected, received)) {
-      await recordSuspiciousActivity(adminServices().db, user.uid, 8, "Invalid Razorpay payment signature");
+      await recordSuspiciousActivity(adminServices().db, user.uid, 8, "Invalid Razorpay payment signature").catch(() => undefined);
       return NextResponse.json({ error: "Invalid payment signature." }, { status: 400 });
     }
 
@@ -87,14 +98,17 @@ export async function POST(request: NextRequest) {
       gatewayAmountPaise: paymentAmountPaise,
       gatewayCurrency: payment.currency,
     });
+    invalidateCachePrefix("admin:");
     return NextResponse.json({
       balance: result.balancePaise / 100,
       credited: result.credited,
       firstRechargeBonusGranted: result.firstRechargeBonusGranted === true,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to verify payment.";
-    const status = error instanceof WalletOperationError ? error.status : 500;
-    return NextResponse.json({ error: message }, { status });
+    const resolved = resolveApiError(error, "Unable to verify payment.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
   }
 }

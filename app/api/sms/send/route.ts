@@ -1,0 +1,569 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "../../../../lib/api-auth";
+import { resolveApiError } from "../../../../lib/api-errors";
+import { ClientIntegrationError } from "../../../../lib/client-email";
+import { adminServices } from "../../../../lib/firebase-admin";
+import { loadUserIntegrations } from "../../../../lib/integrations-store";
+import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
+import {
+  MAX_SMS_BATCH_SIZE,
+  executeBatchItems,
+  isValidLeadId,
+  parseBatchRequestItems,
+  resolveBatchIdempotencyKey,
+  type BatchExecutionItemResult,
+} from "../../../../lib/outreach-batch";
+import {
+  checkLeadOwnershipWithFallback,
+  recordOutreachEvent,
+} from "../../../../lib/outreach-store";
+import { enforceRateLimit } from "../../../../lib/rate-limit";
+import {
+  cleanSmsBody,
+  normalizeSmsPhone,
+  sendSmsWithClientIntegration,
+  type SmsIntegrationConfig,
+} from "../../../../lib/sms-integration";
+import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
+
+export const runtime = "nodejs";
+
+const DAILY_GOOGLE_MESSAGES_LIMIT = 100;
+
+type SmsDispatchOutcome = {
+  queued?: boolean;
+  jobId?: string | null;
+  status: string;
+  smsStatus: string;
+  smsProvider: string;
+  smsSentAt?: string;
+  smsMessageId?: string | number | null;
+  usedToday?: number;
+  dailyLimit?: number;
+  remainingToday?: number;
+  scheduledFor?: string | null;
+  reused?: boolean;
+  to: string;
+  message: string;
+};
+
+type BatchSmsResult = BatchExecutionItemResult & {
+  queued?: boolean;
+  jobId?: string | null;
+  jobStatus?: string;
+  smsProvider?: string;
+  smsSentAt?: string;
+  to?: string;
+  usedToday?: number;
+  dailyLimit?: number;
+  remainingToday?: number;
+  reused?: boolean;
+};
+
+const FATAL_SMS_CODES = new Set([
+  "GOOGLE_MESSAGES_NOT_CONNECTED",
+  "DAILY_SMS_LIMIT_REACHED",
+  "SMS_NOT_CONFIGURED",
+  "WORKER_NOT_CONFIGURED",
+  "WORKER_UNAVAILABLE",
+  "QUOTA_EXCEEDED",
+]);
+
+function smsWorkerService() {
+  const url = (process.env.WHATSAPP_SERVER_URL || process.env.INSTAGRAM_SERVER_URL)
+    ?.trim()
+    .replace(/\/+$/, "");
+  const apiKey = process.env.WHATSAPP_SERVER_API_KEY;
+  if (!url || !apiKey) {
+    throw new ClientIntegrationError(
+      "Google Messages SMS worker is not configured on the server.",
+      503,
+      "WORKER_NOT_CONFIGURED",
+    );
+  }
+  return { url, apiKey };
+}
+
+async function resolveSmsSenderContext(
+  db: ReturnType<typeof adminServices>["db"],
+  userId: string,
+) {
+  const integrations = await loadUserIntegrations(db, userId);
+  const smsConfig = (integrations.privateSms || integrations.sms || null) as SmsIntegrationConfig | null;
+  const encryptedSecret = typeof integrations.privateSms?.encryptedSecret === "string"
+    ? integrations.privateSms.encryptedSecret
+    : "";
+
+  let useGoogleMessages = smsConfig?.provider === "google_messages" && smsConfig?.enabled !== false;
+  if (
+    !useGoogleMessages &&
+    (!smsConfig || smsConfig.enabled === false || !smsConfig.provider) &&
+    isMongoConfigured()
+  ) {
+    const gmCol = await tryMongoCollection<Record<string, unknown>>("google_messages_sessions");
+    const gmSession = gmCol ? await gmCol.findOne({ _id: userId } as never).catch(() => null) : null;
+    if (gmSession?.linked === true) {
+      useGoogleMessages = true;
+    }
+  }
+
+  return { smsConfig, encryptedSecret, useGoogleMessages };
+}
+
+async function dispatchSingleSmsLead(params: {
+  db: ReturnType<typeof adminServices>["db"];
+  userId: string;
+  leadId: string;
+  rawPhone?: string;
+  text: string;
+  idempotencyKey?: unknown;
+  smsConfig: SmsIntegrationConfig | null;
+  encryptedSecret: string;
+  useGoogleMessages: boolean;
+}): Promise<SmsDispatchOutcome> {
+  const {
+    db,
+    userId,
+    leadId,
+    rawPhone,
+    text,
+    idempotencyKey,
+    smsConfig,
+    encryptedSecret,
+    useGoogleMessages,
+  } = params;
+
+  const ownership = await checkLeadOwnershipWithFallback(db, userId, leadId);
+  const savedData = ownership.savedData;
+  const leadData = ownership.leadData;
+  if (!ownership.owned) {
+    if (ownership.quotaDegraded) {
+      throw new ClientIntegrationError(
+        "Lead verification is temporarily busy. Retry in a moment.",
+        503,
+        "QUOTA_EXCEEDED",
+      );
+    }
+    throw new ClientIntegrationError("Unlock this lead before sending an SMS.", 403, "LEAD_NOT_PURCHASED");
+  }
+
+  const effectivePhone = rawPhone?.trim()
+    ? rawPhone.trim()
+    : String(savedData?.phone || leadData?.phone || "").trim();
+  const recipient = normalizeSmsPhone(effectivePhone);
+
+  if (useGoogleMessages) {
+    const resolvedKey = resolveBatchIdempotencyKey(idempotencyKey, "sms", leadId);
+    const { url, apiKey } = smsWorkerService();
+    let workerRes: Response;
+    try {
+      workerRes = await fetch(`${url}/api/google-messages/send`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          userId,
+          leadId,
+          to: recipient,
+          message: text,
+          idempotencyKey: resolvedKey,
+        }),
+        signal: AbortSignal.timeout(15_000),
+        cache: "no-store",
+      });
+    } catch {
+      throw new ClientIntegrationError(
+        "Google Messages SMS worker is temporarily unavailable. Try again shortly.",
+        503,
+        "WORKER_UNAVAILABLE",
+      );
+    }
+    const workerResult = (await workerRes.json().catch(() => ({}))) as {
+      jobId?: string;
+      status?: string;
+      reused?: boolean;
+      usedToday?: number;
+      dailyLimit?: number;
+      remainingToday?: number;
+      scheduledFor?: string;
+      error?: string;
+      code?: string;
+    };
+    if (!workerRes.ok) {
+      throw new ClientIntegrationError(
+        workerResult.error || "Google Messages SMS could not be queued.",
+        workerRes.status,
+        workerResult.code,
+      );
+    }
+
+    await recordOutreachEvent(db, {
+      uid: userId,
+      leadId,
+      channel: "sms",
+      status: workerResult.status || "queued",
+      recipient,
+      provider: "google_messages",
+      jobId: workerResult.jobId || null,
+      savedFields: {
+        smsStatus: workerResult.status || "queued",
+        smsProvider: "google_messages",
+        smsJobId: workerResult.jobId || null,
+        smsInProgress: workerResult.status !== "complete",
+      },
+    }).catch(() => undefined);
+
+    return {
+      queued: true,
+      jobId: workerResult.jobId || null,
+      status: workerResult.status || "queued",
+      smsStatus: workerResult.status || "queued",
+      smsProvider: "google_messages",
+      reused: Boolean(workerResult.reused),
+      usedToday: workerResult.usedToday ?? 0,
+      dailyLimit: workerResult.dailyLimit ?? DAILY_GOOGLE_MESSAGES_LIMIT,
+      remainingToday: workerResult.remainingToday ?? DAILY_GOOGLE_MESSAGES_LIMIT,
+      scheduledFor: workerResult.scheduledFor || null,
+      to: recipient,
+      message: `SMS queued via Google Messages (${workerResult.usedToday ?? 0}/${workerResult.dailyLimit ?? DAILY_GOOGLE_MESSAGES_LIMIT} today) · sends through your mobile SIM with natural delay.`,
+    };
+  }
+
+  if (!smsConfig || smsConfig.enabled === false || !smsConfig.provider) {
+    throw new ClientIntegrationError(
+      "Link Google Messages (QR) or connect an SMS gateway in Settings → Integrations before sending SMS.",
+      409,
+      "SMS_NOT_CONFIGURED",
+    );
+  }
+
+  const delivery = await sendSmsWithClientIntegration({
+    config: smsConfig,
+    encryptedSecret,
+    to: recipient,
+    text,
+  });
+
+  const now = new Date();
+  const smsUpdate = {
+    smsStatus: "sent",
+    smsSentAt: now,
+    smsProvider: delivery.provider,
+    smsMessageId: delivery.messageId,
+    updatedAt: now,
+  };
+
+  await recordOutreachEvent(db, {
+    uid: userId,
+    leadId,
+    channel: "sms",
+    status: "sent",
+    recipient: delivery.to,
+    provider: delivery.provider,
+    messageId: delivery.messageId ? String(delivery.messageId) : null,
+    savedFields: smsUpdate,
+    now,
+  });
+
+  return {
+    queued: false,
+    status: "sent",
+    smsStatus: "sent",
+    smsSentAt: now.toISOString(),
+    smsProvider: delivery.provider,
+    smsMessageId: delivery.messageId,
+    to: delivery.to,
+    message: `SMS sent via ${delivery.provider.toUpperCase()} to ${delivery.to}.`,
+  };
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const summaryOnly = request.nextUrl.searchParams.get("summary") === "1";
+
+    if (summaryOnly) {
+      const day = new Date().toISOString().slice(0, 10);
+      if (isMongoConfigured()) {
+        const [mongoAccount, sessionCol, jobsCol] = await Promise.all([
+          loadMongoWalletAccount(user.uid).catch(() => null),
+          tryMongoCollection<Record<string, unknown>>("google_messages_sessions"),
+          tryMongoCollection("google_messages_jobs"),
+        ]);
+        const [gmSession, queuedCount] = await Promise.all([
+          sessionCol ? sessionCol.findOne({ _id: user.uid } as never).catch(() => null) : Promise.resolve(null),
+          jobsCol
+            ? jobsCol.countDocuments({ userId: user.uid, status: { $in: ["queued", "running", "retrying", "sending"] } }).catch(() => 0)
+            : Promise.resolve(0),
+        ]);
+        const usedToday = mongoAccount?.smsDay === day ? Number(mongoAccount.smsCount ?? 0) : 0;
+        const rawNext = mongoAccount?.nextGoogleMessagesAt;
+        return NextResponse.json(
+          {
+            linked: gmSession?.linked === true,
+            phoneLabel: typeof gmSession?.phoneLabel === "string" ? gmSession.phoneLabel : null,
+            dailyLimit: DAILY_GOOGLE_MESSAGES_LIMIT,
+            usedToday,
+            remainingToday: Math.max(0, DAILY_GOOGLE_MESSAGES_LIMIT - usedToday),
+            queuedCount,
+            nextSmsAt: rawNext ? new Date(rawNext as string | number | Date).toISOString() : null,
+          },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      return NextResponse.json(
+        {
+          linked: false,
+          phoneLabel: null,
+          dailyLimit: DAILY_GOOGLE_MESSAGES_LIMIT,
+          usedToday: 0,
+          remainingToday: DAILY_GOOGLE_MESSAGES_LIMIT,
+          queuedCount: 0,
+          nextSmsAt: null,
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const jobId = request.nextUrl.searchParams.get("jobId");
+    if (!jobId || !/^[a-f\d]{64}$/i.test(jobId)) {
+      return NextResponse.json({ error: "A valid SMS jobId is required." }, { status: 400 });
+    }
+    const { url, apiKey } = smsWorkerService();
+    const response = await fetch(
+      `${url}/api/google-messages/jobs/${encodeURIComponent(jobId)}?userId=${encodeURIComponent(user.uid)}`,
+      {
+        headers: { "x-api-key": apiKey },
+        signal: AbortSignal.timeout(10_000),
+        cache: "no-store",
+      },
+    );
+    const result = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) {
+      return NextResponse.json(
+        { error: (result.error as string) || "SMS job status could not be loaded." },
+        { status: response.status, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof ClientIntegrationError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.status, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const resolved = resolveApiError(error, "SMS status could not be loaded.", 503);
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`sms-send:${user.uid}`, 120, 60 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Hourly SMS outreach limit reached. Please wait before sending more SMS messages." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
+
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const { db } = adminServices();
+    const { smsConfig, encryptedSecret, useGoogleMessages } = await resolveSmsSenderContext(db, user.uid);
+
+    if (Array.isArray(body.items)) {
+      const parsedBatch = parseBatchRequestItems<
+        Record<string, unknown>,
+        { rawPhone?: string; text: string; idempotencyKey?: unknown }
+      >({
+        rawItems: body.items,
+        maxItems: MAX_SMS_BATCH_SIZE,
+        channelLabel: "SMS",
+        normalizeItem: (raw) => {
+          const leadId = isValidLeadId(raw.leadId) ? raw.leadId.trim() : "";
+          if (!leadId) {
+            return { ok: false, error: "Lead ID is required." };
+          }
+          const text = cleanSmsBody(raw.text, 1600);
+          if (text.length < 2) {
+            return { ok: false, leadId, error: "SMS message text cannot be empty." };
+          }
+          return {
+            ok: true,
+            leadId,
+            value: {
+              rawPhone: typeof raw.to === "string" ? raw.to : undefined,
+              text,
+              idempotencyKey: raw.idempotencyKey,
+            },
+          };
+        },
+      });
+      if (!parsedBatch.ok) {
+        return NextResponse.json(
+          { error: parsedBatch.error },
+          { status: parsedBatch.status, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      if (!useGoogleMessages && (!smsConfig || smsConfig.enabled === false || !smsConfig.provider)) {
+        throw new ClientIntegrationError(
+          "Link Google Messages (QR) or connect an SMS gateway in Settings → Integrations before sending SMS.",
+          409,
+          "SMS_NOT_CONFIGURED",
+        );
+      }
+
+      const results = await executeBatchItems<
+        { rawPhone?: string; text: string; idempotencyKey?: unknown },
+        BatchSmsResult
+      >({
+        parsed: parsedBatch.data,
+        concurrency: useGoogleMessages ? 1 : 3,
+        isFatalStop: (item) =>
+          item.status === 429 ||
+          item.status === 503 ||
+          FATAL_SMS_CODES.has(item.code || ""),
+        execute: async ({ leadId, value }) => {
+          try {
+            const outcome = await dispatchSingleSmsLead({
+              db,
+              userId: user.uid,
+              leadId,
+              rawPhone: value.rawPhone,
+              text: value.text,
+              idempotencyKey: value.idempotencyKey,
+              smsConfig,
+              encryptedSecret,
+              useGoogleMessages,
+            });
+            return {
+              leadId,
+              ok: true,
+              status: outcome.queued ? 202 : 200,
+              queued: Boolean(outcome.queued),
+              jobId: outcome.jobId || null,
+              jobStatus: outcome.smsStatus,
+              smsProvider: outcome.smsProvider,
+              ...(outcome.smsSentAt ? { smsSentAt: outcome.smsSentAt } : {}),
+              to: outcome.to,
+              ...(typeof outcome.usedToday === "number" ? { usedToday: outcome.usedToday } : {}),
+              ...(typeof outcome.dailyLimit === "number" ? { dailyLimit: outcome.dailyLimit } : {}),
+              ...(typeof outcome.remainingToday === "number" ? { remainingToday: outcome.remainingToday } : {}),
+              ...(typeof outcome.reused === "boolean" ? { reused: outcome.reused } : {}),
+            };
+          } catch (error) {
+            if (error instanceof ClientIntegrationError) {
+              return {
+                leadId,
+                ok: false,
+                status: error.status,
+                ...(error.code ? { code: error.code } : {}),
+                error: error.message,
+              };
+            }
+            const resolved = resolveApiError(error, "SMS could not be sent.");
+            return {
+              leadId,
+              ok: false,
+              status: resolved.status,
+              ...(resolved.code ? { code: resolved.code } : {}),
+              error: resolved.error,
+            };
+          }
+        },
+        createSkippedResult: ({ leadId }, blocker) => ({
+          leadId,
+          ok: false,
+          skipped: true,
+          status: blocker.status,
+          ...(blocker.code ? { code: blocker.code } : {}),
+          error: blocker.error,
+        }),
+        createFallbackResult: ({ leadId }) => ({
+          leadId,
+          ok: false,
+          status: 500,
+          error: "SMS dispatch did not return an outcome.",
+        }),
+      });
+
+      const queuedCount = results.filter((item) => item.ok && item.queued).length;
+      const sentCount = results.filter((item) => item.ok && !item.queued).length;
+      const skippedCount = results.filter((item) => !item.ok && item.skipped).length;
+      const failedCount = results.filter((item) => !item.ok && !item.skipped).length;
+      const succeeded = results.filter((item) => item.ok);
+      const lastQuotaItem = [...succeeded].reverse().find((item) => typeof item.usedToday === "number");
+      const firstFailure = results.find((item) => !item.ok);
+      const httpStatus = queuedCount > 0 ? 202 : sentCount > 0 ? 200 : (firstFailure?.status || 400);
+
+      return NextResponse.json(
+        {
+          batch: true,
+          provider: useGoogleMessages ? "google_messages" : (smsConfig?.provider || "sms"),
+          requestedCount: results.length,
+          queuedCount,
+          sentCount,
+          skippedCount,
+          failedCount,
+          ...(lastQuotaItem
+            ? {
+                usedToday: lastQuotaItem.usedToday,
+                dailyLimit: lastQuotaItem.dailyLimit ?? DAILY_GOOGLE_MESSAGES_LIMIT,
+                remainingToday: lastQuotaItem.remainingToday,
+              }
+            : {}),
+          ...(queuedCount + sentCount === 0 && firstFailure?.error ? { error: firstFailure.error } : {}),
+          ...(queuedCount + sentCount === 0 && firstFailure?.code ? { code: firstFailure.code } : {}),
+          results,
+        },
+        { status: httpStatus, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const leadId = isValidLeadId(body.leadId) ? body.leadId.trim() : "";
+    const text = cleanSmsBody(body.text, 1600);
+    if (!leadId) {
+      return NextResponse.json({ error: "Lead ID is required." }, { status: 400 });
+    }
+    if (text.length < 2) {
+      return NextResponse.json({ error: "SMS message text cannot be empty." }, { status: 400 });
+    }
+
+    const outcome = await dispatchSingleSmsLead({
+      db,
+      userId: user.uid,
+      leadId,
+      rawPhone: typeof body.to === "string" ? body.to : undefined,
+      text,
+      idempotencyKey: body.idempotencyKey,
+      smsConfig,
+      encryptedSecret,
+      useGoogleMessages,
+    });
+
+    return NextResponse.json(
+      outcome,
+      { status: outcome.queued ? 202 : 200, headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    if (error instanceof ClientIntegrationError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.status, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const resolved = resolveApiError(error, "SMS could not be sent.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}

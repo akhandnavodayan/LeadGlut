@@ -1,43 +1,56 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
+import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
-import { WalletOperationError, purchaseLead } from "../../../../lib/wallet-ledger";
+import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
+import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { purchaseLead } from "../../../../lib/wallet-ledger";
 
 const defaultLeadId = "akhand-sample";
 
 export async function GET(request: NextRequest) {
   try {
-    const user = await requireUser(request);
+    const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
     const leadId = request.nextUrl.searchParams.get("leadId") || defaultLeadId;
-    const leadSnapshot = await db.collection("leads").doc(leadId).get();
-    const savedSnapshot = await db.collection("users").doc(user.uid)
-      .collection("savedLeads").doc(leadId).get();
-    const lead = leadSnapshot.data() || {};
+    const { owned, savedData, leadData } = await checkLeadOwnershipWithFallback(db, user.uid, leadId);
+    const lead = leadData || {};
     const owner = lead.buyerUid || lead.purchasedBy || lead.buyerId || null;
-    const purchased = owner === user.uid || savedSnapshot.exists;
     const available = !owner
       && lead.isSold !== true
       && lead.status !== "purchased"
+      && lead.status !== "duplicate"
       && lead.status !== "withdrawn"
       && lead.status !== "pending_review";
     return NextResponse.json({
-      purchased,
-      available: !purchased && available,
-      lead: purchased && savedSnapshot.exists ? savedSnapshot.data() : null,
+      purchased: owned,
+      available: !owned && available,
+      lead: owned
+        ? savedData || { id: leadId, ...lead }
+        : null,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Saved leads could not be loaded.";
-    return NextResponse.json({ error: message }, { status: 401 });
+    const resolved = resolveApiError(error, "Saved leads could not be loaded.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const user = await requireUser(request);
+    const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
-    const rate = await enforceFirestoreRateLimit(db, `lead-unlock:${user.uid}`, 30, 60 * 1000);
+    let rate: { allowed: boolean; retryAfter: number };
+    try {
+      rate = await enforceFirestoreRateLimit(db, `lead-unlock:${user.uid}`, 30, 60 * 1000);
+    } catch (error) {
+      if (!isQuotaExceededError(error)) throw error;
+      rate = enforceRateLimit(`lead-unlock:${user.uid}`, 30, 60 * 1000);
+    }
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "Lead unlock rate limit reached. Try again shortly." },
@@ -45,21 +58,26 @@ export async function POST(request: NextRequest) {
       );
     }
     const body = await request.json().catch(() => ({})) as { leadId?: string };
-    const leadId = body.leadId?.trim() || defaultLeadId;
+    const leadId = typeof body.leadId === "string" ? body.leadId.trim() : "";
     if (!leadId || leadId.length > 1500 || leadId.includes("/")) {
       return NextResponse.json({ error: "A valid leadId is required." }, { status: 400 });
     }
 
     const purchase = await purchaseLead(db, user.uid, leadId);
+    invalidateCachePrefix("leads:");
+    invalidateCachePrefix("admin:");
     return NextResponse.json({
       purchased: true,
       charged: purchase.charged,
       lead: purchase.lead,
       balance: purchase.balancePaise / 100,
+      ...(purchase.quotaDegraded ? { quotaDegraded: true } : {}),
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Lead could not be purchased.";
-    const status = error instanceof WalletOperationError ? error.status : 500;
-    return NextResponse.json({ error: message }, { status });
+    const resolved = resolveApiError(error, "Lead could not be purchased.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
   }
 }

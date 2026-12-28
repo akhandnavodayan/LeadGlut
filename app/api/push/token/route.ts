@@ -1,23 +1,38 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
+import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
 
 export async function POST(request: NextRequest) {
   try {
-    const user = await requireUser(request);
-    const body = await request.json() as { token?: string };
-    const token = String(body.token || "").trim();
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const body = (await request.json().catch(() => ({}))) as { token?: string };
+    const token = String(body?.token || "").trim();
     if (token.length < 20 || token.length > 4096) {
       return NextResponse.json({ error: "Invalid notification token." }, { status: 400 });
     }
     const tokenId = Buffer.from(token).toString("base64url").slice(0, 100);
-    await adminServices().db.collection("users").doc(user.uid).collection("pushTokens").doc(tokenId).set({
-      token,
-      updatedAt: new Date(),
-      platform: "web",
-    }, { merge: true });
+    try {
+      await adminServices().db.collection("users").doc(user.uid).collection("pushTokens").doc(tokenId).set({
+        token,
+        updatedAt: new Date(),
+        platform: "web",
+      }, { merge: true });
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        return NextResponse.json({ registered: false, quotaDegraded: true });
+      }
+      throw error;
+    }
     return NextResponse.json({ registered: true });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Could not register notifications." }, { status: 401 });
+    const resolved = resolveApiError(error, "Could not register notifications.");
+    if (resolved.quotaExceeded) {
+      return NextResponse.json({ registered: false, quotaDegraded: true });
+    }
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
   }
 }
