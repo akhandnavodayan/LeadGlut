@@ -16,9 +16,11 @@ import {
   MessageCircle,
   MessageSquare,
   Phone,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { selectPriorityWhatsAppLeads } from "../lib/lead-priority";
 import {
@@ -2041,6 +2043,11 @@ export default function Home() {
   const openSettingsIntegrations = (channel?: "whatsapp" | "sms" | "email" | "instagram") => {
     if (channel) setActiveIntegrationPanel(channel);
     setSettingsTab("integrations");
+    changeSection("Settings");
+  };
+
+  const openSettingsOutreach = () => {
+    setSettingsTab("outreach");
     changeSection("Settings");
   };
 
@@ -7190,127 +7197,135 @@ export default function Home() {
             )}
             {activeNav === "Saved leads" && (
               <SavedLeadsPage>
-                <section className="page-panel">
-                  <div className="page-hero macos-card">
-                    <span className="panel-kicker">Your shortlist</span>
-                    <h2>Good leads, saved for later.</h2>
-                    <p>
-                      Connect WhatsApp once from the top bar, then reach out to
-                      any saved lead in one click.
-                    </p>
+                <section className="page-panel saved-workspace">
+                  <div className="saved-header-card macos-card">
+                    <div className="saved-header-main">
+                      <span className="panel-kicker">Saved pipeline</span>
+                      <div className="saved-header-title-row">
+                        <h2>Saved leads</h2>
+                        <span className="saved-count-badge">
+                          {filteredSavedLeads.length === savedLeads.length
+                            ? savedLeads.length
+                            : `${filteredSavedLeads.length} / ${savedLeads.length}`}
+                        </span>
+                      </div>
+                      <div className="saved-inline-metrics">
+                        <span>
+                          WhatsApp: <strong>{savedLeads.filter((lead) => isLeadConnected(lead)).length}</strong> sent
+                        </span>
+                        {repliedLeadCount > 0 && (
+                          <span>
+                            Replies: <strong>{repliedLeadCount}</strong>
+                          </span>
+                        )}
+                        {followupDueCount > 0 && (
+                          <span>
+                            Follow-ups: <strong>{followupDueCount}</strong>
+                          </span>
+                        )}
+                        {(instagramIntegration.connected ||
+                          instagramFollowQuota.usedToday > 0 ||
+                          instagramFollowQuota.queuedCount > 0) && (
+                          <span>
+                            IG: <strong>{instagramFollowQuota.usedToday}/{instagramFollowQuota.dailyLimit}</strong>
+                            {instagramFollowQuota.queuedCount > 0
+                              ? ` (${instagramFollowQuota.queuedCount} queued)`
+                              : ""}
+                          </span>
+                        )}
+                        {((smsIntegration.configured && smsIntegration.provider === "google_messages") ||
+                          googleMessagesQuota.linked ||
+                          googleMessagesQuota.usedToday > 0) && (
+                          <span>
+                            SIM SMS: <strong>{googleMessagesQuota.usedToday}/{googleMessagesQuota.dailyLimit}</strong>
+                            {googleMessagesQuota.queuedCount > 0
+                              ? ` (${googleMessagesQuota.queuedCount} queued)`
+                              : ""}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="saved-header-actions">
+                      {savedLeads.length > 0 && (
+                        <button
+                          type="button"
+                          className={`saved-header-btn macos-control${previewOutreachOpen ? " active" : ""}`}
+                          onClick={() => setPreviewOutreachOpen((v) => !v)}
+                        >
+                          <SlidersHorizontal size={13} strokeWidth={1.9} />
+                          {previewOutreachOpen ? "Hide Templates" : "Templates"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="saved-header-btn macos-control"
+                        onClick={openSettingsOutreach}
+                      >
+                        <FileText size={13} strokeWidth={1.9} />
+                        Outreach Config →
+                      </button>
+                      {filteredSavedLeads.length > 0 && (
+                        <button
+                          type="button"
+                          className="saved-header-btn macos-control"
+                          onClick={() => void exportSavedLeadsCsv(false)}
+                        >
+                          <Download size={13} strokeWidth={1.9} />
+                          Export CSV
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {paymentError && <p className="auth-error">{paymentError}</p>}
                   {whatsappStatusReady &&
                     !whatsappConnected &&
                     !whatsappLinked &&
                     !["starting", "reconnecting", "authenticated"].includes(whatsappState) && (
-                    <div className="connect-reminder macos-card">
-                      <WhatsAppGlyph size={16} />
-                      <div>
-                        <strong>
-                          Connect WhatsApp to contact leads faster
-                        </strong>
-                        <small>
-                          It only takes one scan and stays connected for your
-                          next visits.
-                        </small>
+                    <div className="saved-connect-strip macos-card">
+                      <div className="saved-connect-copy">
+                        <WhatsAppGlyph size={15} />
+                        <span>
+                          <strong>WhatsApp disconnected.</strong> Link once to send one-click WhatsApp outreach.
+                        </span>
                       </div>
                       <button
-                        className="whatsapp-button macos-control"
+                        type="button"
+                        className="saved-header-btn macos-control"
                         onClick={connectWhatsApp}
                       >
-                        Connect now →
+                        Connect WhatsApp →
                       </button>
                     </div>
                   )}
-                  <div className="results-summary saved-summary-bar">
-                    <span className="saved-summary-title">
-                      <strong>{filteredSavedLeads.length}</strong>{" "}
-                      {filteredSavedLeads.length === savedLeads.length
-                        ? `saved lead${savedLeads.length === 1 ? "" : "s"}`
-                        : `of ${savedLeads.length} saved leads`}
-                    </span>
-                    <div className="saved-summary-pills">
-                      <span className="saved-summary-pill">
-                        WhatsApp: {savedLeads.filter((lead) => isLeadConnected(lead)).length} sent
-                      </span>
-                      {(instagramIntegration.connected ||
-                        instagramFollowQuota.usedToday > 0 ||
-                        instagramFollowQuota.queuedCount > 0) && (
-                        <span className="saved-summary-pill ig">
-                          IG follows: {instagramFollowQuota.usedToday}/{instagramFollowQuota.dailyLimit} today
-                          {instagramFollowQuota.queuedCount > 0
-                            ? ` · ${instagramFollowQuota.queuedCount} queued`
-                            : ""}
-                        </span>
-                      )}
-                      {((smsIntegration.configured && smsIntegration.provider === "google_messages") ||
-                        googleMessagesQuota.linked ||
-                        googleMessagesQuota.usedToday > 0) && (
-                        <span className="saved-summary-pill">
-                          SIM SMS: {googleMessagesQuota.usedToday}/{googleMessagesQuota.dailyLimit} today
-                          {googleMessagesQuota.queuedCount > 0
-                            ? ` · ${googleMessagesQuota.queuedCount} queued`
-                            : ""}
-                        </span>
-                      )}
-                      {repliedLeadCount > 0 && (
-                        <span className="saved-summary-pill reply">
-                          Replies: {repliedLeadCount}
-                        </span>
-                      )}
-                      {filteredSavedLeads.length > 0 && (
-                        <button
-                          type="button"
-                          className="text-button macos-control export-csv-top-btn"
-                          onClick={() => void exportSavedLeadsCsv(false)}
-                        >
-                          <Download size={13} /> Export CSV
-                        </button>
-                      )}
-                    </div>
-                  </div>
                   {savedLeads.length > 0 && (
-                    <div className="saved-leads-toolbar macos-card">
-                      <label className="lead-search saved-lead-search">
-                        <SearchGlyph size={15} />
-                        <input
-                          className="macos-input"
-                          value={savedLeadSearch}
-                          onChange={(event) => {
-                            setSavedLeadSearch(event.target.value);
-                            setSavedPage(1);
-                          }}
-                          placeholder="Search saved leads by name, city, phone, email, notes, or reply..."
-                          aria-label="Search saved leads"
-                        />
-                      </label>
-                      <div className="saved-filter-pills" role="tablist" aria-label="Filter saved leads">
-                        {(
-                          [
-                            ["all", "All"],
-                            ["ready", "Ready"],
-                            ["replied", `Replied (${repliedLeadCount})`],
-                            ["followup", `Follow-ups (${followupDueCount})`],
-                            ["no_website", "No Website"],
-                          ] as const
-                        ).map(([filterKey, label]) => (
-                          <button
-                            key={filterKey}
-                            type="button"
-                            role="tab"
-                            aria-selected={savedLeadFilter === filterKey}
-                            className={`saved-filter-pill macos-control${savedLeadFilter === filterKey ? " active" : ""}`}
-                            onClick={() => {
-                              setSavedLeadFilter(filterKey);
+                    <div className="saved-toolbar-card macos-card">
+                      <div className="saved-toolbar-top">
+                        <label className="lead-search saved-lead-search">
+                          <SearchGlyph size={15} />
+                          <input
+                            className="macos-input"
+                            value={savedLeadSearch}
+                            onChange={(event) => {
+                              setSavedLeadSearch(event.target.value);
                               setSavedPage(1);
                             }}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="saved-category-bar">
+                            placeholder="Search name, phone, city, email, notes, or reply..."
+                            aria-label="Search saved leads"
+                          />
+                          {savedLeadSearch && (
+                            <button
+                              type="button"
+                              className="saved-search-clear"
+                              aria-label="Clear search"
+                              onClick={() => {
+                                setSavedLeadSearch("");
+                                setSavedPage(1);
+                              }}
+                            >
+                              <X size={13} />
+                            </button>
+                          )}
+                        </label>
                         {savedCategoryOptions.length > 0 && (
                           <select
                             className="macos-input saved-category-select"
@@ -7345,16 +7360,67 @@ export default function Home() {
                             </option>
                           ))}
                         </select>
-                        <button
-                          type="button"
-                          className={`saved-filter-pill macos-control${previewOutreachOpen ? " active" : ""}`}
-                          onClick={() => setPreviewOutreachOpen((v) => !v)}
-                        >
-                          {previewOutreachOpen ? "Hide Templates" : "Templates & Preview"}
-                        </button>
+                      </div>
+                      <div className="saved-toolbar-bottom">
+                        <div className="saved-segment-track" role="tablist" aria-label="Filter saved leads">
+                          {(
+                            [
+                              ["all", "All"],
+                              ["ready", "Ready"],
+                              ["replied", `Replied${repliedLeadCount ? ` (${repliedLeadCount})` : ""}`],
+                              ["followup", `Follow-ups${followupDueCount ? ` (${followupDueCount})` : ""}`],
+                              ["no_website", "No Website"],
+                            ] as const
+                          ).map(([filterKey, label]) => (
+                            <button
+                              key={filterKey}
+                              type="button"
+                              role="tab"
+                              aria-selected={savedLeadFilter === filterKey}
+                              className={`saved-segment-btn${savedLeadFilter === filterKey ? " active" : ""}`}
+                              onClick={() => {
+                                setSavedLeadFilter(filterKey);
+                                setSavedPage(1);
+                              }}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        {(Boolean(savedLeadSearch.trim()) ||
+                          savedLeadFilter !== "all" ||
+                          savedLeadCategory !== "all" ||
+                          savedLeadStageFilter !== "all") && (
+                          <button
+                            type="button"
+                            className="saved-reset-link"
+                            onClick={() => {
+                              setSavedLeadSearch("");
+                              setSavedLeadFilter("all");
+                              setSavedLeadCategory("all");
+                              setSavedLeadStageFilter("all");
+                              setSavedPage(1);
+                            }}
+                          >
+                            Reset filters
+                          </button>
+                        )}
                       </div>
                       {previewOutreachOpen && (
                         <div className="outreach-tools-drawer">
+                          <div className="saved-drawer-head">
+                            <div>
+                              <strong>Quick Template Override & Live Preview</strong>
+                              <small>Pick per-channel presets here, or customize full messages in Outreach Settings.</small>
+                            </div>
+                            <button
+                              type="button"
+                              className="saved-reset-link"
+                              onClick={openSettingsOutreach}
+                            >
+                              Edit templates →
+                            </button>
+                          </div>
                           <div className="outreach-template-selectors">
                             <select
                               className="macos-input saved-category-select"
@@ -7367,7 +7433,7 @@ export default function Home() {
                               }
                               aria-label="Choose WhatsApp template"
                             >
-                              <option value="">WA Template: Settings Default</option>
+                              <option value="">WA: Settings Default</option>
                               {userTemplates
                                 .filter((tpl) => tpl.channel === "whatsapp")
                                 .map((tpl) => (
@@ -7387,7 +7453,7 @@ export default function Home() {
                               }
                               aria-label="Choose SMS template"
                             >
-                              <option value="">SMS Template: Settings Default</option>
+                              <option value="">SMS: Settings Default</option>
                               {userTemplates
                                 .filter((tpl) => tpl.channel === "sms")
                                 .map((tpl) => (
@@ -7396,16 +7462,37 @@ export default function Home() {
                                   </option>
                                 ))}
                             </select>
+                            <select
+                              className="macos-input saved-category-select"
+                              value={selectedTemplateByChannel.email}
+                              onChange={(event) =>
+                                setSelectedTemplateByChannel((prev) => ({
+                                  ...prev,
+                                  email: event.target.value,
+                                }))
+                              }
+                              aria-label="Choose Email template"
+                            >
+                              <option value="">Email: Settings Default</option>
+                              {userTemplates
+                                .filter((tpl) => tpl.channel === "email")
+                                .map((tpl) => (
+                                  <option key={tpl.id} value={tpl.id}>
+                                    Email: {tpl.name} ({tpl.categoryTag})
+                                  </option>
+                                ))}
+                            </select>
                           </div>
                           {(filteredSavedLeads[0] || selectedSavedLeadObjects[0]) && (() => {
                             const sampleLead = selectedSavedLeadObjects[0] || filteredSavedLeads[0];
                             const waBody = getSelectedChannelTemplate("whatsapp")?.body || whatsappTemplate;
                             const smsBody = getSelectedChannelTemplate("sms")?.body || smsTemplateBody;
+                            const renderedEmail = renderEmailForLead(sampleLead);
                             return (
                               <div className="outreach-live-preview">
                                 <div className="preview-header">
-                                  <strong>Preview: {sampleLead.name}</strong>
-                                  <small>{[sampleLead.category, sampleLead.location].filter(Boolean).join(" · ")}</small>
+                                  <strong>Sample Output · {sampleLead.name}</strong>
+                                  <small>{[sampleLead.category || sampleLead.work, sampleLead.location].filter(Boolean).join(" · ")}</small>
                                 </div>
                                 <div className="preview-columns">
                                   <div>
@@ -7415,6 +7502,10 @@ export default function Home() {
                                   <div>
                                     <span>SMS</span>
                                     <pre>{renderSmsTemplate(smsBody, sampleLead)}</pre>
+                                  </div>
+                                  <div>
+                                    <span>Email ({renderedEmail.subject})</span>
+                                    <pre>{renderedEmail.text}</pre>
                                   </div>
                                 </div>
                               </div>
@@ -7426,7 +7517,7 @@ export default function Home() {
                   )}
                   {(filteredSavedLeads.length > 0 || selectedSavedLeadIds.length > 0) && (
                     <div
-                      className={`saved-leads-batchbar macos-card${selectedSavedLeadIds.length > 0 ? " has-selection" : ""}`}
+                      className={`saved-selection-bar macos-card${selectedSavedLeadIds.length > 0 ? " has-selection" : ""}`}
                     >
                       <div className="saved-batch-left">
                         <label className="saved-batch-select">
@@ -7446,7 +7537,7 @@ export default function Home() {
                           <span>
                             {selectedSavedLeadIds.length > 0
                               ? `${selectedSavedLeadIds.length} selected`
-                              : `Select all (${visibleSelectableIds.length})`}
+                              : `Select visible (${visibleSelectableIds.length})`}
                           </span>
                         </label>
                         <button
@@ -7475,124 +7566,124 @@ export default function Home() {
                           </button>
                         )}
                       </div>
-                      <div className="saved-batch-actions">
-                        <button
-                          type="button"
-                          className="whatsapp-button macos-control"
-                          onClick={() => void sendBatchWhatsAppToSelected()}
-                          disabled={
-                            batchSendingChannel !== null ||
-                            selectedWhatsAppEligibleCount === 0
-                          }
-                          title={
-                            !whatsappConnected
-                              ? "Connect WhatsApp first to queue selected leads"
-                              : selectedWhatsAppEligibleCount === 0
-                                ? "Select uncontacted leads with a phone number"
-                                : `Queue WhatsApp messages for ${Math.min(20, selectedWhatsAppEligibleCount)} selected lead(s)`
-                          }
-                        >
-                          <WhatsAppGlyph size={14} />{" "}
-                          {batchSendingChannel === "whatsapp"
-                            ? "Queueing WhatsApp…"
-                            : selectedWhatsAppEligibleCount > 20
-                              ? `Send WhatsApp (Top 20 / ${selectedWhatsAppEligibleCount})`
-                              : `Send WhatsApp (${selectedWhatsAppEligibleCount})`}
-                        </button>
-                        <button
-                          type="button"
-                          className="lead-sms-button macos-control"
-                          onClick={() => void sendBatchSmsToSelected()}
-                          disabled={
-                            batchSendingChannel !== null ||
-                            selectedSmsEligibleCount === 0
-                          }
-                          title={
-                            selectedSmsEligibleCount === 0
-                              ? "Select unsent leads with a phone number"
-                              : `Send SMS to ${Math.min(50, selectedSmsEligibleCount)} selected lead(s)`
-                          }
-                        >
-                          <MessageSquare size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
-                          {batchSendingChannel === "sms"
-                            ? "Queueing SMS…"
-                            : `Send SMS (${selectedSmsEligibleCount})`}
-                        </button>
-                        <button
-                          type="button"
-                          className="lead-email-button macos-control"
-                          onClick={() => void sendBatchEmailToSelected()}
-                          disabled={
-                            batchSendingChannel !== null ||
-                            selectedEmailEligibleCount === 0
-                          }
-                          title={
-                            selectedEmailEligibleCount === 0
-                              ? "Select un-emailed leads with an email address"
-                              : `Send outreach email to ${Math.min(50, selectedEmailEligibleCount)} selected lead(s)`
-                          }
-                        >
-                          <Mail size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
-                          {batchSendingChannel === "email"
-                            ? "Sending Emails…"
-                            : `Send Email (${selectedEmailEligibleCount})`}
-                        </button>
-                        {selectedSavedLeadIds.length > 0 && (
+                      {selectedSavedLeadIds.length === 0 ? (
+                        <span className="saved-selection-hint">
+                          Check leads to run bulk WhatsApp, SMS, Email, CSV export, or team assignment
+                        </span>
+                      ) : (
+                        <div className="saved-batch-actions">
                           <button
                             type="button"
-                            className="text-button macos-control"
+                            className="saved-bulk-btn primary macos-control"
+                            onClick={() => void sendBatchWhatsAppToSelected()}
+                            disabled={
+                              batchSendingChannel !== null ||
+                              selectedWhatsAppEligibleCount === 0
+                            }
+                            title={
+                              !whatsappConnected
+                                ? "Connect WhatsApp first to queue selected leads"
+                                : selectedWhatsAppEligibleCount === 0
+                                  ? "Select uncontacted leads with a phone number"
+                                  : `Queue WhatsApp messages for ${Math.min(20, selectedWhatsAppEligibleCount)} selected lead(s)`
+                            }
+                          >
+                            <WhatsAppGlyph size={14} />{" "}
+                            {batchSendingChannel === "whatsapp"
+                              ? "Queueing…"
+                              : selectedWhatsAppEligibleCount > 20
+                                ? `WhatsApp (Top 20/${selectedWhatsAppEligibleCount})`
+                                : `WhatsApp (${selectedWhatsAppEligibleCount})`}
+                          </button>
+                          <button
+                            type="button"
+                            className="saved-bulk-btn macos-control"
+                            onClick={() => void sendBatchSmsToSelected()}
+                            disabled={
+                              batchSendingChannel !== null ||
+                              selectedSmsEligibleCount === 0
+                            }
+                            title={
+                              selectedSmsEligibleCount === 0
+                                ? "Select unsent leads with a phone number"
+                                : `Send SMS to ${Math.min(50, selectedSmsEligibleCount)} selected lead(s)`
+                            }
+                          >
+                            <MessageSquare size={13} strokeWidth={1.9} aria-hidden="true" />{" "}
+                            {batchSendingChannel === "sms"
+                              ? "Queueing…"
+                              : `SMS (${selectedSmsEligibleCount})`}
+                          </button>
+                          <button
+                            type="button"
+                            className="saved-bulk-btn macos-control"
+                            onClick={() => void sendBatchEmailToSelected()}
+                            disabled={
+                              batchSendingChannel !== null ||
+                              selectedEmailEligibleCount === 0
+                            }
+                            title={
+                              selectedEmailEligibleCount === 0
+                                ? "Select un-emailed leads with an email address"
+                                : `Send outreach email to ${Math.min(50, selectedEmailEligibleCount)} selected lead(s)`
+                            }
+                          >
+                            <Mail size={13} strokeWidth={1.9} aria-hidden="true" />{" "}
+                            {batchSendingChannel === "email"
+                              ? "Sending…"
+                              : `Email (${selectedEmailEligibleCount})`}
+                          </button>
+                          <button
+                            type="button"
+                            className="saved-bulk-btn macos-control"
                             onClick={() => void exportSavedLeadsCsv(true)}
                             title="Export selected leads to CSV"
                           >
-                            <Download size={14} /> CSV ({selectedSavedLeadIds.length})
+                            <Download size={13} /> CSV
                           </button>
-                        )}
-                        {!isTelecallerSeat && teamMembers.some((m) => m.status === "active") && selectedSavedLeadIds.length > 0 && (
-                          <div className="assign-batch-group">
-                            <select
-                              className="macos-input assign-select"
-                              value={assignTargetEmail}
-                              onChange={(event) => setAssignTargetEmail(event.target.value)}
-                              aria-label="Assign selected leads to team member"
-                            >
-                              <option value="">Assign / Unassign…</option>
-                              {teamMembers
-                                .filter((m) => m.status === "active")
-                                .map((m) => (
-                                  <option key={m.id} value={m.memberEmail}>
-                                    {m.name || m.memberEmail} ({m.role})
-                                  </option>
-                                ))}
-                            </select>
+                          {!isTelecallerSeat && teamMembers.some((m) => m.status === "active") && (
+                            <div className="assign-batch-group">
+                              <select
+                                className="macos-input assign-select"
+                                value={assignTargetEmail}
+                                onChange={(event) => setAssignTargetEmail(event.target.value)}
+                                aria-label="Assign selected leads to team member"
+                              >
+                                <option value="">Assign / Unassign…</option>
+                                {teamMembers
+                                  .filter((m) => m.status === "active")
+                                  .map((m) => (
+                                    <option key={m.id} value={m.memberEmail}>
+                                      {m.name || m.memberEmail} ({m.role})
+                                    </option>
+                                  ))}
+                              </select>
+                              <button
+                                type="button"
+                                className="saved-bulk-btn macos-control"
+                                disabled={teamLoading}
+                                onClick={() => void assignSelectedLeadsToMember()}
+                              >
+                                Assign
+                              </button>
+                            </div>
+                          )}
+                          {!isTelecallerSeat && (
                             <button
                               type="button"
-                              className="text-button macos-control"
-                              disabled={teamLoading}
-                              onClick={() => void assignSelectedLeadsToMember()}
+                              className="saved-bulk-btn danger macos-control"
+                              onClick={() => setDeleteConfirmLeadIds([...selectedSavedLeadIds])}
+                              disabled={deletingLeads}
+                              title={`Delete ${selectedSavedLeadIds.length} selected lead(s)`}
                             >
-                              Assign
+                              <Trash2 size={13} strokeWidth={1.9} aria-hidden="true" />{" "}
+                              {deletingLeads
+                                ? "Deleting…"
+                                : `Delete (${selectedSavedLeadIds.length})`}
                             </button>
-                          </div>
-                        )}
-                        {!isTelecallerSeat && (
-                          <button
-                            type="button"
-                            className="lead-delete-button macos-control"
-                            onClick={() => setDeleteConfirmLeadIds([...selectedSavedLeadIds])}
-                            disabled={deletingLeads || selectedSavedLeadIds.length === 0}
-                            title={
-                              selectedSavedLeadIds.length === 0
-                                ? "Select leads to delete"
-                                : `Delete ${selectedSavedLeadIds.length} selected lead(s)`
-                            }
-                          >
-                            <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
-                            {deletingLeads
-                              ? "Deleting…"
-                              : `Delete (${selectedSavedLeadIds.length})`}
-                          </button>
-                        )}
-                      </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                   <div className="saved-leads-list">
@@ -7611,12 +7702,13 @@ export default function Home() {
                       const isRowWhatsAppBusy = contactingLeadIds.includes(lead.id);
                       const isRowSmsBusy = sendingSmsLeadIds.includes(lead.id);
                       const isRowEmailBusy = emailingLeadIds.includes(lead.id);
+                      const hasCrmMeta = Boolean(lead.crmNotes || lead.followUpAt || lead.unreadReply);
                       return (
                       <div
-                        className={`saved-lead saved-lead-card macos-card${isSelected ? " selected" : ""}${openLeadMenuId === lead.id ? " menu-open" : ""}`}
+                        className={`saved-lead saved-lead-row macos-card${isSelected ? " selected" : ""}${openLeadMenuId === lead.id ? " menu-open" : ""}`}
                         key={lead.id}
                       >
-                        <div className="saved-lead-main">
+                        <div className="saved-lead-left">
                           <label className="saved-lead-select" aria-label={`Select ${lead.name}`}>
                             <input
                               type="checkbox"
@@ -7628,14 +7720,9 @@ export default function Home() {
                           <span className="mini-avatar lead-avatar saved-lead-avatar">
                             {lead.name.slice(0, 2).toUpperCase()}
                           </span>
-                          <div className="saved-lead-info">
-                            <div className="saved-lead-title-row">
+                          <div className="saved-lead-details">
+                            <div className="saved-lead-headline">
                               <strong>{lead.name}</strong>
-                              {(lead.work || lead.location) && (
-                                <span className="saved-lead-subline">
-                                  {[lead.work, lead.location].filter(Boolean).join(" · ")}
-                                </span>
-                              )}
                               <span className={`crm-stage-pill stage-${leadStageId}`}>
                                 {stageLabel(leadStageId)}
                               </span>
@@ -7648,10 +7735,10 @@ export default function Home() {
                                 <span className={`due-badge ${followDue}`}>
                                   <Calendar size={10} />{" "}
                                   {followDue === "overdue"
-                                    ? "Follow-up Overdue"
+                                    ? "Overdue"
                                     : followDue === "today"
-                                      ? "Follow-up Today"
-                                      : `Follow-up ${new Date(lead.followUpAt || "").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`}
+                                      ? "Today"
+                                      : new Date(lead.followUpAt || "").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
                                 </span>
                               )}
                               {lead.assignedToName && (
@@ -7660,21 +7747,27 @@ export default function Home() {
                                 </span>
                               )}
                             </div>
-                            <div className="saved-lead-contacts">
-                              <span className="saved-meta-chip phone">
-                                <Phone size={12} strokeWidth={2} aria-hidden="true" />
-                                {displayLeadPhone(lead.phone)}
-                              </span>
-                              <span
-                                className={`saved-meta-chip email${lead.email ? "" : " muted"}`}
-                                title={lead.email || "Email not found"}
-                              >
-                                <Mail size={12} strokeWidth={2} aria-hidden="true" />
-                                {lead.email || "No email"}
-                              </span>
+                            <div className="saved-lead-meta-row">
+                              {(lead.work || lead.location) && (
+                                <span className="saved-lead-subline">
+                                  {[lead.work, lead.location].filter(Boolean).join(" · ")}
+                                </span>
+                              )}
+                              {lead.phone && (
+                                <span className="saved-inline-contact">
+                                  <Phone size={11.5} strokeWidth={2} aria-hidden="true" />
+                                  {displayLeadPhone(lead.phone)}
+                                </span>
+                              )}
+                              {lead.email && (
+                                <span className="saved-inline-contact" title={lead.email}>
+                                  <Mail size={11.5} strokeWidth={2} aria-hidden="true" />
+                                  {lead.email}
+                                </span>
+                              )}
                               {igDisplay && (
-                                <span className="saved-meta-chip ig" title={igDisplay}>
-                                  <InstagramGlyph size={12} />
+                                <span className="saved-inline-contact ig" title={igDisplay}>
+                                  <InstagramGlyph size={11.5} />
                                   {igDisplay}
                                 </span>
                               )}
@@ -7686,298 +7779,321 @@ export default function Home() {
                               </div>
                             )}
                             {lead.crmNotes && (
-                              <p className="lead-crm-note-preview">
+                              <p className="lead-crm-note-preview" title={lead.crmNotes}>
                                 Note: {lead.crmNotes}
                               </p>
                             )}
                             {lead.smsError &&
                               ["failed", "retrying", "uncertain"].includes(lead.smsStatus || "") && (
-                                <p
-                                  className="inline-error"
-                                  style={{ fontSize: "0.75rem", margin: "6px 0 0" }}
-                                >
+                                <p className="saved-sms-error-line">
                                   SMS: {lead.smsError}
                                 </p>
                               )}
                           </div>
                         </div>
-                        <div className="saved-lead-actions">
-                        <button
-                          type="button"
-                          className="crm-open-button macos-control"
-                          onClick={() => setCrmModalLead(lead)}
-                          title="Open CRM stage, notes, call logger & follow-up date"
-                        >
-                          CRM
-                        </button>
-                        {isLeadConnected(lead) ? (
-                          <span className="contacted-badge">✓ Connected</span>
-                        ) : lead.contactStatus === "uncertain" ? (
-                          <span className="contacted-badge" title="Check WhatsApp before retrying">
-                            Check WhatsApp
-                          </span>
-                        ) : ACTIVE_CONTACT_STATUSES.has(lead.contactStatus || "") ||
-                          Boolean(lead.contactInProgress && lead.contactJobId) ? (
-                          <span className="contacted-badge">Sending…</span>
-                        ) : (
-                          <button
-                            className="whatsapp-button macos-control"
-                            onClick={() =>
-                              contactLead(
-                                lead.name,
-                                lead.phone,
-                                lead.id,
-                                lead.location,
-                              )
-                            }
-                            disabled={
-                              !whatsappConnected ||
-                              !lead.phone ||
-                              isRowWhatsAppBusy
-                            }
-                          >
-                            <WhatsAppGlyph size={14} />{" "}
-                            {isRowWhatsAppBusy
-                              ? "Queueing…"
-                              : lead.contactStatus === "failed"
-                                ? "Retry"
-                                : "Connect"}
-                          </button>
-                        )}
-                        <button
-                          className="lead-email-button macos-control"
-                          onClick={() => void sendEmailToLead(lead)}
-                          disabled={!lead.email || isRowEmailBusy}
-                          title={
-                            !lead.email
-                              ? "Email address unavailable"
-                              : emailIntegration.configured
-                                ? `Send email via ${emailIntegration.fromEmail}`
-                                : "Configure your sender email in Settings -> Integrations"
-                          }
-                        >
-                          <Mail size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
-                          {isRowEmailBusy
-                            ? "Sending…"
-                            : isLeadEmailSent(lead)
-                              ? "✓ Emailed"
-                              : "Email"}
-                        </button>
-                        {isLeadSmsSent(lead) ? (
-                          <span className="contacted-badge sms-sent-badge">✓ SMS sent</span>
-                        ) : lead.smsStatus === "uncertain" ? (
-                          <span className="contacted-badge" title="Check Google Messages on your phone before retrying">
-                            Check Phone
-                          </span>
-                        ) : ACTIVE_CONTACT_STATUSES.has(lead.smsStatus || "") ||
-                          Boolean(lead.smsInProgress && lead.smsJobId) ? (
-                          <span className="contacted-badge sms-queued-badge">
-                            {lead.smsStatus === "sending" || lead.smsStatus === "running"
-                              ? "Sending…"
-                              : "Queued…"}
-                          </span>
-                        ) : (
-                          <button
-                            className="lead-sms-button macos-control"
-                            onClick={() => void sendSmsToLead(lead)}
-                            disabled={!lead.phone || isRowSmsBusy}
-                            title={
-                              !lead.phone
-                                ? "Phone number unavailable"
-                                : lead.smsError
-                                  ? lead.smsError
-                                  : smsIntegration.configured || googleMessagesQuota.linked
-                                    ? `Send SMS directly via ${smsIntegration.provider === "google_messages" || googleMessagesQuota.linked ? `Google Messages (${googleMessagesQuota.remainingToday} remaining today)` : smsIntegration.provider.toUpperCase()}`
-                                    : "Link Google Messages (QR) or configure an SMS gateway in Settings -> Integrations"
-                            }
-                          >
-                            <MessageSquare size={14} strokeWidth={1.8} aria-hidden="true" />{" "}
-                            {isRowSmsBusy
-                              ? "Queueing…"
-                              : lead.smsStatus === "failed"
-                                ? "Retry SMS"
-                                : "SMS"}
-                          </button>
-                        )}
-                        {isLeadFollowed(lead) ? (
-                          <span className="contacted-badge instagram-followed-badge">
-                            ✓ {lead.instagramStatus === "requested" ? "Requested" : "Followed"}
-                          </span>
-                        ) : ACTIVE_FOLLOW_STATUSES.has(lead.instagramStatus || "") ||
-                          Boolean(lead.instagramInProgress && lead.instagramJobId) ? (
-                          <span
-                            className="contacted-badge instagram-queued-badge"
-                            title="Queued sequentially with an anti-spam delay between follows"
-                          >
-                            {lead.instagramStatus === "running" ? "Following…" : "Queued…"}
-                          </span>
-                        ) : (
-                          <button
-                            className="instagram-follow-button macos-control"
-                            onClick={() => void followLeadViaQueue(lead)}
-                            disabled={!lead.instagram || followingLeadId !== null}
-                            title={
-                              !lead.instagram
-                                ? "Instagram profile unavailable"
-                                : lead.instagramStatus === "failed" && lead.instagramError
-                                  ? lead.instagramError
-                                  : instagramIntegration.connected
-                                    ? `Follow directly from ${instagramIntegration.displayHandle} (${instagramFollowQuota.usedToday}/${instagramFollowQuota.dailyLimit} today)`
-                                    : "Connect your Instagram ID & password to auto-follow"
-                            }
-                          >
-                            <InstagramGlyph size={13} />{" "}
-                            <span>
-                              {followingLeadId === lead.id
-                                ? "Queueing…"
-                                : lead.instagramStatus === "failed"
-                                  ? "Retry follow"
-                                  : "Follow"}
-                            </span>
-                          </button>
-                        )}
-                        <div className="lead-more-menu-wrap">
-                          <button
-                            type="button"
-                            className="icon-button macos-control"
-                            aria-label="More lead actions"
-                            onClick={() =>
-                              setOpenLeadMenuId((current) =>
-                                current === lead.id ? null : lead.id,
-                              )
-                            }
-                          >
-                            ⋯
-                          </button>
-                          {openLeadMenuId === lead.id && (
-                            <div className="lead-more-popover" role="menu">
-                              {lead.instagram && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenLeadMenuId(null);
-                                    openLeadInstagramProfile(lead.instagram);
-                                  }}
-                                >
-                                  <InstagramGlyph size={13} /> Open Instagram profile
-                                </button>
-                              )}
-                              {lead.website && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenLeadMenuId(null);
-                                    window.open(
-                                      /^https?:\/\//i.test(lead.website || "")
-                                        ? lead.website || ""
-                                        : `https://${lead.website}`,
-                                      "_blank",
-                                      "noopener,noreferrer",
-                                    );
-                                  }}
-                                >
-                                  <Globe size={13} strokeWidth={1.8} /> Visit website
-                                </button>
-                              )}
-                              {lead.phone && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenLeadMenuId(null);
-                                    void copyLeadValue(lead.phone || "", "Phone number");
-                                  }}
-                                >
-                                  <Copy size={13} strokeWidth={1.8} /> Copy phone number
-                                </button>
-                              )}
-                              {lead.email && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenLeadMenuId(null);
-                                    void copyLeadValue(lead.email || "", "Email address");
-                                  }}
-                                >
-                                  <Copy size={13} strokeWidth={1.8} /> Copy email
-                                </button>
-                              )}
-                              {igDisplay && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenLeadMenuId(null);
-                                    void copyLeadValue(igDisplay, "Instagram ID");
-                                  }}
-                                >
-                                  <Copy size={13} strokeWidth={1.8} /> Copy Instagram
-                                </button>
-                              )}
-                              <div className="lead-menu-divider" role="separator" />
-                              {telHref && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenLeadMenuId(null);
-                                    void quickUpdateLeadsCrm(
-                                      [lead.id],
-                                      { lastCallOutcome: "connected", logCall: true },
-                                      "Opening phone dialer…",
-                                    );
-                                    window.location.href = telHref;
-                                  }}
-                                >
-                                  <Phone size={13} strokeWidth={1.8} /> Call now
-                                </button>
-                              )}
+                        <div className="saved-lead-dock">
+                          <div className="saved-channel-group">
+                            {isLeadConnected(lead) ? (
+                              <span className="saved-ch-state done">
+                                <Check size={12} strokeWidth={2.4} /> WA Sent
+                              </span>
+                            ) : lead.contactStatus === "uncertain" ? (
+                              <span className="saved-ch-state warn" title="Check WhatsApp before retrying">
+                                Check WA
+                              </span>
+                            ) : ACTIVE_CONTACT_STATUSES.has(lead.contactStatus || "") ||
+                              Boolean(lead.contactInProgress && lead.contactJobId) ? (
+                              <span className="saved-ch-state pending">WA Sending…</span>
+                            ) : (
                               <button
                                 type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setOpenLeadMenuId(null);
-                                  setCrmModalLead(lead);
-                                }}
+                                className={`saved-ch-btn macos-control${lead.contactStatus === "failed" ? " retry" : " primary-ch"}`}
+                                onClick={() =>
+                                  contactLead(
+                                    lead.name,
+                                    lead.phone,
+                                    lead.id,
+                                    lead.location,
+                                  )
+                                }
+                                disabled={
+                                  !whatsappConnected ||
+                                  !lead.phone ||
+                                  isRowWhatsAppBusy
+                                }
+                                title={
+                                  !whatsappConnected
+                                    ? "Connect WhatsApp first"
+                                    : !lead.phone
+                                      ? "Phone number unavailable"
+                                      : "Queue personalized WhatsApp message"
+                                }
                               >
-                                <Calendar size={13} strokeWidth={1.8} /> Edit CRM & Follow-up
+                                <WhatsAppGlyph size={13} />
+                                {isRowWhatsAppBusy
+                                  ? "Queueing…"
+                                  : lead.contactStatus === "failed"
+                                    ? "Retry WA"
+                                    : "WhatsApp"}
                               </button>
+                            )}
+
+                            {isLeadSmsSent(lead) ? (
+                              <span className="saved-ch-state done">
+                                <Check size={12} strokeWidth={2.4} /> SMS Sent
+                              </span>
+                            ) : lead.smsStatus === "uncertain" ? (
+                              <span className="saved-ch-state warn" title="Check Google Messages on your phone before retrying">
+                                Check Phone
+                              </span>
+                            ) : ACTIVE_CONTACT_STATUSES.has(lead.smsStatus || "") ||
+                              Boolean(lead.smsInProgress && lead.smsJobId) ? (
+                              <span className="saved-ch-state pending">
+                                {lead.smsStatus === "sending" || lead.smsStatus === "running"
+                                  ? "SMS Sending…"
+                                  : "SMS Queued…"}
+                              </span>
+                            ) : (
                               <button
                                 type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setOpenLeadMenuId(null);
-                                  void quickUpdateLeadsCrm(
-                                    [lead.id],
-                                    { crmStage: "won", markReplyRead: true },
-                                    `${lead.name} marked as Deal Won.`,
-                                  );
-                                }}
+                                className={`saved-ch-btn macos-control${lead.smsStatus === "failed" ? " retry" : ""}`}
+                                onClick={() => void sendSmsToLead(lead)}
+                                disabled={!lead.phone || isRowSmsBusy}
+                                title={
+                                  !lead.phone
+                                    ? "Phone number unavailable"
+                                    : lead.smsError
+                                      ? lead.smsError
+                                      : smsIntegration.configured || googleMessagesQuota.linked
+                                        ? `Send SMS via ${smsIntegration.provider === "google_messages" || googleMessagesQuota.linked ? `Google Messages (${googleMessagesQuota.remainingToday} remaining today)` : smsIntegration.provider.toUpperCase()}`
+                                        : "Link Google Messages or SMS gateway in Settings -> Integrations"
+                                }
                               >
-                                <Check size={13} strokeWidth={1.8} /> Mark Deal Won
+                                <MessageSquare size={12.5} strokeWidth={1.9} aria-hidden="true" />
+                                {isRowSmsBusy
+                                  ? "Queueing…"
+                                  : lead.smsStatus === "failed"
+                                    ? "Retry SMS"
+                                    : "SMS"}
                               </button>
-                              {!isTelecallerSeat && (
-                                <>
+                            )}
+
+                            <button
+                              type="button"
+                              className={`saved-ch-btn macos-control${isLeadEmailSent(lead) ? " emailed" : ""}`}
+                              onClick={() => void sendEmailToLead(lead)}
+                              disabled={!lead.email || isRowEmailBusy}
+                              title={
+                                !lead.email
+                                  ? "Email address unavailable"
+                                  : emailIntegration.configured
+                                    ? `Send email via ${emailIntegration.fromEmail}`
+                                    : "Configure your sender email in Settings -> Integrations"
+                              }
+                            >
+                              {isLeadEmailSent(lead) ? (
+                                <Check size={12} strokeWidth={2.4} aria-hidden="true" />
+                              ) : (
+                                <Mail size={12.5} strokeWidth={1.9} aria-hidden="true" />
+                              )}
+                              {isRowEmailBusy
+                                ? "Sending…"
+                                : isLeadEmailSent(lead)
+                                  ? "Emailed"
+                                  : "Email"}
+                            </button>
+
+                            {isLeadFollowed(lead) ? (
+                              <span className="saved-ch-state done">
+                                <Check size={12} strokeWidth={2.4} />{" "}
+                                {lead.instagramStatus === "requested" ? "Requested" : "Followed"}
+                              </span>
+                            ) : ACTIVE_FOLLOW_STATUSES.has(lead.instagramStatus || "") ||
+                              Boolean(lead.instagramInProgress && lead.instagramJobId) ? (
+                              <span
+                                className="saved-ch-state pending"
+                                title="Queued sequentially with an anti-spam delay between follows"
+                              >
+                                {lead.instagramStatus === "running" ? "Following…" : "IG Queued…"}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className={`saved-ch-btn macos-control${lead.instagramStatus === "failed" ? " retry" : ""}`}
+                                onClick={() => void followLeadViaQueue(lead)}
+                                disabled={!lead.instagram || followingLeadId !== null}
+                                title={
+                                  !lead.instagram
+                                    ? "Instagram profile unavailable"
+                                    : lead.instagramStatus === "failed" && lead.instagramError
+                                      ? lead.instagramError
+                                      : instagramIntegration.connected
+                                        ? `Follow directly from ${instagramIntegration.displayHandle} (${instagramFollowQuota.usedToday}/${instagramFollowQuota.dailyLimit} today)`
+                                        : "Connect your Instagram account to auto-follow"
+                                }
+                              >
+                                <InstagramGlyph size={12.5} />
+                                {followingLeadId === lead.id
+                                  ? "Queueing…"
+                                  : lead.instagramStatus === "failed"
+                                    ? "Retry IG"
+                                    : "Follow"}
+                              </button>
+                            )}
+                          </div>
+                          <span className="saved-dock-divider" aria-hidden="true" />
+                          <div className="saved-util-group">
+                            <button
+                              type="button"
+                              className={`saved-ch-btn crm-btn macos-control${hasCrmMeta ? " has-meta" : ""}`}
+                              onClick={() => setCrmModalLead(lead)}
+                              title="Open CRM stage, notes, call logger & follow-up date"
+                            >
+                              CRM
+                            </button>
+                            <div className="lead-more-menu-wrap">
+                              <button
+                                type="button"
+                                className="saved-more-btn macos-control"
+                                aria-label="More lead actions"
+                                onClick={() =>
+                                  setOpenLeadMenuId((current) =>
+                                    current === lead.id ? null : lead.id,
+                                  )
+                                }
+                              >
+                                ⋯
+                              </button>
+                              {openLeadMenuId === lead.id && (
+                                <div className="lead-more-popover" role="menu">
+                                  {lead.instagram && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenLeadMenuId(null);
+                                        openLeadInstagramProfile(lead.instagram);
+                                      }}
+                                    >
+                                      <InstagramGlyph size={13} /> Open Instagram profile
+                                    </button>
+                                  )}
+                                  {lead.website && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenLeadMenuId(null);
+                                        window.open(
+                                          /^https?:\/\//i.test(lead.website || "")
+                                            ? lead.website || ""
+                                            : `https://${lead.website}`,
+                                          "_blank",
+                                          "noopener,noreferrer",
+                                        );
+                                      }}
+                                    >
+                                      <Globe size={13} strokeWidth={1.8} /> Visit website
+                                    </button>
+                                  )}
+                                  {lead.phone && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenLeadMenuId(null);
+                                        void copyLeadValue(lead.phone || "", "Phone number");
+                                      }}
+                                    >
+                                      <Copy size={13} strokeWidth={1.8} /> Copy phone number
+                                    </button>
+                                  )}
+                                  {lead.email && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenLeadMenuId(null);
+                                        void copyLeadValue(lead.email || "", "Email address");
+                                      }}
+                                    >
+                                      <Copy size={13} strokeWidth={1.8} /> Copy email
+                                    </button>
+                                  )}
+                                  {igDisplay && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenLeadMenuId(null);
+                                        void copyLeadValue(igDisplay, "Instagram ID");
+                                      }}
+                                    >
+                                      <Copy size={13} strokeWidth={1.8} /> Copy Instagram
+                                    </button>
+                                  )}
                                   <div className="lead-menu-divider" role="separator" />
+                                  {telHref && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenLeadMenuId(null);
+                                        void quickUpdateLeadsCrm(
+                                          [lead.id],
+                                          { lastCallOutcome: "connected", logCall: true },
+                                          "Opening phone dialer…",
+                                        );
+                                        window.location.href = telHref;
+                                      }}
+                                    >
+                                      <Phone size={13} strokeWidth={1.8} /> Call now
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     role="menuitem"
-                                    className="lead-menu-danger"
                                     onClick={() => {
                                       setOpenLeadMenuId(null);
-                                      setDeleteConfirmLeadIds([lead.id]);
+                                      setCrmModalLead(lead);
                                     }}
                                   >
-                                    <Trash2 size={13} strokeWidth={1.8} /> Delete lead
+                                    <Calendar size={13} strokeWidth={1.8} /> Edit CRM & Follow-up
                                   </button>
-                                </>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenLeadMenuId(null);
+                                      void quickUpdateLeadsCrm(
+                                        [lead.id],
+                                        { crmStage: "won", markReplyRead: true },
+                                        `${lead.name} marked as Deal Won.`,
+                                      );
+                                    }}
+                                  >
+                                    <Check size={13} strokeWidth={1.8} /> Mark Deal Won
+                                  </button>
+                                  {!isTelecallerSeat && (
+                                    <>
+                                      <div className="lead-menu-divider" role="separator" />
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="lead-menu-danger"
+                                        onClick={() => {
+                                          setOpenLeadMenuId(null);
+                                          setDeleteConfirmLeadIds([lead.id]);
+                                        }}
+                                      >
+                                        <Trash2 size={13} strokeWidth={1.8} /> Delete lead
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
                               )}
                             </div>
-                          )}
-                        </div>
+                          </div>
                         </div>
                       </div>
                       );
