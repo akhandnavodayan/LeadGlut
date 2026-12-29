@@ -91,6 +91,7 @@ import { ThemeModeSelector, ThemeToggleButton } from "../components/ThemeToggle"
 import { pushAppToast } from "../components/ToastViewport";
 import { InlineRetryAlert } from "../components/InlineRetryAlert";
 import { SectionErrorBoundary } from "../components/SectionErrorBoundary";
+import { useDialogEscapeAndFocus } from "../components/useDialogEscapeAndFocus";
 import {
   ContactGlyph,
   HeartGlyph,
@@ -3210,6 +3211,12 @@ export default function DashboardClient({
     if (!whatsappConnected) setWhatsappConnecting(false);
   };
 
+  useDialogEscapeAndFocus(whatsappConnectOpen, closeWhatsAppConnect);
+  useDialogEscapeAndFocus(instagramConnectOpen, () => setInstagramConnectOpen(false));
+  useDialogEscapeAndFocus(googleMessagesConnectOpen, () => setGoogleMessagesConnectOpen(false));
+  useDialogEscapeAndFocus(signOutConfirmOpen, () => setSignOutConfirmOpen(false));
+  useDialogEscapeAndFocus(Boolean(crmModalLead), () => setCrmModalLead(null));
+
   useEffect(() => {
     if (!whatsappConnectOpen) return;
     let active = true;
@@ -6050,7 +6057,7 @@ export default function DashboardClient({
               </button>
             </div>
           </aside>
-          <section className="dashboard-content macos-content">
+          <section className="dashboard-content macos-content" id="main-content" tabIndex={-1}>
             <header className="dashboard-header macos-header">
               <div>
                 <p className="eyebrow">

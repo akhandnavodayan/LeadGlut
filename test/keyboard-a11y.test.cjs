@@ -1,0 +1,24 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+test("keyboard navigation provides skip link, main landmark, high-contrast global focus rings, and modal Escape restore", () => {
+  const layoutSrc = fs.readFileSync(path.join(__dirname, "../app/layout.tsx"), "utf8");
+  const cssSrc = fs.readFileSync(path.join(__dirname, "../app/globals.css"), "utf8");
+  const dashSrc = fs.readFileSync(path.join(__dirname, "../components/DashboardClient.tsx"), "utf8");
+  const pageSrc = fs.readFileSync(path.join(__dirname, "../app/page.tsx"), "utf8");
+  const hookSrc = fs.readFileSync(
+    path.join(__dirname, "../components/useDialogEscapeAndFocus.ts"),
+    "utf8",
+  );
+
+  assert.match(layoutSrc, /className="skip-link"\s+href="#main-content"/);
+  assert.match(dashSrc, /id="main-content"/);
+  assert.match(pageSrc, /id="main-content"/);
+  assert.match(cssSrc, /\.skip-link:focus-visible/);
+  assert.match(cssSrc, /a:focus-visible,\s*button:focus-visible,\s*input:focus-visible/);
+  assert.match(hookSrc, /event\.key === "Escape"/);
+  assert.match(hookSrc, /previousFocus\.focus\(\)/);
+  assert.match(dashSrc, /useDialogEscapeAndFocus\(whatsappConnectOpen/);
+});

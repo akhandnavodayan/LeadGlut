@@ -21,7 +21,7 @@ export function InfoPage({ eyebrow, title, intro, children }: InfoPageProps) {
           <SmartLink className="nav-cta" href="/?signup=1">Get started <span>→</span></SmartLink>
         </nav>
       </header>
-      <article className="info-content">
+      <article className="info-content" id="main-content" tabIndex={-1}>
         <div className="info-hero">
           <span className="panel-kicker">{eyebrow}</span>
           <h1>{title}</h1>

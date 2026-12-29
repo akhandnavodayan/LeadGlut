@@ -30,6 +30,7 @@ import { ThemeToggleButton } from "../components/ThemeToggle";
 import { pushAppToast } from "../components/ToastViewport";
 import { LandingPage } from "../components/pages/LandingPage";
 import { SmartLink } from "../components/SmartLink";
+import { useDialogEscapeAndFocus } from "../components/useDialogEscapeAndFocus";
 import type { DashboardMaintenanceSettings } from "../components/DashboardClient";
 
 const LandingHeroVisual = dynamic(
@@ -118,6 +119,7 @@ export default function Home() {
   const [userName, setUserName] = useState("there");
 
   const [authOpen, setAuthOpen] = useState(false);
+  useDialogEscapeAndFocus(authOpen, () => setAuthOpen(false));
   const [authMode, setAuthMode] = useState<"signin" | "signup" | "reset" | "verify">(
     "signup",
   );
@@ -877,7 +879,7 @@ export default function Home() {
               </button>
             </div>
           </nav>
-          <section className="hero">
+          <section className="hero" id="main-content" tabIndex={-1}>
             <div className="hero-copy">
               <div className="pill">
                 <span className="pulse-dot"></span> The smarter way to grow
