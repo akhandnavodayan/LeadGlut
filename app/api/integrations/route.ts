@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../lib/api-auth";
+import { traceFetch } from "../../../lib/telemetry";
 import { adminServices } from "../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../lib/rate-limit";
 import {
@@ -178,7 +179,7 @@ async function handlePost(request: NextRequest) {
       const checkTwoFactorApproval = Boolean(body.checkTwoFactorApproval);
       let workerResponse: Response;
       try {
-        workerResponse = await fetch(`${url}/api/instagram/login`, {
+        workerResponse = await traceFetch(`${url}/api/instagram/login`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -307,7 +308,7 @@ async function handlePost(request: NextRequest) {
       const { url, apiKey } = outreachWorkerService();
       let workerResponse: Response;
       try {
-        workerResponse = await fetch(`${url}/api/instagram/session`, {
+        workerResponse = await traceFetch(`${url}/api/instagram/session`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -382,7 +383,7 @@ async function handlePost(request: NextRequest) {
     if (provider === "instagram_disconnect") {
       try {
         const { url, apiKey } = outreachWorkerService();
-        await fetch(`${url}/api/instagram/disconnect`, {
+        await traceFetch(`${url}/api/instagram/disconnect`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -679,7 +680,7 @@ async function handlePost(request: NextRequest) {
     if (provider === "sms_disconnect") {
       try {
         const { url, apiKey } = outreachWorkerService();
-        await fetch(`${url}/api/google-messages/disconnect`, {
+        await traceFetch(`${url}/api/google-messages/disconnect`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",

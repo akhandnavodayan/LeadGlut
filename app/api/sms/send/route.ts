@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { resolveApiError } from "../../../../lib/api-errors";
+import { traceFetch } from "../../../../lib/telemetry";
 import { ClientIntegrationError } from "../../../../lib/client-email";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { loadUserIntegrations } from "../../../../lib/integrations-store";
@@ -160,7 +161,7 @@ async function dispatchSingleSmsLead(params: {
     const { url, apiKey } = smsWorkerService();
     let workerRes: Response;
     try {
-      workerRes = await fetch(`${url}/api/google-messages/send`, {
+      workerRes = await traceFetch(`${url}/api/google-messages/send`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

@@ -16,6 +16,7 @@ import {
 } from "./api-errors";
 import { loadMongoWalletAccount, syncWalletAccountToMongo } from "./wallet-mongo";
 import { runWithTimeout } from "./timeout";
+import { withSpan } from "./telemetry";
 
 import {
   isTwoFactorEnabledForUser,
@@ -365,10 +366,15 @@ export async function verifyAndResolveUserAccess(
   }
   const token = authorization.slice("Bearer ".length);
   const { auth, db } = adminServices();
-  const user = await runWithTimeout(
-    () => auth.verifyIdToken(token),
-    8000,
-    "Authentication service timed out. Please try again.",
+  const user = await withSpan(
+    "external.firebase.verify_id_token",
+    { kind: "CLIENT" },
+    () =>
+      runWithTimeout(
+        () => auth.verifyIdToken(token),
+        8000,
+        "Authentication service timed out. Please try again.",
+      ),
   );
   const identity = canonicalEmail(user.email);
   if (!identity || isDisposableEmail(user.email)) {

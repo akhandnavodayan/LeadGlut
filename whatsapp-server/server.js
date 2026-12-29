@@ -13,6 +13,7 @@ const { Client } = require("whatsapp-web.js");
 const { rateLimit } = require("express-rate-limit");
 const { MongoStore } = require("wwebjs-mongo");
 const { createLogger, resolveRequestId, runWithRequestContext } = require("../lib/structured-logger");
+const { extractParentContext, initOpenTelemetry, withSpan } = require("../lib/telemetry");
 const { PersistentRemoteAuth, hasUsableLocalProfile } = require("./persistent-remote-auth");
 const {
   MAX_BOOT_RESTORE_SESSIONS,
@@ -91,6 +92,7 @@ for (const envPath of [
 const port = Number(process.env.PORT) || 10000;
 const host = process.env.HOST || "0.0.0.0";
 const apiKey = process.env.WHATSAPP_SERVER_API_KEY;
+initOpenTelemetry(process.env.OTEL_WHATSAPP_SERVICE_NAME || "leadglut-whatsapp");
 const waLogger = createLogger("leadglut-whatsapp");
 const mongoUri = process.env.MONGODB_URI;
 const mongoDb = process.env.MONGODB_DB || "leadglut";
@@ -817,17 +819,46 @@ app.disable("x-powered-by");
 app.use((request, response, next) => {
   const requestId = resolveRequestId(request);
   const startedAt = Date.now();
+  const route = request.path || "/";
+  const parentContext = extractParentContext(request);
   response.setHeader("x-request-id", requestId);
   response.on("finish", () => {
     const durationMs = Date.now() - startedAt;
     const status = response.statusCode || 200;
-    const route = request.path || "/";
     if (route !== "/health" || status >= 400 || durationMs >= 500 || process.env.LOG_HEALTH_CHECKS === "true") {
       const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info";
       waLogger[level]("http.request", { requestId, route, method: request.method, status, durationMs });
     }
   });
-  runWithRequestContext({ requestId, route: request.path, method: request.method }, next);
+  runWithRequestContext({ requestId, route, method: request.method }, () => {
+    void withSpan(
+      `HTTP ${request.method} ${route}`,
+      {
+        kind: "SERVER",
+        parentContext,
+        attributes: {
+          "http.method": request.method,
+          "http.route": route,
+          "http.request_id": requestId,
+        },
+      },
+      (span) => {
+        response.setHeader("x-trace-id", span.spanContext().traceId);
+        return new Promise((resolve) => {
+          let settled = false;
+          const finishSpan = () => {
+            if (settled) return;
+            settled = true;
+            span.setAttribute("http.status_code", response.statusCode || 200);
+            resolve();
+          };
+          response.once("finish", finishSpan);
+          response.once("close", finishSpan);
+          next();
+        });
+      },
+    ).catch(() => undefined);
+  });
 });
 app.use((request, response, next) => {
   const origin = request.get("origin");

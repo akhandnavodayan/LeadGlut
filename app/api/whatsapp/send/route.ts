@@ -17,6 +17,7 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { withApiRoute } from "../../../../lib/api-route";
+import { traceFetch } from "../../../../lib/telemetry";
 
 type WorkerWhatsAppResponse = {
   jobId?: string;
@@ -44,7 +45,7 @@ function whatsappService() {
 async function serviceRequest(url: string, apiKey: string, init: RequestInit) {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await traceFetch(url, {
       ...init,
       headers: {
         "Content-Type": "application/json",

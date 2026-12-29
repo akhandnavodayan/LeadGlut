@@ -5,6 +5,7 @@ import { adminServices } from "../../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../../lib/rate-limit";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../../lib/team-store";
 import { withApiRoute } from "../../../../../lib/api-route";
+import { traceFetch } from "../../../../../lib/telemetry";
 
 export const runtime = "nodejs";
 
@@ -46,7 +47,7 @@ async function handlePost(request: NextRequest) {
     const { url, apiKey } = smsWorkerService();
     let upstream: Response;
     try {
-      upstream = await fetch(`${url}/api/google-messages/auth`, {
+      upstream = await traceFetch(`${url}/api/google-messages/auth`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

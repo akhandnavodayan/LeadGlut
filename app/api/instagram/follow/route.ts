@@ -15,6 +15,7 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 import { normalizeInstagramHandle } from "../../../../lib/client-email";
 import { withApiRoute } from "../../../../lib/api-route";
+import { traceFetch } from "../../../../lib/telemetry";
 
 export const runtime = "nodejs";
 
@@ -35,7 +36,7 @@ function outreachWorkerService() {
 async function workerRequest(url: string, apiKey: string, init: RequestInit) {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await traceFetch(url, {
       ...init,
       headers: {
         "Content-Type": "application/json",

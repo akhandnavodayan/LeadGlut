@@ -4,14 +4,23 @@ import {
   resolveRequestId,
   runWithRequestContext,
 } from "./structured-logger";
+import {
+  extractParentContext,
+  initOpenTelemetry,
+  withSpan,
+} from "./telemetry";
 
-function attachRequestIdHeader(response: Response, requestId: string): Response {
+initOpenTelemetry(process.env.OTEL_SERVICE_NAME || "leadglut-web");
+
+function attachTraceHeaders(response: Response, requestId: string, traceId?: string): Response {
   try {
     response.headers.set("x-request-id", requestId);
+    if (traceId) response.headers.set("x-trace-id", traceId);
     return response;
   } catch {
     const headers = new Headers(response.headers);
     headers.set("x-request-id", requestId);
+    if (traceId) headers.set("x-trace-id", traceId);
     return new NextResponse(response.body, {
       status: response.status,
       statusText: response.statusText,
@@ -29,17 +38,37 @@ export function withApiRoute<TArgs extends unknown[]>(
     const requestId = resolveRequestId(maybeRequest);
     const method = maybeRequest?.method || "GET";
     const startedAt = Date.now();
+    const parentContext = extractParentContext(maybeRequest);
 
     return runWithRequestContext({ requestId, route, method }, async () => {
+      let activeTraceId = "";
       try {
-        const response = await handler(...args);
+        const response = await withSpan(
+          `HTTP ${method} ${route}`,
+          {
+            kind: "SERVER",
+            parentContext,
+            attributes: {
+              "http.method": method,
+              "http.route": route,
+              "http.request_id": requestId,
+            },
+          },
+          async (span) => {
+            activeTraceId = span.spanContext().traceId;
+            const res = await handler(...args);
+            const status = res?.status ?? 200;
+            span.setAttribute("http.status_code", status);
+            return res;
+          },
+        );
         const durationMs = Date.now() - startedAt;
         const status = response?.status ?? 200;
         if (route !== "/api/health" || status >= 400 || durationMs >= 500 || process.env.LOG_HEALTH_CHECKS === "true") {
           const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info";
           logger[level]("http.request", { route, method, status, durationMs });
         }
-        return attachRequestIdHeader(response, requestId);
+        return attachTraceHeaders(response, requestId, activeTraceId);
       } catch (error) {
         const durationMs = Date.now() - startedAt;
         logger.error("http.unhandled_error", { route, method, status: 500, durationMs, error });
@@ -47,7 +76,7 @@ export function withApiRoute<TArgs extends unknown[]>(
           { error: "An unexpected server error occurred. Please try again." },
           { status: 500, headers: { "Cache-Control": "no-store" } },
         );
-        return attachRequestIdHeader(fallback, requestId);
+        return attachTraceHeaders(fallback, requestId, activeTraceId);
       }
     });
   };

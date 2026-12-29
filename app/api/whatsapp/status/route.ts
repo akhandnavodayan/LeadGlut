@@ -5,6 +5,7 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { withApiRoute } from "../../../../lib/api-route";
+import { traceFetch } from "../../../../lib/telemetry";
 
 export const runtime = "nodejs";
 
@@ -43,7 +44,7 @@ async function handleGet(request: NextRequest) {
 
     let upstream: Response;
     try {
-      upstream = await fetch(workerUrl, {
+      upstream = await traceFetch(workerUrl, {
         headers: {
           "x-api-key": apiKey,
         },

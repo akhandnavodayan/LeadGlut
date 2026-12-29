@@ -11,6 +11,7 @@ import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
 import { runWithTimeout } from "../../../../lib/timeout";
+import { withSpan } from "../../../../lib/telemetry";
 import { withApiRoute } from "../../../../lib/api-route";
 
 async function handlePost(request: NextRequest) {
@@ -73,14 +74,19 @@ async function handlePost(request: NextRequest) {
     }
 
     const razorpay = new Razorpay({ key_id: keyId, key_secret: secret });
-    const [order, payment] = await runWithTimeout(
+    const [order, payment] = await withSpan(
+      "external.razorpay.verify_fetch",
+      { kind: "CLIENT" },
       () =>
-        Promise.all([
-          razorpay.orders.fetch(orderId),
-          razorpay.payments.fetch(paymentId),
-        ]),
-      12_000,
-      "Payment gateway timed out while verifying your payment. Please try again.",
+        runWithTimeout(
+          () =>
+            Promise.all([
+              razorpay.orders.fetch(orderId),
+              razorpay.payments.fetch(paymentId),
+            ]),
+          12_000,
+          "Payment gateway timed out while verifying your payment. Please try again.",
+        ),
     );
     const orderAmountPaise = Number(order.amount);
     const paymentAmountPaise = Number(payment.amount);

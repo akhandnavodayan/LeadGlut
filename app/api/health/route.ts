@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { pingMongoHealth } from "../../../lib/mongo-client";
+import { traceFetch } from "../../../lib/telemetry";
 import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
@@ -14,7 +15,7 @@ async function handleGet() {
   if (whatsappUrl) {
     const waStart = Date.now();
     try {
-      const res = await fetch(`${whatsappUrl.replace(/\/$/, "")}/health`, {
+      const res = await traceFetch(`${whatsappUrl.replace(/\/$/, "")}/health`, {
         cache: "no-store",
         signal: AbortSignal.timeout(3000),
       });

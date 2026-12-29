@@ -5,6 +5,7 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { withApiRoute } from "../../../../lib/api-route";
+import { traceFetch } from "../../../../lib/telemetry";
 
 function whatsappService() {
   const url = process.env.WHATSAPP_SERVER_URL?.trim().replace(/\/+$/, "");
@@ -32,7 +33,7 @@ async function handlePost(request: NextRequest) {
     const { url, apiKey } = whatsappService();
     let response: Response;
     try {
-      response = await fetch(`${url}/api/whatsapp/disconnect`, {
+      response = await traceFetch(`${url}/api/whatsapp/disconnect`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
