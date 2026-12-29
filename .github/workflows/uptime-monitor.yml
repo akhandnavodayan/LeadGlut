@@ -1,0 +1,20 @@
+name: External Uptime Probe
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Probe live endpoint externally (alerts after 2 consecutive failures)
+        env:
+          UPTIME_TARGET_URL: ${{ vars.UPTIME_TARGET_URL || 'https://www.webglut.me/api/health/live' }}
+          UPTIME_ALERT_WEBHOOK_URL: ${{ secrets.UPTIME_ALERT_WEBHOOK_URL }}
+        run: node webglut-site/scripts/external-uptime-probe.mjs
