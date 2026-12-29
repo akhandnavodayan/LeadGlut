@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { verifySameOriginCsrf } from "./lib/csrf";
 
 function resolveEdgeRequestId(rawValue: string | null) {
   const trimmed = typeof rawValue === "string" ? rawValue.trim() : "";
@@ -18,6 +19,20 @@ function isStagingRequest(request: NextRequest) {
 
 export function middleware(request: NextRequest) {
   const requestId = resolveEdgeRequestId(request.headers.get("x-request-id"));
+  const csrf = verifySameOriginCsrf({
+    method: request.method,
+    pathname: request.nextUrl.pathname,
+    headers: request.headers,
+  });
+  if (!csrf.allowed) {
+    const denied = NextResponse.json(
+      { error: csrf.error || "CSRF validation failed.", code: csrf.code || "CSRF_BLOCKED" },
+      { status: csrf.status || 403, headers: { "Cache-Control": "no-store" } },
+    );
+    denied.headers.set("x-request-id", requestId);
+    return denied;
+  }
+
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-request-id", requestId);
 

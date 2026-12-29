@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import QRCode from "qrcode";
 import { hasValidTwoFactorSession, requireUser } from "../../../../lib/api-auth";
+import { verifySameOriginCsrf } from "../../../../lib/csrf";
 import { resolveApiError } from "../../../../lib/api-errors";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { enforceCompositeRateLimit, extractClientIp } from "../../../../lib/rate-limit";
@@ -64,6 +65,17 @@ export const GET = withApiRoute("/api/auth/two-factor", handleGet);
 
 async function handlePost(request: NextRequest) {
   try {
+    const csrf = verifySameOriginCsrf({
+      method: request.method,
+      pathname: "/api/auth/two-factor",
+      headers: request.headers,
+    });
+    if (!csrf.allowed) {
+      return NextResponse.json(
+        { error: csrf.error || "CSRF origin check failed.", code: csrf.code || "CSRF_BLOCKED" },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const user = await requireUser(request, { allowQuotaFallback: true, skipTwoFactorCheck: true });
     const ip = extractClientIp(request.headers);
     const rate = enforceCompositeRateLimit([
