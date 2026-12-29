@@ -89,6 +89,7 @@ import { ActionFeedback } from "../components/ActionFeedback";
 import { PasswordInput } from "../components/PasswordInput";
 import { ThemeModeSelector, ThemeToggleButton } from "../components/ThemeToggle";
 import { pushAppToast } from "../components/ToastViewport";
+import { SectionErrorBoundary } from "../components/SectionErrorBoundary";
 import {
   ContactGlyph,
   HeartGlyph,
@@ -6215,27 +6216,32 @@ export default function DashboardClient({
                     </span>
                   </article>
                 </div>
-                <OverviewAnalyticsSection
-                  analytics={overviewAnalytics}
-                  alerts={workspaceAlerts}
-                  isTelecaller={isTelecallerSeat}
-                  onAlertAction={(target) => {
-                    if (target === "wallet") changeSection("Wallet");
-                    else if (target === "integrations") openSettingsIntegrations();
-                    else if (target === "saved_replied") {
-                      setSavedLeadFilter("replied");
-                      changeSection("Saved leads");
-                    } else if (target === "saved_followup") {
-                      setSavedLeadFilter("followup");
-                      changeSection("Saved leads");
-                    }
-                  }}
-                  onOpenLeadCrm={(leadId) => {
-                    const found = savedLeads.find((l) => l.id === leadId);
-                    if (found) setCrmModalLead(found);
-                    else changeSection("Saved leads");
-                  }}
-                />
+                <SectionErrorBoundary
+                  sectionName="Overview Analytics"
+                  onRetry={() => void refreshAnalyticsAndAlerts()}
+                >
+                  <OverviewAnalyticsSection
+                    analytics={overviewAnalytics}
+                    alerts={workspaceAlerts}
+                    isTelecaller={isTelecallerSeat}
+                    onAlertAction={(target) => {
+                      if (target === "wallet") changeSection("Wallet");
+                      else if (target === "integrations") openSettingsIntegrations();
+                      else if (target === "saved_replied") {
+                        setSavedLeadFilter("replied");
+                        changeSection("Saved leads");
+                      } else if (target === "saved_followup") {
+                        setSavedLeadFilter("followup");
+                        changeSection("Saved leads");
+                      }
+                    }}
+                    onOpenLeadCrm={(leadId) => {
+                      const found = savedLeads.find((l) => l.id === leadId);
+                      if (found) setCrmModalLead(found);
+                      else changeSection("Saved leads");
+                    }}
+                  />
+                </SectionErrorBoundary>
                 <div
                   className={
                     autoLeadSettings.enabled
@@ -8507,12 +8513,14 @@ export default function DashboardClient({
                         <em className="coupon-message">{couponMessage}</em>
                       )}
                     </form>
-                    <ReferralWalletCard
-                      referral={referralSummary}
-                      applying={referralApplying}
-                      onApplyCode={applyReferralCodeHandler}
-                      onCopyCode={copyLeadValue}
-                    />
+                    <SectionErrorBoundary sectionName="Referral Program">
+                      <ReferralWalletCard
+                        referral={referralSummary}
+                        applying={referralApplying}
+                        onApplyCode={applyReferralCodeHandler}
+                        onCopyCode={copyLeadValue}
+                      />
+                    </SectionErrorBoundary>
                   </div>
                   {paymentError && <p className="auth-error">{paymentError}</p>}
                   <div className="history-card panel wallet-activity-card macos-card">
@@ -8803,24 +8811,28 @@ export default function DashboardClient({
                   {settingsTab === "billing" && (
                     <div className="settings-grid">
                       {!isTelecallerSeat && (
-                        <BillingGstinCard
-                          key={`${billingCompany}-${billingGstin}`}
-                          billingCompany={billingCompany}
-                          gstin={billingGstin}
-                          billingAddress={billingAddress}
-                          saving={billingSaving}
-                          onSave={saveBillingGstinDetails}
-                        />
+                        <SectionErrorBoundary sectionName="GST Billing">
+                          <BillingGstinCard
+                            key={`${billingCompany}-${billingGstin}`}
+                            billingCompany={billingCompany}
+                            gstin={billingGstin}
+                            billingAddress={billingAddress}
+                            saving={billingSaving}
+                            onSave={saveBillingGstinDetails}
+                          />
+                        </SectionErrorBoundary>
                       )}
-                      <TeamManagementCard
-                        members={teamMembers}
-                        loading={teamLoading}
-                        isSubAccount={workspaceContext.isSubAccount}
-                        workspaceRole={workspaceContext.role}
-                        ownerBusinessName={workspaceContext.ownerBusinessName}
-                        onInvite={inviteTeamMember}
-                        onRemove={revokeTeamMember}
-                      />
+                      <SectionErrorBoundary sectionName="Team Seats">
+                        <TeamManagementCard
+                          members={teamMembers}
+                          loading={teamLoading}
+                          isSubAccount={workspaceContext.isSubAccount}
+                          workspaceRole={workspaceContext.role}
+                          ownerBusinessName={workspaceContext.ownerBusinessName}
+                          onInvite={inviteTeamMember}
+                          onRemove={revokeTeamMember}
+                        />
+                      </SectionErrorBoundary>
                     </div>
                   )}
                   {settingsTab === "outreach" && (() => {

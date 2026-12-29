@@ -5845,6 +5845,35 @@ body,
   color: #f6a395;
 }
 
+.section-error-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 16px;
+  padding: 20px 22px;
+  border: 1px solid #ecc6be;
+  border-radius: 12px;
+  background: #fff6f4;
+}
+
+.section-error-copy h3 {
+  margin: 6px 0 4px;
+  font-size: 16px;
+}
+
+.section-error-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+[data-theme="dark"] .section-error-card {
+  background: #271918;
+  border-color: #5c342f;
+}
+
 /* Touch & responsive 360px / 768px / 1280px ergonomics */
 @media (max-width: 900px), (pointer: coarse) {
   .dashboard-page .nav-item,
