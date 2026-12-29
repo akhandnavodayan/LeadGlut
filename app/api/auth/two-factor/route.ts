@@ -20,6 +20,7 @@ import {
   TWO_FACTOR_TTL_SECONDS,
   verifyTotpCode,
 } from "../../../../lib/two-factor";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -36,7 +37,7 @@ function attachVerifiedCookie(response: NextResponse, uid: string, authTime?: nu
   return response;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true, skipTwoFactorCheck: true });
     const doc = await getUserTwoFactorRecord(user.uid);
@@ -58,7 +59,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/auth/two-factor", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true, skipTwoFactorCheck: true });
     const ip = extractClientIp(request.headers);
@@ -330,3 +333,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/auth/two-factor", handlePost);

@@ -3,8 +3,9 @@ import { requireUser } from "../../../../lib/api-auth";
 import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { withApiRoute } from "../../../../lib/api-route";
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`push-token:${user.uid}`, 20, 60 * 60 * 1000);
@@ -44,3 +45,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/push/token", handlePost);

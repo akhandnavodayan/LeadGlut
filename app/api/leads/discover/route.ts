@@ -15,6 +15,7 @@ import {
   initializeWallet,
   reserveDiscoverySearch,
 } from "../../../../lib/wallet-ledger";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -79,7 +80,7 @@ function jobResponse(id: string, data: FirebaseFirestore.DocumentData) {
   };
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -183,7 +184,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/leads/discover", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -391,3 +394,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/leads/discover", handlePost);

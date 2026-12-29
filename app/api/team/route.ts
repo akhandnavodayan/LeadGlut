@@ -12,10 +12,11 @@ import {
   resolveWorkspaceForUser,
   upsertTeamMember,
 } from "../../../lib/team-store";
+import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -40,7 +41,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/team", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     await assertFeatureEnabled("teamSeats");
@@ -145,7 +148,9 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+export const POST = withApiRoute("/api/team", handlePost);
+
+async function handleDelete(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -175,3 +180,5 @@ export async function DELETE(request: NextRequest) {
     );
   }
 }
+
+export const DELETE = withApiRoute("/api/team", handleDelete);

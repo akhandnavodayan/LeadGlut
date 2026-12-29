@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFeatureFlags } from "../../../lib/feature-flags";
 import { enforceRateLimit, extractClientIp } from "../../../lib/rate-limit";
+import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const ip = extractClientIp(request.headers);
   const rate = enforceRateLimit(`flags-ip:${ip}`, 120, 60 * 1000);
   if (!rate.allowed) {
@@ -19,3 +20,5 @@ export async function GET(request: NextRequest) {
     { headers: { "Cache-Control": "no-store" } },
   );
 }
+
+export const GET = withApiRoute("/api/flags", handleGet);

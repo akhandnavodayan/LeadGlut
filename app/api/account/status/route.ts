@@ -11,8 +11,9 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 
 import { adminServices } from "../../../../lib/firebase-admin";
 import { resolveWorkspaceForUser } from "../../../../lib/team-store";
+import { withApiRoute } from "../../../../lib/api-route";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const { user, access } = await verifyAndResolveUserAccess(request, {
       syncProfile: true,
@@ -66,3 +67,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withApiRoute("/api/account/status", handleGet);

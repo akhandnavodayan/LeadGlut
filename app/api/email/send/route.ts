@@ -21,6 +21,7 @@ import {
   recordOutreachEvent,
 } from "../../../../lib/outreach-store";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -120,7 +121,7 @@ async function sendSingleEmailLead(params: {
   };
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     await assertFeatureEnabled("emailOutreach");
@@ -313,3 +314,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/email/send", handlePost);

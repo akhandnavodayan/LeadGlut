@@ -5,6 +5,8 @@ import { isQuotaExceededError } from "../../../../lib/api-errors";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { isTimeoutError, runWithTimeout } from "../../../../lib/timeout";
+import { logger } from "../../../../lib/structured-logger";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -26,7 +28,7 @@ function escapeHtml(value: string) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const ip =
     request.headers.get("x-real-ip") ||
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
@@ -51,7 +53,7 @@ export async function POST(request: NextRequest) {
     }
   } catch (error) {
     if (!isQuotaExceededError(error)) {
-      console.warn("Auth email durable rate-limit check failed, continuing with in-memory limit:", error);
+      logger.warn("auth_mail.durable_rate_limit_fallback", { error });
     }
   }
 
@@ -85,7 +87,7 @@ export async function POST(request: NextRequest) {
 
   const password = process.env.ZOHO_APP_PASSWORD;
   if (!password) {
-    console.error("Auth email is not configured: ZOHO_APP_PASSWORD is missing.");
+    logger.error("auth_mail.missing_smtp_password");
     return NextResponse.json(
       { error: "Email delivery is temporarily unavailable. Please try again later." },
       { status: 503 },
@@ -177,10 +179,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.error("Custom auth email failed:", error);
+    logger.error("auth_mail.send_failed", { error });
     return NextResponse.json(
       { error: "The email could not be sent. Please try again later." },
       { status: 500 },
     );
   }
 }
+
+export const POST = withApiRoute("/api/auth/send-mail", handlePost);

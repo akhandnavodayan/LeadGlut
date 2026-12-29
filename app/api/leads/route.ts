@@ -18,8 +18,9 @@ import {
 } from "../../../lib/leads-store";
 import { MAX_DELETE_BATCH_SIZE, isValidLeadId } from "../../../lib/outreach-batch";
 import { resolveWorkspaceForUser } from "../../../lib/team-store";
+import { withApiRoute } from "../../../lib/api-route";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -73,7 +74,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function PATCH(request: NextRequest) {
+export const GET = withApiRoute("/api/leads", handleGet);
+
+async function handlePatch(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`lead-crm:${user.uid}`, 120, 60 * 1000);
@@ -175,7 +178,9 @@ export async function PATCH(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+export const PATCH = withApiRoute("/api/leads", handlePatch);
+
+async function handleDelete(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -246,7 +251,9 @@ export async function DELETE(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const DELETE = withApiRoute("/api/leads", handleDelete);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -288,3 +295,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/leads", handlePost);

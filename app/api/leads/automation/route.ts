@@ -5,6 +5,7 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { loadMongoWalletAccount, syncWalletAccountToMongo } from "../../../../lib/wallet-mongo";
+import { withApiRoute } from "../../../../lib/api-route";
 
 const defaults = {
   enabled: false,
@@ -37,7 +38,7 @@ function formatAutomationResponse(data: Record<string, unknown>, today: string) 
   };
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   let uid = "";
   const today = new Date().toISOString().slice(0, 10);
   try {
@@ -78,7 +79,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/leads/automation", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`leads-automation:${user.uid}`, 30, 60 * 60 * 1000);
@@ -140,3 +143,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/leads/automation", handlePost);

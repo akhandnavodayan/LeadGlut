@@ -14,6 +14,7 @@ import {
   getWalletTransactionHistory,
   initializeWallet,
 } from "../../../../lib/wallet-ledger";
+import { withApiRoute } from "../../../../lib/api-route";
 
 async function recoverLinkedPhoneFromAuth(uid: string, tokenPhone: unknown): Promise<string | null> {
   const fromToken = normalizePhoneToE164(tokenPhone);
@@ -129,10 +130,14 @@ async function handleInitialize(request: NextRequest) {
   }
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   return handleInitialize(request);
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/wallet/initialize", handleGet);
+
+async function handlePost(request: NextRequest) {
   return handleInitialize(request);
 }
+
+export const POST = withApiRoute("/api/wallet/initialize", handlePost);

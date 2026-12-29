@@ -33,6 +33,7 @@ import {
   sendSmsWithClientIntegration,
   validateSmsIntegrationInput,
 } from "../../../lib/sms-integration";
+import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -49,7 +50,7 @@ function outreachWorkerService() {
   return { url, apiKey };
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -142,7 +143,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/integrations", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`integrations-write:${user.uid}`, 60, 60 * 60 * 1000);
@@ -714,3 +717,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/integrations", handlePost);

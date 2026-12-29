@@ -13,8 +13,9 @@ import {
 import { normalizePhoneToE164 } from "../../../../../lib/phone-identity";
 import { loadMongoWalletAccount, syncWalletAccountToMongo } from "../../../../../lib/wallet-mongo";
 import { runWithTimeout } from "../../../../../lib/timeout";
+import { withApiRoute } from "../../../../../lib/api-route";
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     if (user.email_verified !== true) {
@@ -141,3 +142,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/auth/phone/otp", handlePost);

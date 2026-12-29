@@ -8,10 +8,11 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { purchaseLead } from "../../../../lib/wallet-ledger";
+import { withApiRoute } from "../../../../lib/api-route";
 
 const defaultLeadId = "akhand-sample";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -43,7 +44,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/leads/purchase", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -86,3 +89,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/leads/purchase", handlePost);

@@ -12,6 +12,7 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { Client } = require("whatsapp-web.js");
 const { rateLimit } = require("express-rate-limit");
 const { MongoStore } = require("wwebjs-mongo");
+const { createLogger, resolveRequestId, runWithRequestContext } = require("../lib/structured-logger");
 const { PersistentRemoteAuth, hasUsableLocalProfile } = require("./persistent-remote-auth");
 const {
   MAX_BOOT_RESTORE_SESSIONS,
@@ -90,6 +91,7 @@ for (const envPath of [
 const port = Number(process.env.PORT) || 10000;
 const host = process.env.HOST || "0.0.0.0";
 const apiKey = process.env.WHATSAPP_SERVER_API_KEY;
+const waLogger = createLogger("leadglut-whatsapp");
 const mongoUri = process.env.MONGODB_URI;
 const mongoDb = process.env.MONGODB_DB || "leadglut";
 const authPath = process.cwd();
@@ -205,10 +207,7 @@ async function authenticatedUid(request) {
     return decoded.uid;
   } catch (error) {
     const code = error?.code;
-    console.warn(
-      "WhatsApp Firebase token verification failed:",
-      code || error?.name || "unknown error",
-    );
+    waLogger.warn("auth.firebase_verify_failed", { code: code || error?.name || "unknown" });
     const isTimeout = code === "WA_INIT_TIMEOUT" || /timed out/i.test(String(error?.message || ""));
     const verificationError = new Error(
       isTimeout
@@ -262,7 +261,7 @@ async function saveWhatsAppSessionLink(uid, fields = {}) {
       { upsert: true },
     );
   } catch (error) {
-    console.warn("Failed to record linked WhatsApp session:", error?.message || error);
+    waLogger.warn("whatsapp.session_record_failed", { error });
   }
 }
 
@@ -285,7 +284,7 @@ async function markWhatsAppSessionUnlinked(uid, fields = {}) {
       { upsert: true },
     );
   } catch (error) {
-    console.warn("Failed to mark WhatsApp session unlinked:", error?.message || error);
+    waLogger.warn("whatsapp.session_unlink_mark_failed", { error });
   }
 }
 
@@ -312,7 +311,7 @@ async function destroyClientInstance(runtime) {
       new Promise((resolve) => setTimeout(resolve, 4000)),
     ]);
   } catch (error) {
-    console.warn("WhatsApp client browser shutdown warning:", error?.message || error);
+    waLogger.warn("whatsapp.client_shutdown_warning", { error });
   }
 }
 
@@ -815,6 +814,21 @@ async function pollGoogleMessagesJobs() {
 const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
+app.use((request, response, next) => {
+  const requestId = resolveRequestId(request);
+  const startedAt = Date.now();
+  response.setHeader("x-request-id", requestId);
+  response.on("finish", () => {
+    const durationMs = Date.now() - startedAt;
+    const status = response.statusCode || 200;
+    const route = request.path || "/";
+    if (route !== "/health" || status >= 400 || durationMs >= 500 || process.env.LOG_HEALTH_CHECKS === "true") {
+      const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info";
+      waLogger[level]("http.request", { requestId, route, method: request.method, status, durationMs });
+    }
+  });
+  runWithRequestContext({ requestId, route: request.path, method: request.method }, next);
+});
 app.use((request, response, next) => {
   const origin = request.get("origin");
   if (origin && allowedOrigins.includes(origin)) {
@@ -1673,14 +1687,15 @@ async function startServer() {
     serverSelectionTimeoutMS: 5_000,
     socketTimeoutMS: 15_000,
   });
-  console.info("WhatsApp session store connected to MongoDB.");
+  waLogger.info("db.mongo_connected");
   try {
     const browserConfig = await resolveWhatsAppPuppeteerConfig();
-    console.info(
-      `WhatsApp Chromium verified (${browserConfig.source}, headless=${browserConfig.headless}) at ${browserConfig.executablePath}.`,
-    );
+    waLogger.info("whatsapp.chromium_verified", {
+      source: browserConfig.source,
+      headless: Boolean(browserConfig.headless),
+    });
   } catch (error) {
-    console.warn("WhatsApp browser startup pre-check failed:", error?.message || error);
+    waLogger.warn("whatsapp.chromium_precheck_failed", { error });
   }
   void restoreLinkedWhatsAppSessionsOnBoot();
   void gmManager.restoreLinkedSessionsOnBoot();
@@ -1693,18 +1708,17 @@ async function startServer() {
     const currentMongoDb = activeMongoDb();
     if (!currentMongoDb) return;
     void processDueOutreachSequences(currentMongoDb, { nextInternalUrl, apiKey }).catch((err) => {
-      console.warn("Follow-up sequence runner warning:", err?.message || err);
+      waLogger.warn("followup.sequence_runner_warning", { error: err });
     });
   }, 120_000);
   followupTimer.unref?.();
   server = app.listen(port, host, () => {
-    console.info(`WhatsApp service listening on port ${port}.`);
-    console.info("WhatsApp, Instagram, and Google Messages sessions/queues are backed by MongoDB.");
+    waLogger.info("whatsapp.service_started", { port });
   });
 }
 
 async function shutdown(signal) {
-  console.info(`${signal} received; saving and closing WhatsApp sessions.`);
+  waLogger.info("whatsapp.shutdown_started", { signal });
   if (queueTimer) clearTimeout(queueTimer);
   if (igQueueTimer) clearTimeout(igQueueTimer);
   if (gmQueueTimer) clearTimeout(gmQueueTimer);
@@ -1731,7 +1745,7 @@ async function shutdown(signal) {
 }
 
 startServer().catch(async (error) => {
-  console.error("WhatsApp service startup failed:", error);
+  waLogger.error("whatsapp.startup_failed", { error });
   await mongoose.disconnect();
   process.exitCode = 1;
 });

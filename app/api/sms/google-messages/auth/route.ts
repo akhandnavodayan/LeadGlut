@@ -4,6 +4,7 @@ import { resolveApiError } from "../../../../../lib/api-errors";
 import { adminServices } from "../../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../../lib/rate-limit";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../../lib/team-store";
+import { withApiRoute } from "../../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,7 @@ function smsWorkerService() {
   return { url, apiKey };
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -100,3 +101,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/sms/google-messages/auth", handlePost);

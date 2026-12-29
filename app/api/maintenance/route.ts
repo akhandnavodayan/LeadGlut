@@ -10,6 +10,7 @@ import { adminServices } from "../../../lib/firebase-admin";
 import { tryMongoCollection } from "../../../lib/mongo-client";
 import { enforceRateLimit, extractClientIp } from "../../../lib/rate-limit";
 import { invalidateCachePrefix } from "../../../lib/ttl-cache";
+import { withApiRoute } from "../../../lib/api-route";
 
 export type MaintenanceSettings = {
   fullWebsite: boolean;
@@ -89,7 +90,7 @@ async function readMaintenanceCached(): Promise<{ maintenance: MaintenanceSettin
   return maintenanceInFlight;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const ip = extractClientIp(request.headers);
   const rate = enforceRateLimit(`maintenance-ip:${ip}`, 180, 60 * 1000);
   if (!rate.allowed) {
@@ -106,7 +107,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/maintenance", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
     const rate = enforceRateLimit(`maintenance-admin:${admin.uid}`, 60, 60 * 60 * 1000);
@@ -164,3 +167,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/maintenance", handlePost);

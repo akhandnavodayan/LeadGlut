@@ -9,6 +9,7 @@ import {
 import { validateGstin } from "./invoice";
 import { mongoCollection } from "./mongodb";
 import { getOrLoadCached, invalidateCachePrefix } from "./ttl-cache";
+import { logger } from "./structured-logger";
 
 const DATA_IMAGE_REGEX = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 const MAX_PHOTO_DATA_URL_LENGTH = 350_000;
@@ -146,7 +147,7 @@ export async function loadUserProfile(db: Firestore, uid: string) {
           return { displayName, businessName, photoUrl, billingCompany, gstin, billingAddress };
         }
       } catch (error) {
-        console.warn("MongoDB profile load failed, trying Firestore:", error);
+        logger.warn("profile.mongo_load_failed", { error });
       }
     }
 
@@ -238,7 +239,7 @@ export async function saveUserProfile(
       );
       savedInMongo = true;
     } catch (error) {
-      console.warn("MongoDB profile save failed, trying Firestore:", error);
+      logger.warn("profile.mongo_save_failed", { error });
     }
   }
 

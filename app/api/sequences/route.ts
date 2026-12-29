@@ -14,6 +14,7 @@ import {
   loadUserOutreachAutomation,
   saveUserOutreachAutomation,
 } from "../../../lib/templates-store";
+import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -26,7 +27,7 @@ function hasValidWorkerApiKey(request: NextRequest) {
   return crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     await assertFeatureEnabled("autoFollowupSequences");
@@ -76,7 +77,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/sequences", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
@@ -186,3 +189,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/sequences", handlePost);

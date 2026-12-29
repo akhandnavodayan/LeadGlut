@@ -9,10 +9,11 @@ import {
   listUserTemplates,
   upsertUserTemplate,
 } from "../../../lib/templates-store";
+import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -31,7 +32,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/templates", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`templates-write:${user.uid}`, 60, 60 * 1000);
@@ -70,7 +73,9 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+export const POST = withApiRoute("/api/templates", handlePost);
+
+async function handleDelete(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -99,3 +104,5 @@ export async function DELETE(request: NextRequest) {
     );
   }
 }
+
+export const DELETE = withApiRoute("/api/templates", handleDelete);

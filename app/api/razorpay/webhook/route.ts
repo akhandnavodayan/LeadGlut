@@ -6,10 +6,11 @@ import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const ip = extractClientIp(request.headers);
     const rate = enforceRateLimit(`razorpay-webhook:${ip}`, 180, 60 * 1000);
@@ -113,3 +114,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/razorpay/webhook", handlePost);

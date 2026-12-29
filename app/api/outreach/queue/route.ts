@@ -11,6 +11,7 @@ import {
   saveUserOutreachAutomation,
 } from "../../../../lib/templates-store";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -92,7 +93,7 @@ async function summarizeQueue(uid: string, db: ReturnType<typeof adminServices>[
   };
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`queue-read:${user.uid}`, 180, 60 * 1000);
@@ -116,7 +117,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/outreach/queue", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -233,3 +236,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/outreach/queue", handlePost);

@@ -4,6 +4,7 @@ import { resolveApiError } from "../../../../../lib/api-errors";
 import { adminServices } from "../../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../../lib/rate-limit";
 import { resolveWorkspaceForUser } from "../../../../../lib/team-store";
+import { withApiRoute } from "../../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,7 @@ function smsWorkerService() {
   return { url, apiKey };
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`gm-status:${user.uid}`, 180, 60 * 1000);
@@ -90,3 +91,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withApiRoute("/api/sms/google-messages/status", handleGet);

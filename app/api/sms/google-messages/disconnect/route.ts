@@ -6,6 +6,7 @@ import { disconnectUserSmsIntegration } from "../../../../../lib/integrations-st
 import { enforceRateLimit } from "../../../../../lib/rate-limit";
 import { redactSmsIntegration } from "../../../../../lib/sms-integration";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../../lib/team-store";
+import { withApiRoute } from "../../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -20,7 +21,7 @@ function smsWorkerService() {
   return { url, apiKey };
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -69,3 +70,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/sms/google-messages/disconnect", handlePost);

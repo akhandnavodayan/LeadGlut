@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { pingMongoHealth } from "../../../lib/mongo-client";
+import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function handleGet() {
   const startedAt = Date.now();
   const mongo = await pingMongoHealth();
   const whatsappUrl = process.env.WHATSAPP_SERVER_URL?.trim();
@@ -50,3 +51,5 @@ export async function GET() {
     },
   );
 }
+
+export const GET = withApiRoute("/api/health", handleGet);

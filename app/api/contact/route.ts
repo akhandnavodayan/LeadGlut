@@ -3,8 +3,9 @@ import { isQuotaExceededError, resolveApiError } from "../../../lib/api-errors";
 import { adminServices } from "../../../lib/firebase-admin";
 import { tryMongoCollection } from "../../../lib/mongo-client";
 import { enforceRateLimit } from "../../../lib/rate-limit";
+import { withApiRoute } from "../../../lib/api-route";
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
     || request.headers.get("x-real-ip")
     || "unknown";
@@ -59,3 +60,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/contact", handlePost);

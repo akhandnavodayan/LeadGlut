@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { TWO_FACTOR_COOKIE_NAME } from "../../../../lib/two-factor";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
-export async function POST() {
+async function handlePost() {
   const response = NextResponse.json(
     { ok: true, signedOut: true },
     { headers: { "Cache-Control": "no-store" } },
@@ -17,3 +18,5 @@ export async function POST() {
   });
   return response;
 }
+
+export const POST = withApiRoute("/api/auth/logout", handlePost);

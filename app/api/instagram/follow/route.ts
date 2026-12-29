@@ -14,6 +14,7 @@ import {
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 import { normalizeInstagramHandle } from "../../../../lib/client-email";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -71,7 +72,7 @@ async function workerRequest(url: string, apiKey: string, init: RequestInit) {
   return result;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const summaryOnly = request.nextUrl.searchParams.get("summary") === "1";
@@ -179,7 +180,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/instagram/follow", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -286,3 +289,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/instagram/follow", handlePost);

@@ -6,10 +6,11 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { applyReferralCodeForUser, getReferralSummary } from "../../../../lib/referral-store";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const workspace = await resolveWorkspaceForUser(adminServices().db, user);
@@ -25,7 +26,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/wallet/referral", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const workspace = await resolveWorkspaceForUser(adminServices().db, user);
@@ -56,3 +59,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/wallet/referral", handlePost);

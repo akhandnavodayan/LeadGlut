@@ -16,6 +16,7 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
+import { withApiRoute } from "../../../../lib/api-route";
 
 type WorkerWhatsAppResponse = {
   jobId?: string;
@@ -105,7 +106,7 @@ async function enqueueWhatsAppLead(params: {
   return result;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`whatsapp-status:${user.uid}`, 600, 60 * 1000);
@@ -135,7 +136,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/whatsapp/send", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     await assertFeatureEnabled("whatsappOutreach");
@@ -337,3 +340,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/whatsapp/send", handlePost);

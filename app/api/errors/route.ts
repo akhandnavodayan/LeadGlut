@@ -3,10 +3,11 @@ import { requireAdmin } from "../../../lib/api-auth";
 import { resolveApiError } from "../../../lib/api-errors";
 import { listErrorEvents, resolveErrorEvent, trackErrorEvent } from "../../../lib/error-tracker";
 import { enforceRateLimit } from "../../../lib/rate-limit";
+import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
     const rate = enforceRateLimit(`admin-errors:${admin.uid}`, 60, 60 * 1000);
@@ -27,7 +28,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/errors", handleGet);
+
+async function handlePost(request: NextRequest) {
   const ip =
     request.headers.get("x-real-ip") ||
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
@@ -66,7 +69,9 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ ok: true, fingerprint });
 }
 
-export async function PATCH(request: NextRequest) {
+export const POST = withApiRoute("/api/errors", handlePost);
+
+async function handlePatch(request: NextRequest) {
   try {
     await requireAdmin(request);
     const body = (await request.json().catch(() => null)) as {
@@ -90,3 +95,5 @@ export async function PATCH(request: NextRequest) {
     );
   }
 }
+
+export const PATCH = withApiRoute("/api/errors", handlePatch);

@@ -11,8 +11,9 @@ import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
 import { runWithTimeout } from "../../../../lib/timeout";
+import { withApiRoute } from "../../../../lib/api-route";
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -122,3 +123,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/razorpay/verify", handlePost);

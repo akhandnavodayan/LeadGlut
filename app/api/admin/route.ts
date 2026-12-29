@@ -26,6 +26,7 @@ import {
   rupeesToPaise,
   walletBalanceFields,
 } from "../../../lib/wallet-ledger";
+import { withApiRoute } from "../../../lib/api-route";
 
 type AdminAction =
   | { action: "updateSettings"; welcomeBonus?: number; leadPrice?: number }
@@ -164,7 +165,7 @@ function dateValue(value: unknown) {
   return date && !Number.isNaN(date.getTime()) ? date : null;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
     const rate = enforceRateLimit(`admin:${admin.uid}`, 120, 60 * 60 * 1000);
@@ -498,7 +499,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/admin", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
     const rate = enforceRateLimit(`admin:${admin.uid}`, 120, 60 * 60 * 1000);
@@ -1072,3 +1075,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/admin", handlePost);

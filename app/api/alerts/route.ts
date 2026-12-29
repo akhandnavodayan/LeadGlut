@@ -10,10 +10,11 @@ import { enforceRateLimit } from "../../../lib/rate-limit";
 import { resolveWorkspaceForUser } from "../../../lib/team-store";
 import { loadUserOutreachAutomation } from "../../../lib/templates-store";
 import { loadMongoWalletAccount } from "../../../lib/wallet-mongo";
+import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`alerts-get:${user.uid}`, 120, 60 * 1000);
@@ -133,3 +134,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withApiRoute("/api/alerts", handleGet);

@@ -7,6 +7,7 @@ import {
   runFirestoreWithGuard,
 } from "./api-errors";
 import { getOrLoadCached, invalidateCachePrefix } from "./ttl-cache";
+import { logger } from "./structured-logger";
 
 export { isQuotaExceededError };
 
@@ -59,7 +60,7 @@ export async function loadUserIntegrations(db: FirestoreDb, uid: string): Promis
           };
         }
       } catch (error) {
-        console.warn("MongoDB integration lookup failed, falling back to Firestore:", error);
+        logger.warn("integrations.mongo_lookup_failed", { error });
       }
     }
 
@@ -122,7 +123,7 @@ export async function saveUserInstagramIntegration(
       );
       savedInMongo = true;
     } catch (error) {
-      console.warn("MongoDB Instagram save failed, trying Firestore:", error);
+      logger.warn("integrations.mongo_instagram_save_failed", { error });
     }
   }
   invalidateCachePrefix(`integrations:${uid}`);
@@ -146,7 +147,7 @@ export async function saveUserInstagramIntegration(
     await runFirestoreWithGuard(() => Promise.all(writes), 3500);
   } catch (error) {
     if (savedInMongo && isQuotaOrDeadline(error)) {
-      console.warn("Firestore quota exceeded while syncing Instagram integration; saved in MongoDB.");
+      logger.warn("integrations.firestore_quota_instagram_sync");
       return;
     }
     if (isQuotaOrDeadline(error)) {
@@ -178,7 +179,7 @@ export async function saveUserEmailIntegration(
       );
       savedInMongo = true;
     } catch (error) {
-      console.warn("MongoDB email integration save failed, trying Firestore:", error);
+      logger.warn("integrations.mongo_email_save_failed", { error });
     }
   }
   invalidateCachePrefix(`integrations:${uid}`);
@@ -199,7 +200,7 @@ export async function saveUserEmailIntegration(
     );
   } catch (error) {
     if (savedInMongo && isQuotaOrDeadline(error)) {
-      console.warn("Firestore quota exceeded while syncing email integration; saved in MongoDB.");
+      logger.warn("integrations.firestore_quota_email_sync");
       return;
     }
     if (isQuotaOrDeadline(error)) {
@@ -226,7 +227,7 @@ export async function disconnectUserEmailIntegration(db: FirestoreDb, uid: strin
       );
       savedInMongo = true;
     } catch (error) {
-      console.warn("MongoDB email disconnect failed, trying Firestore:", error);
+      logger.warn("integrations.mongo_email_disconnect_failed", { error });
     }
   }
   invalidateCachePrefix(`integrations:${uid}`);
@@ -278,7 +279,7 @@ export async function saveUserSmsIntegration(
       );
       savedInMongo = true;
     } catch (error) {
-      console.warn("MongoDB SMS integration save failed, trying Firestore:", error);
+      logger.warn("integrations.mongo_sms_save_failed", { error });
     }
   }
   invalidateCachePrefix(`integrations:${uid}`);
@@ -299,7 +300,7 @@ export async function saveUserSmsIntegration(
     );
   } catch (error) {
     if (savedInMongo && isQuotaOrDeadline(error)) {
-      console.warn("Firestore quota exceeded while syncing SMS integration; saved in MongoDB.");
+      logger.warn("integrations.firestore_quota_sms_sync");
       return;
     }
     if (isQuotaOrDeadline(error)) {
@@ -326,7 +327,7 @@ export async function disconnectUserSmsIntegration(db: FirestoreDb, uid: string,
       );
       savedInMongo = true;
     } catch (error) {
-      console.warn("MongoDB SMS disconnect failed, trying Firestore:", error);
+      logger.warn("integrations.mongo_sms_disconnect_failed", { error });
     }
   }
   invalidateCachePrefix(`integrations:${uid}`);

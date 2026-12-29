@@ -8,10 +8,11 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { getWalletTransactionHistory } from "../../../../lib/wallet-ledger";
 import { listMongoWalletTransactions } from "../../../../lib/wallet-mongo";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
@@ -90,3 +91,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withApiRoute("/api/wallet/invoice", handleGet);

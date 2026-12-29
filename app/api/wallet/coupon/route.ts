@@ -15,8 +15,9 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { redeemLead100Coupon } from "../../../../lib/wallet-ledger";
+import { withApiRoute } from "../../../../lib/api-route";
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   let user: Awaited<ReturnType<typeof requireUser>>;
   try {
     user = await requireUser(request, { allowQuotaFallback: true });
@@ -178,3 +179,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/wallet/coupon", handlePost);

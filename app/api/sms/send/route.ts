@@ -27,6 +27,7 @@ import {
   type SmsIntegrationConfig,
 } from "../../../../lib/sms-integration";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -281,7 +282,7 @@ async function dispatchSingleSmsLead(params: {
   };
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const summaryOnly = request.nextUrl.searchParams.get("summary") === "1";
@@ -365,7 +366,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/sms/send", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     await assertFeatureEnabled("googleMessagesSms");
@@ -591,3 +594,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/sms/send", handlePost);

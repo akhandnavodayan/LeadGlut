@@ -6,6 +6,7 @@ import { buildLeadsCsv } from "../../../../lib/lead-export";
 import { listSavedLeadsWithFallback } from "../../../../lib/leads-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { resolveWorkspaceForUser } from "../../../../lib/team-store";
+import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
@@ -49,7 +50,7 @@ async function buildCsvResponse(request: NextRequest, leadIds?: string[]) {
   });
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     return await buildCsvResponse(request);
   } catch (error) {
@@ -61,7 +62,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/leads/export", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const body = (await request.json().catch(() => ({}))) as { leadIds?: unknown };
     const leadIds = Array.isArray(body.leadIds)
@@ -76,3 +79,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/leads/export", handlePost);

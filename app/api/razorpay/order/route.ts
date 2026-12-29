@@ -17,8 +17,9 @@ import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-cli
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 import { reserveWalletOrder } from "../../../../lib/wallet-ledger";
 import { runWithTimeout } from "../../../../lib/timeout";
+import { withApiRoute } from "../../../../lib/api-route";
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const body = (await request.json().catch(() => null)) as { amount?: number; couponCode?: string } | null;
@@ -194,3 +195,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/razorpay/order", handlePost);

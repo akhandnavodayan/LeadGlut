@@ -9,8 +9,9 @@ import {
 import { adminServices } from "../../../lib/firebase-admin";
 import { tryMongoCollection } from "../../../lib/mongo-client";
 import { enforceRateLimit } from "../../../lib/rate-limit";
+import { withApiRoute } from "../../../lib/api-route";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`popup-read:${user.uid}`, 60, 60 * 1000);
@@ -75,7 +76,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const GET = withApiRoute("/api/popup", handleGet);
+
+async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`popup-dismiss:${user.uid}`, 30, 60 * 1000);
@@ -124,3 +127,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withApiRoute("/api/popup", handlePost);
