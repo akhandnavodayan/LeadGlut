@@ -86,7 +86,16 @@ export default function nextConfig(phase: string): NextConfig {
           headers: [
             {
               key: "Cache-Control",
-              value: "public, s-maxage=3600, stale-while-revalidate=86400",
+              value: "public, max-age=60, s-maxage=3600, stale-while-revalidate=86400",
+            },
+          ],
+        },
+        {
+          source: "/(login|reset-password)",
+          headers: [
+            {
+              key: "Cache-Control",
+              value: "private, no-store, max-age=0",
             },
           ],
         },
