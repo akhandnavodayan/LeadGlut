@@ -7044,7 +7044,13 @@ export default function DashboardClient({
                             type="button"
                             onClick={() => {
                               const targetInput = document.querySelector<HTMLInputElement>(".finder-studio-card input");
-                              targetInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+                              const prefersReduced =
+                                typeof window !== "undefined" &&
+                                window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+                              targetInput?.scrollIntoView({
+                                behavior: prefersReduced ? "auto" : "smooth",
+                                block: "center",
+                              });
                               targetInput?.focus();
                             }}
                           >

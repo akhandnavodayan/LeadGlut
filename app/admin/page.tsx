@@ -745,7 +745,10 @@ export default function AdminPage() {
       accentColor: item.accentColor || "#bbef75",
       type: item.type,
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    window.scrollTo({ top: 0, behavior: prefersReduced ? "auto" : "smooth" });
   };
 
   const deletePopup = async (id: string) => {

@@ -902,11 +902,14 @@ export default function Home() {
                 </button>
                 <button
                   className="play-button"
-                  onClick={() =>
+                  onClick={() => {
+                    const prefersReduced =
+                      typeof window !== "undefined" &&
+                      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
                     document
                       .getElementById("how")
-                      ?.scrollIntoView({ behavior: "smooth" })
-                  }
+                      ?.scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth" });
+                  }}
                 >
                   <span>▶</span> See how it works
                 </button>

@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
+import { MotionConfig, motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 import { BadgeCheck, Sparkles } from "lucide-react";
 import { useEffect, useRef } from "react";
 
@@ -39,7 +39,8 @@ export function LandingHeroVisual() {
   }, [pointerX, pointerY]);
 
   return (
-    <div className="hero-visual landing-orb-visual" ref={visualRef}>
+    <MotionConfig reducedMotion="user">
+      <div className="hero-visual landing-orb-visual" ref={visualRef}>
       <div className="glow"></div>
       <div className="orb-canvas" aria-hidden="true">
         <SageOrbCanvas />
@@ -78,6 +79,7 @@ export function LandingHeroVisual() {
       </motion.div>
       <span className="sparkle-one" aria-hidden="true">✦</span>
       <span className="sparkle-two" aria-hidden="true">✦</span>
-    </div>
+      </div>
+    </MotionConfig>
   );
 }

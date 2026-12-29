@@ -43,7 +43,13 @@ export function LandingPage({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("pointermove", handlePointerMove);
   }, []);
 
-  const scrollToTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  const scrollToTop = () => {
+    const prefersReduced = Boolean(
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches,
+    );
+    window.scrollTo({ top: 0, behavior: prefersReduced ? "auto" : "smooth" });
+  };
 
   return (
     <div data-page="landing">
