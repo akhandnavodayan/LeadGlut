@@ -44,7 +44,14 @@ export function pushAppToast(input: {
   const text = String(input.message || "").trim();
   if (!text || typeof window === "undefined") return "";
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const duration = input.durationMs ?? (input.onAction ? 9000 : input.type === "error" ? 6500 : 4200);
+  const duration =
+    typeof input.durationMs === "number"
+      ? Math.max(0, input.durationMs)
+      : input.type === "error"
+        ? 0
+        : input.onAction
+          ? 9000
+          : 4200;
   const item: AppToastItem = {
     id,
     type: input.type || "info",
@@ -55,8 +62,10 @@ export function pushAppToast(input: {
   };
   toastItems = [...toastItems.slice(-3), item];
   emit();
-  const handle = window.setTimeout(() => dismissAppToast(id), duration);
-  timers.set(id, handle);
+  if (duration > 0) {
+    const handle = window.setTimeout(() => dismissAppToast(id), duration);
+    timers.set(id, handle);
+  }
   return id;
 }
 
@@ -74,7 +83,7 @@ export function ToastViewport() {
   if (items.length === 0) return null;
 
   return (
-    <div className="toast-stack" role="region" aria-label="Notifications" aria-live="polite">
+    <div className="toast-stack" role="region" aria-label="Notifications">
       {items.map((item) => {
         const Icon =
           item.type === "success"
@@ -84,8 +93,15 @@ export function ToastViewport() {
               : item.type === "warning"
                 ? AlertTriangle
                 : Info;
+        const isError = item.type === "error";
         return (
-          <div key={item.id} className={`toast-card toast-${item.type}`}>
+          <div
+            key={item.id}
+            className={`toast-card toast-${item.type}`}
+            role={isError ? "alert" : "status"}
+            aria-live={isError ? "assertive" : "polite"}
+            aria-atomic="true"
+          >
             <span className="toast-icon" aria-hidden="true">
               <Icon size={16} strokeWidth={2.1} />
             </span>

@@ -46,12 +46,9 @@ import {
 import type { OutreachAnalyticsResult } from "../lib/analytics";
 import type { QueueSummaryState } from "../components/dashboard/OutreachQueueModal";
 import type { WorkspaceAlertItem } from "../components/dashboard/OverviewAnalyticsSection";
-import {
-  BillingGstinCard,
-  ReferralWalletCard,
-  TeamManagementCard,
-  type ReferralSummaryView,
-  type TeamMemberView,
+import type {
+  ReferralSummaryView,
+  TeamMemberView,
 } from "../components/dashboard/TeamAndBillingPanels";
 import {
   DEFAULT_FEATURE_FLAGS,
@@ -133,6 +130,19 @@ const AccountCredentialsCard = dynamic(
   () => import("../components/dashboard/TwoFactorPanels").then((m) => m.AccountCredentialsCard),
   { ssr: false },
 );
+const BillingGstinCard = dynamic(
+  () => import("../components/dashboard/TeamAndBillingPanels").then((m) => m.BillingGstinCard),
+  { ssr: false },
+);
+const ReferralWalletCard = dynamic(
+  () => import("../components/dashboard/TeamAndBillingPanels").then((m) => m.ReferralWalletCard),
+  { ssr: false },
+);
+const TeamManagementCard = dynamic(
+  () => import("../components/dashboard/TeamAndBillingPanels").then((m) => m.TeamManagementCard),
+  { ssr: false },
+);
+import { startUploadWithProgress } from "../lib/upload-with-progress";
 import {
   disconnectGoogleMessagesSession,
   disconnectWhatsAppSession,
@@ -538,6 +548,13 @@ export default function DashboardClient({
   const [profilePhotoUrl, setProfilePhotoUrl] = useState<string | null>(null);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState("");
+  const [profileFieldErrors, setProfileFieldErrors] = useState<{
+    displayName?: string;
+    businessName?: string;
+  }>({});
+  const [profileUploadProgress, setProfileUploadProgress] = useState<number | null>(null);
+  const [profileUploadRetryPayload, setProfileUploadRetryPayload] = useState<string | null>(null);
+  const profileUploadAbortRef = useRef<(() => void) | null>(null);
   const profileFileInputRef = useRef<HTMLInputElement | null>(null);
   const [topUpAmount, setTopUpAmount] = useState(500);
   const [topUpError, setTopUpError] = useState("");
@@ -618,7 +635,6 @@ export default function DashboardClient({
   const [sendingSmsLeadIds, setSendingSmsLeadIds] = useState<string[]>([]);
   const [selectedSavedLeadIds, setSelectedSavedLeadIds] = useState<string[]>([]);
   const [batchSendingChannel, setBatchSendingChannel] = useState<"whatsapp" | "sms" | "email" | null>(null);
-  const [deleteConfirmLeadIds, setDeleteConfirmLeadIds] = useState<string[] | null>(null);
   const [deletingLeads, setDeletingLeads] = useState(false);
   const [smsTemplateBody, setSmsTemplateBody] = useState(
     "Hi <Name>, we noticed <B_Name> in <Location> and would love to help grow your local inquiries.",
@@ -2382,22 +2398,35 @@ export default function DashboardClient({
     setProfileSaving(true);
     setProfileError("");
     setSettingsMessage("");
+    setProfileUploadRetryPayload(null);
+    setProfileUploadProgress(photoUrl ? 5 : null);
     const previousPhoto = profilePhotoUrl;
     setProfilePhotoUrl(photoUrl);
     persistProfileLocally(user.uid, userName, photoUrl, businessName);
     try {
       const token = await user.getIdToken();
-      const response = await fetchWithTimeout("/api/profile", {
+      const handle = startUploadWithProgress({
+        url: "/api/profile",
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ photoUrl }),
-      }, 10_000);
-      const parsed = await readApiJson<{ photoUrl?: string | null }>(response);
-      const result = parsed.data;
-      if (parsed.status === 503 || result.code === "QUOTA_EXCEEDED") {
+        timeoutMs: 15_000,
+        onProgress: photoUrl
+          ? ({ percent }) => setProfileUploadProgress(percent)
+          : undefined,
+      });
+      profileUploadAbortRef.current = handle.abort;
+      const response = await handle.promise;
+      profileUploadAbortRef.current = null;
+      const result = response.data as {
+        photoUrl?: string | null;
+        code?: string;
+        error?: string;
+      };
+      if (response.status === 503 || result.code === "QUOTA_EXCEEDED") {
         noteQuotaBackoff();
         const messageText = photoUrl
           ? "Profile picture saved on this device."
@@ -2406,7 +2435,7 @@ export default function DashboardClient({
         showToast(messageText);
         return;
       }
-      if (!parsed.ok) {
+      if (response.status < 200 || response.status >= 300) {
         throw new Error(result.error || "Profile picture could not be saved.");
       }
       const savedPhoto = result.photoUrl ?? photoUrl;
@@ -2416,14 +2445,23 @@ export default function DashboardClient({
         ? "Profile picture updated."
         : "Profile picture reset to default icon.";
       setSettingsMessage(messageText);
-      showToast(messageText);
+      showToast(messageText, { type: "success" });
     } catch (error) {
+      profileUploadAbortRef.current = null;
       setProfilePhotoUrl(previousPhoto);
       persistProfileLocally(user.uid, userName, previousPhoto, businessName);
-      setProfileError(
-        sanitizeUiError(error, "Profile picture could not be saved."),
-      );
+      if (error instanceof Error && error.name === "UploadCancelledError") {
+        if (photoUrl) setProfileUploadRetryPayload(photoUrl);
+        setProfileError("Upload cancelled. Your previous profile picture was kept.");
+        showToast("Profile picture upload cancelled.", { type: "info" });
+      } else {
+        if (photoUrl) setProfileUploadRetryPayload(photoUrl);
+        const msg = sanitizeUiError(error, "Profile picture could not be saved.");
+        setProfileError(msg);
+        showToast(msg, { type: "error" });
+      }
     } finally {
+      setProfileUploadProgress(null);
       setProfileSaving(false);
     }
   };
@@ -2433,9 +2471,11 @@ export default function DashboardClient({
     event.target.value = "";
     if (!file) return;
     try {
+      setProfileUploadProgress(2);
       const compressed = await compressProfileImage(file);
       await updateProfilePhoto(compressed);
     } catch (error) {
+      setProfileUploadProgress(null);
       setProfileError(
         sanitizeUiError(error, "Could not process selected profile picture."),
       );
@@ -2446,15 +2486,19 @@ export default function DashboardClient({
     const user = auth.currentUser;
     if (!user || profileSaving) return;
     const trimmedName = profileNameInput.trim();
-    if (!trimmedName || trimmedName.length > 80) {
-      setProfileError("Enter a valid full name between 1 and 80 characters.");
-      return;
-    }
     const rawBusiness =
       nextBusinessNameOverride !== undefined ? nextBusinessNameOverride : businessNameInput;
     const trimmedBusiness = typeof rawBusiness === "string" ? rawBusiness.trim() : "";
+    const nextErrors: { displayName?: string; businessName?: string } = {};
+    if (!trimmedName || trimmedName.length > 80) {
+      nextErrors.displayName = "Enter your full name between 1 and 80 characters.";
+    }
     if (trimmedBusiness.length > 80) {
-      setProfileError("Business name must be 80 characters or fewer.");
+      nextErrors.businessName = "Keep your business name at 80 characters or fewer.";
+    }
+    setProfileFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setProfileError("");
       return;
     }
     setProfileSaving(true);
@@ -3802,13 +3846,21 @@ export default function DashboardClient({
     }
   };
 
-  const confirmDeleteSavedLeads = async () => {
+  const deleteLeadsWithUndo = async (requestedIds: string[]) => {
     const user = auth.currentUser;
-    const idsToDelete = [...new Set((deleteConfirmLeadIds || []).filter(Boolean))];
+    const idsToDelete = [...new Set(requestedIds.filter(Boolean))];
     if (!user || !idsToDelete.length || deletingLeads) return;
 
+    const idSet = new Set(idsToDelete);
+    const previousSavedLeads = savedLeads;
+    const previousSelectedIds = selectedSavedLeadIds;
     setDeletingLeads(true);
     setPaymentError("");
+
+    // Optimistically remove immediately; roll back if server refuses.
+    setSavedLeads((current) => current.filter((lead) => !idSet.has(lead.id)));
+    setSelectedSavedLeadIds((current) => current.filter((id) => !idSet.has(id)));
+
     try {
       const token = await user.getIdToken();
       const deletedSet = new Set<string>();
@@ -3838,25 +3890,22 @@ export default function DashboardClient({
         }
       }
 
-      if (deletedSet.size > 0) {
-        setSavedLeads((current) => current.filter((lead) => !deletedSet.has(lead.id)));
-        setSelectedSavedLeadIds((current) => current.filter((id) => !deletedSet.has(id)));
-      }
-      setDeleteConfirmLeadIds(null);
-      const restoredIds = [...deletedSet];
+      const restoredIds = deletedSet.size > 0 ? [...deletedSet] : idsToDelete;
       showToast(
-        `${deletedSet.size} saved lead${deletedSet.size === 1 ? "" : "s"} deleted.`,
-        restoredIds.length > 0
-          ? {
-              type: "info",
-              actionLabel: "Undo",
-              onAction: () => restoreDeletedLeads(restoredIds),
-              durationMs: 9000,
-            }
-          : { type: "info" },
+        `${restoredIds.length} saved lead${restoredIds.length === 1 ? "" : "s"} deleted.`,
+        {
+          type: "info",
+          actionLabel: "Undo",
+          onAction: () => restoreDeletedLeads(restoredIds),
+          durationMs: 9000,
+        },
       );
     } catch (error) {
-      setPaymentError(sanitizeUiError(error, "Selected leads could not be deleted."));
+      setSavedLeads(previousSavedLeads);
+      setSelectedSavedLeadIds(previousSelectedIds);
+      const errMsg = sanitizeUiError(error, "Selected leads could not be deleted.");
+      setPaymentError(errMsg);
+      showToast(`${errMsg} Deletion reverted.`, { type: "error" });
     } finally {
       setDeletingLeads(false);
     }
@@ -7599,7 +7648,7 @@ export default function DashboardClient({
                             <button
                               type="button"
                               className="saved-bulk-btn danger macos-control"
-                              onClick={() => setDeleteConfirmLeadIds([...selectedSavedLeadIds])}
+                              onClick={() => void deleteLeadsWithUndo([...selectedSavedLeadIds])}
                               disabled={deletingLeads}
                               title={`Delete ${selectedSavedLeadIds.length} selected lead(s)`}
                             >
@@ -8010,7 +8059,7 @@ export default function DashboardClient({
                                         className="lead-menu-danger"
                                         onClick={() => {
                                           setOpenLeadMenuId(null);
-                                          setDeleteConfirmLeadIds([lead.id]);
+                                          void deleteLeadsWithUndo([lead.id]);
                                         }}
                                       >
                                         <Trash2 size={13} strokeWidth={1.8} /> Delete lead
@@ -8578,17 +8627,52 @@ export default function DashboardClient({
                                   Remove
                                 </button>
                               )}
+                              {profileUploadProgress !== null && (
+                                <button
+                                  type="button"
+                                  className="text-button macos-control profile-remove-button"
+                                  onClick={() => profileUploadAbortRef.current?.()}
+                                >
+                                  Cancel upload
+                                </button>
+                              )}
+                              {profileUploadProgress === null && profileUploadRetryPayload && (
+                                <button
+                                  type="button"
+                                  className="text-button macos-control"
+                                  onClick={() => void updateProfilePhoto(profileUploadRetryPayload)}
+                                >
+                                  Retry upload
+                                </button>
+                              )}
                             </div>
+                            {profileUploadProgress !== null && (
+                              <div className="upload-progress-row" role="status" aria-live="polite">
+                                <progress
+                                  className="upload-progress-bar"
+                                  value={profileUploadProgress}
+                                  max={100}
+                                />
+                                <span>{profileUploadProgress}%</span>
+                              </div>
+                            )}
                           </div>
                         </div>
                         <label>
                           Business name
                           <div className="business-name-field">
                             <input
-                              className="macos-input"
+                              className={profileFieldErrors.businessName ? "macos-input input-invalid" : "macos-input"}
                               placeholder="Set your business or studio name"
+                              aria-invalid={Boolean(profileFieldErrors.businessName)}
+                              aria-describedby={profileFieldErrors.businessName ? "profile-business-error" : undefined}
                               value={businessNameInput}
-                              onChange={(event) => setBusinessNameInput(event.target.value)}
+                              onChange={(event) => {
+                                setBusinessNameInput(event.target.value);
+                                if (profileFieldErrors.businessName) {
+                                  setProfileFieldErrors((prev) => ({ ...prev, businessName: undefined }));
+                                }
+                              }}
                               maxLength={80}
                             />
                             {(businessName || businessNameInput.trim()) && (
@@ -8602,15 +8686,32 @@ export default function DashboardClient({
                               </button>
                             )}
                           </div>
+                          {profileFieldErrors.businessName && (
+                            <span id="profile-business-error" className="field-inline-error" role="alert">
+                              {profileFieldErrors.businessName}
+                            </span>
+                          )}
                         </label>
                         <label>
                           Full name
                           <input
-                            className="macos-input"
+                            className={profileFieldErrors.displayName ? "macos-input input-invalid" : "macos-input"}
+                            aria-invalid={Boolean(profileFieldErrors.displayName)}
+                            aria-describedby={profileFieldErrors.displayName ? "profile-name-error" : undefined}
                             value={profileNameInput}
-                            onChange={(event) => setProfileNameInput(event.target.value)}
+                            onChange={(event) => {
+                              setProfileNameInput(event.target.value);
+                              if (profileFieldErrors.displayName) {
+                                setProfileFieldErrors((prev) => ({ ...prev, displayName: undefined }));
+                              }
+                            }}
                             maxLength={80}
                           />
+                          {profileFieldErrors.displayName && (
+                            <span id="profile-name-error" className="field-inline-error" role="alert">
+                              {profileFieldErrors.displayName}
+                            </span>
+                          )}
                         </label>
                         <label>
                           Email address
@@ -11068,59 +11169,6 @@ export default function DashboardClient({
                       onClick={() => void signOut()}
                     >
                       Yes, sign out
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-            {deleteConfirmLeadIds && deleteConfirmLeadIds.length > 0 && (
-              <div
-                className="modal-backdrop"
-                onClick={() => !deletingLeads && setDeleteConfirmLeadIds(null)}
-              >
-                <div
-                  className="whatsapp-modal"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-labelledby="delete-leads-confirm-title"
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    className="close-button"
-                    aria-label="Cancel delete"
-                    disabled={deletingLeads}
-                    onClick={() => setDeleteConfirmLeadIds(null)}
-                  >
-                    ×
-                  </button>
-                  <span className="modal-kicker">Saved leads</span>
-                  <h2 id="delete-leads-confirm-title">
-                    {deleteConfirmLeadIds.length === 1
-                      ? "Delete this saved lead?"
-                      : `Delete ${deleteConfirmLeadIds.length} selected leads?`}
-                  </h2>
-                  <p>
-                    {deleteConfirmLeadIds.length === 1
-                      ? "This removes the lead from your Saved leads list permanently."
-                      : "This removes these selected leads from your Saved leads list permanently."}
-                  </p>
-                  <div className="signout-confirm-actions">
-                    <button
-                      type="button"
-                      className="text-button macos-control"
-                      disabled={deletingLeads}
-                      onClick={() => setDeleteConfirmLeadIds(null)}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="danger-button macos-control"
-                      disabled={deletingLeads}
-                      onClick={() => void confirmDeleteSavedLeads()}
-                    >
-                      {deletingLeads ? "Deleting…" : "Yes, delete"}
                     </button>
                   </div>
                 </div>

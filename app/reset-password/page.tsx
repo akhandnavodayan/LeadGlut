@@ -17,11 +17,15 @@ function ResetPasswordForm() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [confirmError, setConfirmError] = useState("");
   const [complete, setComplete] = useState(false);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
+    setPasswordError("");
+    setConfirmError("");
     setMessage("");
 
     if (!oobCode) {
@@ -29,11 +33,11 @@ function ResetPasswordForm() {
       return;
     }
     if (password.length < 6) {
-      setError("Your password must be at least 6 characters.");
+      setPasswordError("Enter at least 6 characters so your password stays hard to guess.");
       return;
     }
     if (password !== confirmPassword) {
-      setError("Passwords do not match.");
+      setConfirmError("Passwords do not match. Re-enter the same password above.");
       return;
     }
 
@@ -97,18 +101,28 @@ function ResetPasswordForm() {
               Choose a strong password to secure your LeadGlut account.
             </p>
 
-            <form className={styles.form} onSubmit={submit}>
+            <form className={styles.form} noValidate onSubmit={submit}>
               <label className={styles.field}>
                 <span>New Password</span>
                 <PasswordInput
                   autoComplete="new-password"
                   minLength={6}
                   required
+                  aria-invalid={Boolean(passwordError)}
+                  aria-describedby={passwordError ? "reset-password-error" : undefined}
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    if (passwordError) setPasswordError("");
+                  }}
                   placeholder="At least 6 characters"
                   disabled={loading}
                 />
+                {passwordError && (
+                  <span id="reset-password-error" className={styles.error} role="alert">
+                    {passwordError}
+                  </span>
+                )}
               </label>
 
               <label className={styles.field}>
@@ -117,11 +131,21 @@ function ResetPasswordForm() {
                   autoComplete="new-password"
                   minLength={6}
                   required
+                  aria-invalid={Boolean(confirmError)}
+                  aria-describedby={confirmError ? "reset-confirm-error" : undefined}
                   value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  onChange={(event) => {
+                    setConfirmPassword(event.target.value);
+                    if (confirmError) setConfirmError("");
+                  }}
                   placeholder="Enter your new password again"
                   disabled={loading}
                 />
+                {confirmError && (
+                  <span id="reset-confirm-error" className={styles.error} role="alert">
+                    {confirmError}
+                  </span>
+                )}
               </label>
 
               {error && <p className={styles.error} role="alert">{error}</p>}

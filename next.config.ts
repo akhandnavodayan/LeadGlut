@@ -53,6 +53,7 @@ export default function nextConfig(phase: string): NextConfig {
     // Isolate dev artifacts so running `next build` never corrupts a running `next dev` manifest
     // (`react-server-dom-webpack` "Cannot read properties of undefined (reading 'id')").
     distDir: phase === PHASE_DEVELOPMENT_SERVER ? ".next-dev" : ".next",
+    assetPrefix: process.env.CDN_URL?.trim().replace(/\/+$/, "") || undefined,
     reactStrictMode: true,
     compress: true,
     poweredByHeader: false,
@@ -83,6 +84,24 @@ export default function nextConfig(phase: string): NextConfig {
             {
               key: "Cache-Control",
               value: "public, s-maxage=3600, stale-while-revalidate=86400",
+            },
+          ],
+        },
+        {
+          source: "/api/:path*",
+          headers: [
+            {
+              key: "Cache-Control",
+              value: "private, no-store, max-age=0",
+            },
+          ],
+        },
+        {
+          source: "/admin/:path*",
+          headers: [
+            {
+              key: "Cache-Control",
+              value: "private, no-store, max-age=0",
             },
           ],
         },

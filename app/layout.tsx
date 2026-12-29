@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 const themeInitScript = `
 (function(){
   try {
-    var m = localStorage.getItem('leadglut-theme') || 'light';
+    var m = localStorage.getItem('leadglut-theme') || 'system';
     var d = m === 'dark' || (m === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     var t = d ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', t);

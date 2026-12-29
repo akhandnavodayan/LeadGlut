@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { ReactNode } from "react";
+import { SmartLink } from "../SmartLink";
 
 type InfoPageProps = {
   eyebrow: string;
@@ -12,13 +12,13 @@ export function InfoPage({ eyebrow, title, intro, children }: InfoPageProps) {
   return (
     <main className="info-page">
       <header className="info-nav">
-        <Link className="logo" href="/" aria-label="LeadGlut home">
+        <SmartLink className="logo" href="/" aria-label="LeadGlut home">
           <span className="logo-mark">L</span>
           <span>leadglut</span>
-        </Link>
+        </SmartLink>
         <nav className="info-nav-actions">
-          <Link className="info-back" href="/">Back to home</Link>
-          <Link className="nav-cta" href="/?signup=1">Get started <span>→</span></Link>
+          <SmartLink className="info-back" href="/">Back to home</SmartLink>
+          <SmartLink className="nav-cta" href="/?signup=1">Get started <span>→</span></SmartLink>
         </nav>
       </header>
       <article className="info-content">
@@ -33,9 +33,9 @@ export function InfoPage({ eyebrow, title, intro, children }: InfoPageProps) {
       <footer className="info-footer">
         <span>© 2026 LeadGlut</span>
         <nav aria-label="Footer navigation">
-          <Link href="/our-story">Our story</Link>
-          <Link href="/contact">Contact</Link>
-          <Link href="/privacy">Privacy</Link>
+          <SmartLink href="/our-story">Our story</SmartLink>
+          <SmartLink href="/contact">Contact</SmartLink>
+          <SmartLink href="/privacy">Privacy</SmartLink>
         </nav>
       </footer>
     </main>

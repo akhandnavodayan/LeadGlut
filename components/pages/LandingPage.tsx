@@ -1,10 +1,22 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { ReactNode, useEffect, useRef, useState } from "react";
+import { shouldPrefetchOnConnection } from "../../lib/smart-prefetch";
 
 export function LandingPage({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const [showBackToTop, setShowBackToTop] = useState(false);
   const cursorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!shouldPrefetchOnConnection()) return;
+    const timer = window.setTimeout(() => {
+      router.prefetch("/our-story");
+      router.prefetch("/contact");
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [router]);
 
   useEffect(() => {
     const revealItems = document.querySelectorAll<HTMLElement>("[data-reveal]");

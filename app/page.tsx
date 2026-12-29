@@ -29,8 +29,33 @@ import { PasswordInput } from "../components/PasswordInput";
 import { ThemeToggleButton } from "../components/ThemeToggle";
 import { pushAppToast } from "../components/ToastViewport";
 import { LandingPage } from "../components/pages/LandingPage";
-import { LandingHeroVisual } from "../components/pages/LandingHeroVisual";
+import { SmartLink } from "../components/SmartLink";
 import type { DashboardMaintenanceSettings } from "../components/DashboardClient";
+
+const LandingHeroVisual = dynamic(
+  () =>
+    import("../components/pages/LandingHeroVisual").then(
+      (m) => m.LandingHeroVisual,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="hero-visual landing-orb-visual" aria-hidden="true">
+        <div className="glow"></div>
+        <div className="orb">
+          <span className="orb-inner"></span>
+          <span className="orb-word">
+            find
+            <br />
+            your
+            <br />
+            fit
+          </span>
+        </div>
+      </div>
+    ),
+  },
+);
 
 const AutoShowcase = dynamic(
   () => import("../components/pages/AutoShowcase").then((m) => m.AutoShowcase),
@@ -1318,9 +1343,9 @@ export default function Home() {
               </div>
               <div>
                 <strong>Company</strong>
-                <a href="/our-story">Our story</a>
-                <a href="/contact">Contact</a>
-                <a href="/privacy">Privacy</a>
+                <SmartLink href="/our-story">Our story</SmartLink>
+                <SmartLink href="/contact">Contact</SmartLink>
+                <SmartLink href="/privacy">Privacy</SmartLink>
               </div>
               <div>
                 <strong>Get started</strong>

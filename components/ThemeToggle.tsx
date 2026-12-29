@@ -28,14 +28,14 @@ export function applyThemePreference(mode: ThemeMode) {
 }
 
 export function getStoredThemePreference(): ThemeMode {
-  if (typeof window === "undefined") return "light";
+  if (typeof window === "undefined") return "system";
   try {
     const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (raw === "dark" || raw === "light" || raw === "system") return raw;
   } catch {
     // Ignore storage errors
   }
-  return "light";
+  return "system";
 }
 
 export function ThemeToggleButton({ className = "" }: { className?: string }) {
@@ -82,7 +82,7 @@ export function ThemeToggleButton({ className = "" }: { className?: string }) {
 }
 
 export function ThemeModeSelector() {
-  const [mode, setMode] = useState<ThemeMode>("light");
+  const [mode, setMode] = useState<ThemeMode>("system");
 
   useEffect(() => {
     setMode(getStoredThemePreference());
