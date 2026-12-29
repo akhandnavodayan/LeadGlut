@@ -949,7 +949,7 @@ export async function deleteSavedLeadsWithFallback(
     ]);
     if (savedCol && trashCol) {
       const existingDocs = await savedCol
-        .find({ _id: { $in: deletedIds.map((id) => `${uid}:${id}`) } as never })
+        .find({ _id: { $in: deletedIds.map((id) => `${uid}:${id}`) } as never, userId: uid })
         .toArray()
         .catch(() => []);
       if (existingDocs.length > 0) {
@@ -976,7 +976,7 @@ export async function deleteSavedLeadsWithFallback(
     }
     await Promise.all([
       savedCol
-        ? savedCol.deleteMany({ _id: { $in: deletedIds.map((id) => `${uid}:${id}`) } as never }).catch(() => undefined)
+        ? savedCol.deleteMany({ _id: { $in: deletedIds.map((id) => `${uid}:${id}`) } as never, userId: uid }).catch(() => undefined)
         : Promise.resolve(),
       leadsCol
         ? leadsCol

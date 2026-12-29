@@ -226,8 +226,19 @@ async function handlePost(request: NextRequest) {
           item.code === "DAILY_WHATSAPP_LIMIT_REACHED",
         execute: async ({ leadId, value }) => {
           try {
+            const ownership = await checkLeadOwnershipWithFallback(db, ownerUid, leadId);
+            if (!ownership.owned) {
+              return {
+                leadId,
+                ok: false,
+                status: ownership.quotaDegraded ? 503 : 403,
+                code: ownership.quotaDegraded ? "QUOTA_EXCEEDED" : "LEAD_NOT_PURCHASED",
+                error: ownership.quotaDegraded
+                  ? "Lead verification is temporarily busy. Retry in a moment."
+                  : "Unlock this lead into Saved leads before sending WhatsApp outreach.",
+              };
+            }
             if (isTelecaller) {
-              const ownership = await checkLeadOwnershipWithFallback(db, ownerUid, leadId);
               if (!isLeadAssignedToMember(ownership.savedData, user.uid, workspace.actorEmail)) {
                 return {
                   leadId,
@@ -316,8 +327,20 @@ async function handlePost(request: NextRequest) {
     }
 
     const cleanLeadId = body.leadId.trim();
+    const ownership = await checkLeadOwnershipWithFallback(db, ownerUid, cleanLeadId);
+    if (!ownership.owned) {
+      if (ownership.quotaDegraded) {
+        return NextResponse.json(
+          { error: "Lead verification is temporarily busy. Retry in a moment.", code: "QUOTA_EXCEEDED" },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      return NextResponse.json(
+        { error: "Unlock this lead into Saved leads before sending WhatsApp outreach." },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     if (isTelecaller) {
-      const ownership = await checkLeadOwnershipWithFallback(db, ownerUid, cleanLeadId);
       if (!isLeadAssignedToMember(ownership.savedData, user.uid, workspace.actorEmail)) {
         return NextResponse.json({ error: "This lead is not assigned to your team seat." }, { status: 403 });
       }

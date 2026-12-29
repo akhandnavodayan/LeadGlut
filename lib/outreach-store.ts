@@ -29,7 +29,7 @@ export async function checkLeadOwnershipWithFallback(
       tryMongoCollection("leads"),
     ]);
     [mongoSaved, mongoLead] = await Promise.all([
-      savedCol ? savedCol.findOne({ _id: `${uid}:${leadId}` } as never).catch(() => null) : Promise.resolve(null),
+      savedCol ? savedCol.findOne({ _id: `${uid}:${leadId}`, userId: uid } as never).catch(() => null) : Promise.resolve(null),
       leadsCol ? leadsCol.findOne({ _id: leadId } as never).catch(() => null) : Promise.resolve(null),
     ]);
   }
@@ -101,6 +101,10 @@ export async function recordOutreachEvent(
 ) {
   const now = params.now || new Date();
   const { uid, leadId } = params;
+  const ownership = await checkLeadOwnershipWithFallback(db, uid, leadId).catch(() => null);
+  if (!ownership?.owned) {
+    return false;
+  }
   const savedFields = {
     ...(params.savedFields || {}),
     updatedAt: now,
@@ -135,7 +139,7 @@ export async function recordOutreachEvent(
     if (savedCol && Object.keys(savedFields).length > 0) {
       mongoWrites.push(
         savedCol.updateOne(
-          { _id: `${uid}:${leadId}` } as never,
+          { _id: `${uid}:${leadId}`, userId: uid } as never,
           { $set: { userId: uid, leadId, id: leadId, ...savedFields }, $setOnInsert: { createdAt: now } },
           { upsert: true },
         ).catch(() => undefined),
@@ -144,7 +148,10 @@ export async function recordOutreachEvent(
     if (leadsCol && Object.keys(savedFields).length > 0) {
       mongoWrites.push(
         leadsCol.updateOne(
-          { _id: leadId } as never,
+          {
+            _id: leadId,
+            $or: [{ buyerUid: uid }, { purchasedBy: uid }, { buyerId: uid }],
+          } as never,
           { $set: savedFields },
         ).catch(() => undefined),
       );
@@ -161,11 +168,16 @@ export async function recordOutreachEvent(
       savedRef.set(savedFields, { merge: true }).catch((error) => {
         if (!isQuotaExceededError(error)) throw error;
       }),
-      leadRef.set(savedFields, { merge: true }).catch((error) => {
-        if (!isQuotaExceededError(error)) throw error;
-      }),
+      ...(ownership.ownsMainLeadDoc
+        ? [
+            leadRef.set(savedFields, { merge: true }).catch((error) => {
+              if (!isQuotaExceededError(error)) throw error;
+            }),
+          ]
+        : []),
     ]);
   }
 
   invalidateCachePrefix(`leads:saved:${uid}`);
+  return true;
 }
