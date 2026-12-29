@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withApiRoute } from "../../../../lib/api-route";
-import { readLocalStoredObject, verifySignedMediaParams } from "../../../../lib/object-storage";
+import {
+  getShortLivedObjectUrl,
+  readLocalStoredObject,
+  resolveS3UploadConfig,
+  verifySignedMediaParams,
+} from "../../../../lib/object-storage";
 import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -33,6 +38,20 @@ async function handleGet(
 
   const obj = readLocalStoredObject(storageKey);
   if (!obj) {
+    if (resolveS3UploadConfig()) {
+      const presignedUrl = await getShortLivedObjectUrl(storageKey, { expiresInSec: 300 }).catch(
+        () => "",
+      );
+      if (presignedUrl) {
+        return NextResponse.redirect(presignedUrl, {
+          status: 307,
+          headers: {
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
+    }
     return NextResponse.json(
       { error: "Media file not found." },
       { status: 404, headers: { "Cache-Control": "private, no-store" } },

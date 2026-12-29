@@ -30,6 +30,7 @@ import {
 } from "../../../lib/wallet-ledger";
 import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { validateUploadedImagePayload, MAX_POPUP_UPLOAD_BYTES } from "../../../lib/media-validation";
+import { getShortLivedObjectUrl, putUploadedObject } from "../../../lib/object-storage";
 import { withApiRoute } from "../../../lib/api-route";
 import { AdminActionSchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 
@@ -138,6 +139,41 @@ function popupImage(value: unknown) {
   } catch {
     throw new Error("Image URL must use http or https.");
   }
+}
+
+async function resolvePopupImageUpload(
+  popupId: string,
+  value: unknown,
+): Promise<{
+  imageUrl: string;
+  imageStorageKey?: string | null;
+  keepExistingStorageKey?: boolean;
+}> {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) {
+    return { imageUrl: "", imageStorageKey: null };
+  }
+  if (trimmed.startsWith("/api/media/")) {
+    return { imageUrl: trimmed, keepExistingStorageKey: true };
+  }
+  const validatedUrl = popupImage(trimmed);
+  if (validatedUrl.startsWith("data:image/")) {
+    const validated = validateUploadedImagePayload(validatedUrl, {
+      maxBytes: MAX_POPUP_UPLOAD_BYTES,
+    });
+    const key = `popups/${popupId}/${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}.${validated.ext}`;
+    const stored = await putUploadedObject({
+      key,
+      buffer: validated.buffer,
+      mime: validated.mime,
+    });
+    const signedUrl = await getShortLivedObjectUrl(stored.storageKey, { expiresInSec: 900 });
+    return {
+      imageUrl: signedUrl,
+      imageStorageKey: stored.storageKey,
+    };
+  }
+  return { imageUrl: validatedUrl, imageStorageKey: null };
 }
 
 function popupUrl(value: unknown) {
@@ -457,7 +493,7 @@ async function handleGet(request: NextRequest) {
               expiresAt: dateValue(item.get("expiresAt"))?.toISOString() || null,
             }))
           : [];
-      const resolvedPopups = mongoPopups.length
+      const rawPopups: Array<Record<string, unknown> & { id: string }> = mongoPopups.length
         ? mongoPopups.map((item) => ({
             ...item,
             id: String(item.id || item._id || ""),
@@ -468,6 +504,19 @@ async function handleGet(request: NextRequest) {
               ...item.data(),
             }))
           : [];
+      const resolvedPopups = await Promise.all(
+        rawPopups.map(async (item) => {
+          const storageKey =
+            typeof item.imageStorageKey === "string" && item.imageStorageKey
+              ? item.imageStorageKey
+              : "";
+          if (!storageKey) return item;
+          const signedUrl = await getShortLivedObjectUrl(storageKey, { expiresInSec: 900 }).catch(
+            () => String(item.imageUrl || ""),
+          );
+          return { ...item, imageUrl: signedUrl };
+        }),
+      );
       const resolvedMessages = mongoMessages.length
         ? mongoMessages.map((item) => ({
             ...item,
@@ -722,13 +771,15 @@ async function handlePost(request: NextRequest) {
         );
       }
       const popupId = crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+      const popupMedia = await resolvePopupImageUpload(popupId, body.imageUrl);
       const popupDoc = {
         id: popupId,
         title,
         header: header || "",
         body: popupBody,
         footer: body.footer?.trim() || "",
-        imageUrl: popupImage(body.imageUrl),
+        imageUrl: popupMedia.imageUrl,
+        ...(popupMedia.imageStorageKey ? { imageStorageKey: popupMedia.imageStorageKey } : {}),
         buttonText: text(body.buttonText, 100),
         buttonUrl: popupUrl(body.buttonUrl),
         duration: popupDuration(body.duration),
@@ -789,12 +840,18 @@ async function handlePost(request: NextRequest) {
           "Popup id, title, message and a valid style are required.",
         );
       }
+      const popupMedia = await resolvePopupImageUpload(body.id, body.imageUrl);
       const updateDoc = {
         title,
         header: body.header?.trim() || "",
         body: popupBody,
         footer: body.footer?.trim() || "",
-        imageUrl: popupImage(body.imageUrl),
+        ...(!popupMedia.keepExistingStorageKey
+          ? {
+              imageUrl: popupMedia.imageUrl,
+              imageStorageKey: popupMedia.imageStorageKey ?? null,
+            }
+          : {}),
         buttonText: text(body.buttonText, 100),
         buttonUrl: popupUrl(body.buttonUrl),
         duration: popupDuration(body.duration),
@@ -1016,6 +1073,7 @@ async function handlePost(request: NextRequest) {
       )
         throw new Error("User, title, message and a valid style are required.");
       const popupId = crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+      const popupMedia = await resolvePopupImageUpload(popupId, body.imageUrl);
       const personalPopupDoc = {
         id: popupId,
         targetUserId: body.uid,
@@ -1023,7 +1081,8 @@ async function handlePost(request: NextRequest) {
         header: body.header?.trim() || "",
         body: popupBody,
         footer: body.footer?.trim() || "",
-        imageUrl: popupImage(body.imageUrl),
+        imageUrl: popupMedia.imageUrl,
+        ...(popupMedia.imageStorageKey ? { imageStorageKey: popupMedia.imageStorageKey } : {}),
         buttonText: text(body.buttonText, 100),
         buttonUrl: popupUrl(body.buttonUrl),
         duration: popupDuration(body.duration),

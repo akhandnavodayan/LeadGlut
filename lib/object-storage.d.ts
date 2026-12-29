@@ -10,15 +10,22 @@ export function verifySignedMediaParams(
   sigRaw: unknown,
   options?: { env?: Record<string, string | undefined>; nowSec?: number },
 ): boolean;
+export function resolveS3UploadConfig(env?: Record<string, string | undefined>): {
+  bucket: string;
+  prefix: string;
+  region: string;
+  endpoint?: string;
+} | null;
 export function putUploadedObject(params: {
   key: string;
   buffer: Buffer;
   mime: string;
   env?: Record<string, string | undefined>;
+  client?: unknown;
 }): Promise<{ backend: "s3" | "external_fs"; storageKey: string; objectKey?: string; filePath?: string }>;
 export function getShortLivedObjectUrl(
   storageKey: string,
-  options?: { expiresInSec?: number; env?: Record<string, string | undefined> },
+  options?: { expiresInSec?: number; env?: Record<string, string | undefined>; client?: unknown; signUrl?: unknown },
 ): Promise<string>;
 export function readLocalStoredObject(
   storageKey: string,

@@ -11,6 +11,7 @@ import { tryMongoCollection } from "../../../lib/mongo-client";
 import { enforceRateLimit } from "../../../lib/rate-limit";
 import { withApiRoute } from "../../../lib/api-route";
 import { parseJsonWithSchema, PopupDismissSchema } from "../../../lib/validation-schemas";
+import { getShortLivedObjectUrl } from "../../../lib/object-storage";
 
 async function handleGet(request: NextRequest) {
   try {
@@ -41,9 +42,24 @@ async function handleGet(request: NextRequest) {
             !dismissedIds.has(String(item.id || item._id)) &&
             (!item.targetUserId || item.targetUserId === user.uid),
         );
-        return NextResponse.json({
-          popup: popup ? { ...popup, id: String(popup.id || popup._id) } : null,
-        });
+        const signedImageUrl =
+          popup && typeof popup.imageStorageKey === "string" && popup.imageStorageKey
+            ? await getShortLivedObjectUrl(popup.imageStorageKey, { expiresInSec: 900 }).catch(
+                () => String(popup.imageUrl || ""),
+              )
+            : popup?.imageUrl;
+        return NextResponse.json(
+          {
+            popup: popup
+              ? {
+                  ...popup,
+                  id: String(popup.id || popup._id),
+                  ...(signedImageUrl !== undefined ? { imageUrl: signedImageUrl } : {}),
+                }
+              : null,
+          },
+          { headers: { "Cache-Control": "private, no-store" } },
+        );
       }
     }
 
@@ -64,7 +80,26 @@ async function handleGet(request: NextRequest) {
     const popup = snapshot.docs
       .sort((a, b) => (b.data().createdAt?.toMillis?.() || 0) - (a.data().createdAt?.toMillis?.() || 0))
       .find((item) => !dismissedIds.has(item.id) && (!item.data().targetUserId || item.data().targetUserId === user.uid));
-    return NextResponse.json({ popup: popup ? { id: popup.id, ...popup.data() } : null });
+    const popupData = popup ? (popup.data() as Record<string, unknown>) : null;
+    const signedImageUrl =
+      popupData && typeof popupData.imageStorageKey === "string" && popupData.imageStorageKey
+        ? await getShortLivedObjectUrl(popupData.imageStorageKey, { expiresInSec: 900 }).catch(
+            () => String(popupData.imageUrl || ""),
+          )
+        : popupData?.imageUrl;
+    return NextResponse.json(
+      {
+        popup:
+          popup && popupData
+            ? {
+                id: popup.id,
+                ...popupData,
+                ...(signedImageUrl !== undefined ? { imageUrl: signedImageUrl } : {}),
+              }
+            : null,
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
   } catch (error) {
     if (isQuotaExceededError(error) || (error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")) {
       return NextResponse.json({ popup: null, quotaDegraded: true });
