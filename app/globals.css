@@ -5315,6 +5315,68 @@ input[type=radio]{
   .twofa-setup-grid{grid-template-columns:1fr}
 }
 
+.cred-form-panel{
+  display:grid;
+  gap:12px;
+  padding:16px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--bg);
+}
+.cred-form-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  font-size:13px;
+}
+.cred-field-label{
+  display:grid;
+  gap:6px;
+  font-size:12px;
+  font-weight:600;
+  color:var(--ink);
+}
+.cred-password-wrap{
+  position:relative;
+  display:flex;
+  align-items:center;
+}
+.cred-password-wrap input{
+  padding-right:42px !important;
+  margin-top:0 !important;
+}
+.cred-eye-btn{
+  position:absolute;
+  right:6px;
+  top:50%;
+  transform:translateY(-50%);
+  width:34px;
+  height:34px;
+  border:none;
+  background:transparent;
+  color:var(--muted);
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:8px;
+  cursor:pointer;
+}
+.cred-eye-btn:hover{color:var(--ink)}
+.cred-2fa-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  align-items:center;
+}
+.cred-2fa-row input{flex:1;min-width:210px;margin-top:0 !important}
+.cred-reauth-google{display:grid;gap:6px;justify-items:start}
+.cred-secondary-btn{
+  border:1px solid var(--line) !important;
+  padding:8px 14px !important;
+  border-radius:10px !important;
+}
+
 /* ===========================
    Admin Feature Flags & Error Tracker
    =========================== */

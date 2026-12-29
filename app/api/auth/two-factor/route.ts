@@ -18,6 +18,7 @@ import {
   hashRecoveryCode,
   TWO_FACTOR_COOKIE_NAME,
   TWO_FACTOR_TTL_SECONDS,
+  verifyStepUpTwoFactorChallenge,
   verifyTotpCode,
 } from "../../../../lib/two-factor";
 import { withApiRoute } from "../../../../lib/api-route";
@@ -232,47 +233,22 @@ async function handlePost(request: NextRequest) {
     }
 
     if (action === "verify") {
-      if (!existing?.enabled || typeof existing.encryptedSecret !== "string") {
+      const result = await verifyStepUpTwoFactorChallenge({
+        uid: user.uid,
+        code: body.code,
+        existingRecord: existing,
+        twoFactorCol,
+        challengesCol,
+        now,
+      });
+      if (!result.required) {
         const res = NextResponse.json({ verified: true });
         return attachVerifiedCookie(res, user.uid, Number(user.auth_time || 0));
       }
-      const rawCode = String(body.code || "").trim();
-      if (!rawCode) {
+      if (result.missingCode) {
         return NextResponse.json({ error: "Enter your 6-digit code or backup code." }, { status: 400 });
       }
-      const secret = decryptTwoFactorSecret(existing.encryptedSecret);
-      let ok = verifyTotpCode(secret, rawCode);
-
-      if (!ok && /^\d{6}$/.test(rawCode)) {
-        const challenge = await challengesCol.findOne({ _id: user.uid } as never).catch(() => null);
-        if (
-          challenge &&
-          typeof challenge.otpHash === "string" &&
-          challenge.expiresAt &&
-          new Date(challenge.expiresAt as string | number | Date).getTime() > Date.now()
-        ) {
-          const candidateHash = hashRecoveryCode(rawCode);
-          if (candidateHash === challenge.otpHash) {
-            ok = true;
-            await challengesCol.deleteOne({ _id: user.uid } as never).catch(() => undefined);
-          }
-        }
-      }
-
-      if (!ok && Array.isArray(existing.recoveryHashes)) {
-        const candidateHash = hashRecoveryCode(rawCode);
-        const matchIndex = existing.recoveryHashes.indexOf(candidateHash);
-        if (matchIndex >= 0) {
-          ok = true;
-          const remaining = existing.recoveryHashes.filter((_, idx) => idx !== matchIndex);
-          await twoFactorCol.updateOne(
-            { uid: user.uid },
-            { $set: { recoveryHashes: remaining, updatedAt: now } },
-          );
-        }
-      }
-
-      if (!ok) {
+      if (!result.verified) {
         return NextResponse.json(
           { error: "Invalid two-factor or recovery code." },
           { status: 400 },

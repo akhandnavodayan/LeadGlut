@@ -1,7 +1,14 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Copy, KeyRound, Mail, ShieldCheck, ShieldOff } from "lucide-react";
+import {
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  signInWithEmailAndPassword,
+} from "firebase/auth";
+import { Copy, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck, ShieldOff } from "lucide-react";
 import { auth } from "../../lib/firebase";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
 import { pushAppToast } from "../ToastViewport";
@@ -252,6 +259,9 @@ export function TwoFactorSettingsCard() {
       const codes = Array.isArray(parsed.data.recoveryCodes) ? parsed.data.recoveryCodes : [];
       setRecoveryCodes(codes);
       setBackupRemaining(codes.length);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("leadglut-2fa-changed", { detail: { enabled: true } }));
+      }
       pushAppToast({ type: "success", message: "Two-factor authentication enabled for your account." });
     } catch (err) {
       setFieldError(sanitizeUiError(err, "2FA confirmation failed."));
@@ -289,6 +299,9 @@ export function TwoFactorSettingsCard() {
       setDisableInput("");
       setRecoveryCodes(null);
       setBackupRemaining(0);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("leadglut-2fa-changed", { detail: { enabled: false } }));
+      }
       pushAppToast({ type: "info", message: "Two-factor authentication turned off." });
     } catch (err) {
       setFieldError(sanitizeUiError(err, "Could not disable 2FA."));
@@ -417,6 +430,485 @@ export function TwoFactorSettingsCard() {
             </button>
           </div>
           {fieldError && <p className="field-error-text">{fieldError}</p>}
+        </form>
+      )}
+    </div>
+  );
+}
+
+export function AccountCredentialsCard({
+  onEmailUpdated,
+}: {
+  onEmailUpdated?: (newEmail: string) => void;
+}) {
+  const [mode, setMode] = useState<"closed" | "password" | "email">("closed");
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
+  const [currentEmail, setCurrentEmail] = useState(() => auth.currentUser?.email || "");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [twoFactorCode, setTwoFactorCode] = useState("");
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
+  const [googleVerifiedAt, setGoogleVerifiedAt] = useState<number | null>(null);
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<{
+    reauth?: string;
+    newPassword?: string;
+    confirmPassword?: string;
+    newEmail?: string;
+    twoFactorCode?: string;
+    general?: string;
+  }>({});
+
+  const user = auth.currentUser;
+  const providerIds = new Set((user?.providerData || []).map((item) => item?.providerId).filter(Boolean));
+  const hasPasswordProvider = providerIds.has("password");
+  const hasGoogleProvider = providerIds.has("google.com");
+
+  useEffect(() => {
+    setCurrentEmail(auth.currentUser?.email || "");
+    let active = true;
+    const syncStatus = async () => {
+      try {
+        const currentUser = auth.currentUser;
+        if (!currentUser) return;
+        const token = await currentUser.getIdToken();
+        const res = await fetchWithTimeout(
+          "/api/auth/two-factor",
+          { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
+          10_000,
+        );
+        const parsed = await readApiJson<{ enabled?: boolean }>(res);
+        if (active && parsed.ok) {
+          setTwoFactorEnabled(Boolean(parsed.data.enabled));
+        }
+      } catch {
+        // Non-fatal check
+      }
+    };
+    void syncStatus();
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ enabled?: boolean }>).detail;
+      if (typeof detail?.enabled === "boolean") {
+        setTwoFactorEnabled(detail.enabled);
+      } else {
+        void syncStatus();
+      }
+    };
+    window.addEventListener("leadglut-2fa-changed", onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener("leadglut-2fa-changed", onChanged);
+    };
+  }, []);
+
+  const resetForm = (nextMode: "closed" | "password" | "email") => {
+    setMode(nextMode);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setNewEmail("");
+    setTwoFactorCode("");
+    setErrors({});
+  };
+
+  const reverifyGoogle = async () => {
+    const activeUser = auth.currentUser;
+    if (!activeUser) return;
+    setBusy(true);
+    setErrors((prev) => ({ ...prev, reauth: undefined, general: undefined }));
+    try {
+      await reauthenticateWithPopup(activeUser, new GoogleAuthProvider());
+      await activeUser.getIdToken(true);
+      setGoogleVerifiedAt(Date.now());
+      pushAppToast({ type: "success", message: "Google identity re-verified for 5 minutes." });
+    } catch (err) {
+      setErrors((prev) => ({
+        ...prev,
+        reauth: sanitizeUiError(err, "Google re-verification did not complete. Please try again."),
+      }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendBackupEmailCode = async () => {
+    const activeUser = auth.currentUser;
+    if (!activeUser) return;
+    setSendingOtp(true);
+    setErrors((prev) => ({ ...prev, twoFactorCode: undefined }));
+    try {
+      const token = await activeUser.getIdToken();
+      const res = await fetchWithTimeout(
+        "/api/auth/two-factor",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ action: "send_email_otp" }),
+        },
+        15_000,
+      );
+      const parsed = await readApiJson<{ message?: string; error?: string }>(res);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not email backup verification code.");
+      }
+      pushAppToast({
+        type: "info",
+        message: parsed.data.message || "6-digit backup verification code sent to your inbox.",
+      });
+    } catch (err) {
+      setErrors((prev) => ({
+        ...prev,
+        twoFactorCode: sanitizeUiError(err, "Failed to email 2FA verification code."),
+      }));
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const activeUser = auth.currentUser;
+    if (!activeUser) return;
+
+    const nextErrors: typeof errors = {};
+    const recentlyGoogleAuthed =
+      googleVerifiedAt !== null && Date.now() - googleVerifiedAt < 4 * 60 * 1000;
+
+    if (hasPasswordProvider && !currentPassword) {
+      nextErrors.reauth = "Enter your current password to confirm your identity.";
+    } else if (!hasPasswordProvider && !recentlyGoogleAuthed) {
+      nextErrors.reauth = hasGoogleProvider
+        ? "Click \"Re-verify with Google\" below before saving."
+        : "Sign in again recently before updating security credentials.";
+    }
+
+    if (mode === "password") {
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        nextErrors.newPassword = "New password must be between 8 and 128 characters.";
+      } else if (!/[A-Za-z]/.test(newPassword) || !/[\d\W_]/.test(newPassword)) {
+        nextErrors.newPassword = "Include at least one letter and one number or symbol.";
+      }
+      if (confirmPassword !== newPassword) {
+        nextErrors.confirmPassword = "Both password fields must match.";
+      }
+    } else if (mode === "email") {
+      const cleanEmail = newEmail.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        nextErrors.newEmail = "Enter a valid email address (e.g., you@company.com).";
+      } else if (cleanEmail === (activeUser.email || "").trim().toLowerCase()) {
+        nextErrors.newEmail = "Enter a new email different from your current one.";
+      }
+    }
+
+    if (twoFactorEnabled && !twoFactorCode.trim()) {
+      nextErrors.twoFactorCode = "Enter a fresh 6-digit authenticator code or 8-character backup code.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
+      return;
+    }
+
+    setBusy(true);
+    setErrors({});
+    try {
+      if (hasPasswordProvider && activeUser.email && currentPassword) {
+        try {
+          const cred = EmailAuthProvider.credential(activeUser.email, currentPassword);
+          await reauthenticateWithCredential(activeUser, cred);
+        } catch {
+          setErrors({ reauth: "Current password is incorrect. Double-check and try again." });
+          setBusy(false);
+          return;
+        }
+      }
+
+      const freshToken = await activeUser.getIdToken(true);
+      const res = await fetchWithTimeout(
+        "/api/auth/credentials",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${freshToken}`,
+          },
+          body: JSON.stringify(
+            mode === "password"
+              ? { action: "change_password", newPassword, twoFactorCode: twoFactorCode.trim() }
+              : {
+                  action: "change_email",
+                  newEmail: newEmail.trim().toLowerCase(),
+                  twoFactorCode: twoFactorCode.trim(),
+                },
+          ),
+        },
+        15_000,
+      );
+      const parsed = await readApiJson<{
+        updated?: boolean;
+        email?: string;
+        message?: string;
+        error?: string;
+        code?: string;
+        field?: string;
+      }>(res);
+
+      if (!parsed.ok || !parsed.data.updated) {
+        if (parsed.data.code === "REAUTH_REQUIRED") {
+          setErrors({ reauth: parsed.data.error });
+          return;
+        }
+        if (
+          parsed.data.code === "TWO_FACTOR_CODE_REQUIRED" ||
+          parsed.data.code === "INVALID_TWO_FACTOR_CODE"
+        ) {
+          setTwoFactorEnabled(true);
+          setErrors({ twoFactorCode: parsed.data.error });
+          return;
+        }
+        if (parsed.data.field === "newPassword") {
+          setErrors({ newPassword: parsed.data.error });
+          return;
+        }
+        if (parsed.data.field === "newEmail") {
+          setErrors({ newEmail: parsed.data.error });
+          return;
+        }
+        throw new Error(parsed.data.error || "Could not update login credentials.");
+      }
+
+      if (mode === "password" && activeUser.email) {
+        await signInWithEmailAndPassword(auth, activeUser.email, newPassword).catch(() =>
+          activeUser.reload().catch(() => undefined),
+        );
+      } else if (mode === "email") {
+        const updatedAddress = parsed.data.email || newEmail.trim().toLowerCase();
+        setCurrentEmail(updatedAddress);
+        onEmailUpdated?.(updatedAddress);
+        await activeUser.reload().catch(() => undefined);
+      }
+
+      pushAppToast({
+        type: "success",
+        message:
+          parsed.data.message ||
+          (mode === "password" ? "Password updated successfully." : "Login email updated."),
+      });
+      resetForm("closed");
+    } catch (err) {
+      setErrors({ general: sanitizeUiError(err, "Security update failed. Please try again.") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="settings-card macos-card twofa-settings-card">
+      <div className="twofa-card-head">
+        <div>
+          <span className="panel-kicker">Login credentials</span>
+          <h3>Change Email or Password</h3>
+          <p>
+            Protected actions require re-entering your current password (or Google sign-in)
+            {twoFactorEnabled ? " plus a fresh 2FA code." : "."}
+          </p>
+        </div>
+        <span className="twofa-status-pill">{currentEmail || "Signed-in account"}</span>
+      </div>
+
+      {mode === "closed" ? (
+        <div className="twofa-actions-row">
+          <button
+            type="button"
+            className="primary-button macos-control"
+            onClick={() => resetForm("password")}
+          >
+            <Lock size={14} /> {hasPasswordProvider ? "Change password →" : "Set account password →"}
+          </button>
+          <button
+            type="button"
+            className="text-button macos-control cred-secondary-btn"
+            onClick={() => resetForm("email")}
+          >
+            <Mail size={14} /> Change login email
+          </button>
+        </div>
+      ) : (
+        <form className="cred-form-panel" onSubmit={handleSubmit} noValidate>
+          <div className="cred-form-head">
+            <strong>{mode === "password" ? "Update login password" : "Update login email address"}</strong>
+            <button
+              type="button"
+              className="text-button macos-control"
+              onClick={() => resetForm("closed")}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+          </div>
+
+          {hasPasswordProvider ? (
+            <label className="cred-field-label">
+              Current password (required)
+              <div className="cred-password-wrap">
+                <input
+                  type={showCurrentPw ? "text" : "password"}
+                  className={errors.reauth ? "macos-input input-invalid" : "macos-input"}
+                  aria-invalid={Boolean(errors.reauth)}
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => {
+                    setCurrentPassword(e.target.value);
+                    if (errors.reauth) setErrors((p) => ({ ...p, reauth: undefined }));
+                  }}
+                  placeholder="Enter your current password"
+                />
+                <button
+                  type="button"
+                  className="cred-eye-btn"
+                  aria-label={showCurrentPw ? "Hide current password" : "Show current password"}
+                  onClick={() => setShowCurrentPw((v) => !v)}
+                >
+                  {showCurrentPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+              {errors.reauth && <span className="field-error-text">{errors.reauth}</span>}
+            </label>
+          ) : (
+            <div className="cred-reauth-google">
+              <button
+                type="button"
+                className="text-button macos-control cred-secondary-btn"
+                disabled={busy}
+                onClick={() => void reverifyGoogle()}
+              >
+                {googleVerifiedAt && Date.now() - googleVerifiedAt < 4 * 60 * 1000
+                  ? "Google identity verified ✓"
+                  : "Re-verify with Google first →"}
+              </button>
+              {errors.reauth && <span className="field-error-text">{errors.reauth}</span>}
+            </div>
+          )}
+
+          {mode === "password" ? (
+            <>
+              <label className="cred-field-label">
+                New password
+                <div className="cred-password-wrap">
+                  <input
+                    type={showNewPw ? "text" : "password"}
+                    className={errors.newPassword ? "macos-input input-invalid" : "macos-input"}
+                    aria-invalid={Boolean(errors.newPassword)}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      if (errors.newPassword) setErrors((p) => ({ ...p, newPassword: undefined }));
+                    }}
+                    placeholder="At least 8 chars, letter + number/symbol"
+                  />
+                  <button
+                    type="button"
+                    className="cred-eye-btn"
+                    aria-label={showNewPw ? "Hide new password" : "Show new password"}
+                    onClick={() => setShowNewPw((v) => !v)}
+                  >
+                    {showNewPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+                {errors.newPassword && <span className="field-error-text">{errors.newPassword}</span>}
+              </label>
+
+              <label className="cred-field-label">
+                Confirm new password
+                <div className="cred-password-wrap">
+                  <input
+                    type={showConfirmPw ? "text" : "password"}
+                    className={errors.confirmPassword ? "macos-input input-invalid" : "macos-input"}
+                    aria-invalid={Boolean(errors.confirmPassword)}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (errors.confirmPassword) setErrors((p) => ({ ...p, confirmPassword: undefined }));
+                    }}
+                    placeholder="Re-enter new password"
+                  />
+                  <button
+                    type="button"
+                    className="cred-eye-btn"
+                    aria-label={showConfirmPw ? "Hide confirm password" : "Show confirm password"}
+                    onClick={() => setShowConfirmPw((v) => !v)}
+                  >
+                    {showConfirmPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+                {errors.confirmPassword && <span className="field-error-text">{errors.confirmPassword}</span>}
+              </label>
+            </>
+          ) : (
+            <label className="cred-field-label">
+              New email address
+              <input
+                type="email"
+                className={errors.newEmail ? "macos-input input-invalid" : "macos-input"}
+                aria-invalid={Boolean(errors.newEmail)}
+                autoComplete="email"
+                value={newEmail}
+                onChange={(e) => {
+                  setNewEmail(e.target.value);
+                  if (errors.newEmail) setErrors((p) => ({ ...p, newEmail: undefined }));
+                }}
+                placeholder="new-address@company.com"
+              />
+              {errors.newEmail && <span className="field-error-text">{errors.newEmail}</span>}
+            </label>
+          )}
+
+          {twoFactorEnabled && (
+            <label className="cred-field-label">
+              Fresh 2FA code (ask again for security)
+              <div className="cred-2fa-row">
+                <input
+                  className={errors.twoFactorCode ? "macos-input input-invalid" : "macos-input"}
+                  aria-invalid={Boolean(errors.twoFactorCode)}
+                  value={twoFactorCode}
+                  onChange={(e) => {
+                    setTwoFactorCode(e.target.value);
+                    if (errors.twoFactorCode) setErrors((p) => ({ ...p, twoFactorCode: undefined }));
+                  }}
+                  placeholder="6-digit authenticator code or XXXX-XXXX backup code"
+                  maxLength={12}
+                />
+                <button
+                  type="button"
+                  className="text-button macos-control"
+                  disabled={sendingOtp || busy}
+                  onClick={() => void sendBackupEmailCode()}
+                >
+                  {sendingOtp ? "Sending…" : "Email code"}
+                </button>
+              </div>
+              {errors.twoFactorCode && <span className="field-error-text">{errors.twoFactorCode}</span>}
+            </label>
+          )}
+
+          {errors.general && <p className="field-error-text">{errors.general}</p>}
+
+          <div className="twofa-actions-row">
+            <button type="submit" className="primary-button macos-control" disabled={busy}>
+              {busy
+                ? "Verifying & updating…"
+                : mode === "password"
+                  ? "Confirm & Update Password →"
+                  : "Confirm & Update Email →"}
+            </button>
+          </div>
         </form>
       )}
     </div>

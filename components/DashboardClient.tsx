@@ -129,6 +129,10 @@ const TwoFactorSettingsCard = dynamic(
   () => import("../components/dashboard/TwoFactorPanels").then((m) => m.TwoFactorSettingsCard),
   { ssr: false },
 );
+const AccountCredentialsCard = dynamic(
+  () => import("../components/dashboard/TwoFactorPanels").then((m) => m.AccountCredentialsCard),
+  { ssr: false },
+);
 import {
   disconnectGoogleMessagesSession,
   disconnectWhatsAppSession,
@@ -8617,6 +8621,7 @@ export default function DashboardClient({
                         </label>
                       </div>
                       <TwoFactorSettingsCard />
+                      <AccountCredentialsCard />
                     </div>
                   )}
                   {settingsTab === "billing" && (
