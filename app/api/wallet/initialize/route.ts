@@ -3,6 +3,7 @@ import { requireUser } from "../../../../lib/api-auth";
 import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { runWithTimeout } from "../../../../lib/timeout";
+import { parsePaginationParams } from "../../../../lib/pagination";
 import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import {
@@ -61,7 +62,11 @@ async function handleInitialize(request: NextRequest) {
         }
       }
 
-      const history = await getWalletTransactionHistory(db, user.uid, 50).catch(() => []);
+      const historyPaging = parsePaginationParams(
+        { limit: request.nextUrl.searchParams.get("historyLimit") || "50" },
+        { defaultLimit: 50, maxLimit: 100 },
+      );
+      const history = await getWalletTransactionHistory(db, user.uid, historyPaging.limit).catch(() => []);
 
       return NextResponse.json(
         {
@@ -69,7 +74,11 @@ async function handleInitialize(request: NextRequest) {
           phoneVerified,
           phoneE164,
           firstRechargeBonusClaimed: initialization.firstRechargeBonusClaimed,
-          history,
+          history: history.slice(0, historyPaging.limit),
+          historyPagination: {
+            limit: historyPaging.limit,
+            maxLimit: historyPaging.maxLimit,
+          },
           ...(initialization.quotaDegraded ? { quotaDegraded: true } : {}),
         },
         { headers: { "Cache-Control": "no-store" } },

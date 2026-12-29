@@ -12,6 +12,7 @@ import {
 } from "../../../../lib/templates-store";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { withApiRoute } from "../../../../lib/api-route";
+import { paginateItems, parsePaginationParams } from "../../../../lib/pagination";
 
 export const runtime = "nodejs";
 
@@ -104,10 +105,22 @@ async function handleGet(request: NextRequest) {
       );
     }
 
+    const paging = parsePaginationParams(request.nextUrl.searchParams, {
+      defaultLimit: 30,
+      maxLimit: 100,
+    });
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
     const summary = await summarizeQueue(workspace.workspaceOwnerUid, db);
-    return NextResponse.json(summary, { headers: { "Cache-Control": "no-store" } });
+    const pagedJobs = paginateItems(summary.recentJobs, paging);
+    return NextResponse.json(
+      {
+        ...summary,
+        recentJobs: pagedJobs.items,
+        pagination: pagedJobs.pagination,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
     const resolved = resolveApiError(error, "Outreach queue status could not be loaded.");
     return NextResponse.json(

@@ -3,6 +3,7 @@ import { requireAdmin } from "../../../lib/api-auth";
 import { resolveApiError } from "../../../lib/api-errors";
 import { listErrorEvents, resolveErrorEvent, trackErrorEvent } from "../../../lib/error-tracker";
 import { enforceRateLimit } from "../../../lib/rate-limit";
+import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
@@ -17,8 +18,16 @@ async function handleGet(request: NextRequest) {
         { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
-    const errors = await listErrorEvents(60);
-    return NextResponse.json({ errors }, { headers: { "Cache-Control": "no-store" } });
+    const paging = parsePaginationParams(request.nextUrl.searchParams, {
+      defaultLimit: 50,
+      maxLimit: 100,
+    });
+    const allErrors = await listErrorEvents(100);
+    const paged = paginateItems(allErrors, paging);
+    return NextResponse.json(
+      { errors: paged.items, pagination: paged.pagination },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
     const resolved = resolveApiError(error, "Error tracker events could not be loaded.");
     return NextResponse.json(

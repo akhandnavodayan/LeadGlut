@@ -12,6 +12,7 @@ import {
   resolveWorkspaceForUser,
   upsertTeamMember,
 } from "../../../lib/team-store";
+import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
@@ -21,14 +22,20 @@ async function handleGet(request: NextRequest) {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
+    const paging = parsePaginationParams(request.nextUrl.searchParams, {
+      defaultLimit: 25,
+      maxLimit: 100,
+    });
     const members = workspace.role === "owner" || workspace.role === "manager"
       ? await listTeamMembers(workspace.workspaceOwnerUid)
       : [];
+    const paged = paginateItems(members, paging);
 
     return NextResponse.json(
       {
         workspace,
-        members,
+        members: paged.items,
+        pagination: paged.pagination,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

@@ -18,6 +18,7 @@ import {
 } from "../../../lib/leads-store";
 import { MAX_DELETE_BATCH_SIZE, isValidLeadId } from "../../../lib/outreach-batch";
 import { resolveWorkspaceForUser } from "../../../lib/team-store";
+import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
 
 async function handleGet(request: NextRequest) {
@@ -26,6 +27,37 @@ async function handleGet(request: NextRequest) {
     const { db } = adminServices();
     const savedOnly = request.nextUrl.searchParams.get("saved") === "1";
     const fresh = request.nextUrl.searchParams.get("fresh") === "1";
+    const paging = parsePaginationParams(request.nextUrl.searchParams, {
+      defaultLimit: 100,
+      maxLimit: 100,
+    });
+    const categoryFilter = (request.nextUrl.searchParams.get("category") || "").trim().toLowerCase();
+    const stageFilter = (request.nextUrl.searchParams.get("stage") || "").trim().toLowerCase();
+    const searchLower = paging.q.toLowerCase();
+
+    const applyLeadFilters = (items: Array<Record<string, unknown>>) => {
+      if (!searchLower && (!categoryFilter || categoryFilter === "all") && (!stageFilter || stageFilter === "all")) {
+        return items;
+      }
+      return items.filter((item) => {
+        if (categoryFilter && categoryFilter !== "all") {
+          const cat = String(item.category || item.work || "").toLowerCase();
+          if (!cat.includes(categoryFilter)) return false;
+        }
+        if (stageFilter && stageFilter !== "all") {
+          const st = String(item.crmStage || item.status || "").toLowerCase();
+          if (st !== stageFilter) return false;
+        }
+        if (searchLower) {
+          const hay = [item.name, item.businessName, item.work, item.category, item.location, item.city, item.phone, item.email, item.instagram]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          if (!hay.includes(searchLower)) return false;
+        }
+        return true;
+      });
+    };
     const rate = enforceRateLimit(
       `${savedOnly ? "saved-leads" : "lead-search"}:${user.uid}`,
       savedOnly ? 120 : 60,
@@ -46,9 +78,12 @@ async function handleGet(request: NextRequest) {
           ? { assignedToUid: user.uid, assignedToEmail: workspace.actorEmail }
           : {}),
       });
+      const filtered = applyLeadFilters(result.leads);
+      const paged = paginateItems(filtered, paging);
       return NextResponse.json(
         {
-          leads: result.leads,
+          leads: paged.items,
+          pagination: paged.pagination,
           instagramQuota: result.instagramQuota,
           workspace,
           ...(result.quotaDegraded ? { quotaDegraded: true } : {}),
@@ -58,9 +93,12 @@ async function handleGet(request: NextRequest) {
     }
 
     const available = await listAvailableLeadsWithFallback(db, { fresh });
+    const filteredAvailable = applyLeadFilters(available.leads);
+    const pagedAvailable = paginateItems(filteredAvailable, paging);
     return NextResponse.json(
       {
-        leads: available.leads,
+        leads: pagedAvailable.items,
+        pagination: pagedAvailable.pagination,
         ...(available.quotaDegraded ? { quotaDegraded: true } : {}),
       },
       { headers: { "Cache-Control": "no-store" } },

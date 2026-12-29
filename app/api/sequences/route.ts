@@ -14,6 +14,7 @@ import {
   loadUserOutreachAutomation,
   saveUserOutreachAutomation,
 } from "../../../lib/templates-store";
+import { parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
@@ -34,8 +35,13 @@ async function handleGet(request: NextRequest) {
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
     const settings = await loadUserOutreachAutomation(db, workspace.workspaceOwnerUid);
+    const paging = parsePaginationParams(request.nextUrl.searchParams, {
+      defaultLimit: 20,
+      maxLimit: 100,
+    });
 
     let activeSequencesCount = 0;
+    let totalSequencesCount = 0;
     let queuedFollowupEmails = 0;
     let recentSequences: Array<Record<string, unknown>> = [];
 
@@ -44,12 +50,14 @@ async function handleGet(request: NextRequest) {
         tryMongoCollection<Record<string, unknown>>("outreach_sequences"),
         tryMongoCollection<Record<string, unknown>>("outreach_followup_jobs"),
       ]);
-      const [seqCount, fuCount, docs] = await Promise.all([
+      const [seqCount, totalSeq, fuCount, docs] = await Promise.all([
         seqCol ? seqCol.countDocuments({ userId: workspace.workspaceOwnerUid, status: "active" }).catch(() => 0) : Promise.resolve(0),
+        seqCol ? seqCol.countDocuments({ userId: workspace.workspaceOwnerUid }).catch(() => 0) : Promise.resolve(0),
         followupCol ? followupCol.countDocuments({ userId: workspace.workspaceOwnerUid, status: "queued" }).catch(() => 0) : Promise.resolve(0),
-        seqCol ? seqCol.find({ userId: workspace.workspaceOwnerUid }).sort({ updatedAt: -1 }).limit(20).toArray().catch(() => []) : Promise.resolve([]),
+        seqCol ? seqCol.find({ userId: workspace.workspaceOwnerUid }).sort({ updatedAt: -1 }).skip(paging.offset).limit(paging.limit).toArray().catch(() => []) : Promise.resolve([]),
       ]);
       activeSequencesCount = seqCount;
+      totalSequencesCount = totalSeq;
       queuedFollowupEmails = fuCount;
       recentSequences = docs.map((doc) => ({
         leadId: String(doc.leadId || ""),
@@ -59,12 +67,21 @@ async function handleGet(request: NextRequest) {
       }));
     }
 
+    const totalPages = Math.max(1, Math.ceil(totalSequencesCount / paging.limit));
     return NextResponse.json(
       {
         settings,
         activeSequencesCount,
         queuedFollowupEmails,
         recentSequences,
+        pagination: {
+          page: paging.page,
+          limit: paging.limit,
+          maxLimit: paging.maxLimit,
+          total: totalSequencesCount,
+          totalPages,
+          hasMore: paging.offset + recentSequences.length < totalSequencesCount,
+        },
       },
       { headers: { "Cache-Control": "no-store" } },
     );

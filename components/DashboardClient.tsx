@@ -841,6 +841,37 @@ export default function DashboardClient({
     );
   };
 
+  const loadRemainingLeadPages = async (
+    basePath: string,
+    headers: Record<string, string>,
+    firstLeads: Lead[],
+    firstPagination?: { page?: number; totalPages?: number; hasMore?: boolean },
+  ): Promise<Lead[]> => {
+    if (!firstPagination?.hasMore || !firstPagination.totalPages) {
+      return firstLeads;
+    }
+    const merged = [...firstLeads];
+    const maxExtraPages = Math.min(5, firstPagination.totalPages);
+    for (let page = 2; page <= maxExtraPages; page += 1) {
+      const sep = basePath.includes("?") ? "&" : "?";
+      const pageRes = await fetchWithTimeout(
+        `${basePath}${sep}page=${page}&limit=100`,
+        { headers, cache: "no-store" },
+        10_000,
+      ).catch(() => null);
+      if (!pageRes) break;
+      const parsed = await readApiJson<{ leads?: Lead[]; pagination?: { hasMore?: boolean } }>(pageRes);
+      if (!parsed.ok || !parsed.data.leads?.length) break;
+      for (const lead of parsed.data.leads) {
+        if (lead?.id && !merged.some((item) => item.id === lead.id)) {
+          merged.push(lead);
+        }
+      }
+      if (!parsed.data.pagination?.hasMore) break;
+    }
+    return merged;
+  };
+
   const refreshWorkspaceLeads = async (tokenOverride?: string, fresh = false) => {
     if (leadsSyncPromiseRef.current && !fresh) {
       return leadsSyncPromiseRef.current;
@@ -873,7 +904,18 @@ export default function DashboardClient({
           noteQuotaBackoff();
         } else if (parsedLeads.ok) {
           availableOk = true;
-          setLeads((leadsResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id)));
+          const initialAvailable = (leadsResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id));
+          setLeads(initialAvailable);
+          if ((leadsResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination?.hasMore) {
+            void loadRemainingLeadPages(
+              `/api/leads${fresh ? "?fresh=1" : ""}`,
+              leadHeaders,
+              initialAvailable,
+              (leadsResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination,
+            ).then((full) => {
+              if (full.length > initialAvailable.length) setLeads(full);
+            });
+          }
         }
       }
       if (savedOutcome.status === "fulfilled") {
@@ -891,7 +933,18 @@ export default function DashboardClient({
           noteQuotaBackoff();
         } else if (parsedSaved.ok) {
           savedOk = true;
-          setSavedLeads((savedResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id)));
+          const initialSaved = (savedResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id));
+          setSavedLeads(initialSaved);
+          if ((savedResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination?.hasMore) {
+            void loadRemainingLeadPages(
+              `/api/leads?saved=1${freshSuffix}`,
+              leadHeaders,
+              initialSaved,
+              (savedResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination,
+            ).then((full) => {
+              if (full.length > initialSaved.length) setSavedLeads(full);
+            });
+          }
           if (savedResult.instagramQuota) {
             setInstagramFollowQuota(savedResult.instagramQuota);
           }
@@ -1136,7 +1189,14 @@ export default function DashboardClient({
             errors.push(leadsResult.error || "Available leads could not be loaded.");
           } else {
             leadsOk = true;
-            setLeads((leadsResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id)));
+            const initialAvailable = (leadsResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id));
+            setLeads(initialAvailable);
+            const pag = (leadsResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination;
+            if (pag?.hasMore) {
+              void loadRemainingLeadPages("/api/leads", leadHeaders, initialAvailable, pag).then((full) => {
+                if (mounted && full.length > initialAvailable.length) setLeads(full);
+              });
+            }
           }
         } else {
           errors.push("Available leads could not be loaded.");
@@ -1155,7 +1215,14 @@ export default function DashboardClient({
             errors.push(savedResult.error || "Saved leads could not be loaded.");
           } else {
             savedOk = true;
-            setSavedLeads((savedResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id)));
+            const initialSaved = (savedResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id));
+            setSavedLeads(initialSaved);
+            const pag = (savedResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination;
+            if (pag?.hasMore) {
+              void loadRemainingLeadPages("/api/leads?saved=1", leadHeaders, initialSaved, pag).then((full) => {
+                if (mounted && full.length > initialSaved.length) setSavedLeads(full);
+              });
+            }
             if (savedResult.instagramQuota) {
               setInstagramFollowQuota(savedResult.instagramQuota);
             }

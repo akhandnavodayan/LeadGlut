@@ -24,10 +24,10 @@ import {
 } from "../../../lib/wallet-mongo";
 import {
   getWalletBalancePaise,
-  getWalletTransactionHistory,
   rupeesToPaise,
   walletBalanceFields,
 } from "../../../lib/wallet-ledger";
+import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
 
 type AdminAction =
@@ -178,6 +178,11 @@ async function handleGet(request: NextRequest) {
       );
     }
     const { auth, db } = adminServices();
+    const paging = parsePaginationParams(request.nextUrl.searchParams, {
+      defaultLimit: 100,
+      maxLimit: 100,
+    });
+    const searchLower = paging.q.toLowerCase();
 
     const payload = await getOrLoadCached("admin:dashboard", 15_000, async () => {
       let quotaDegraded = isFirestoreQuotaOpen();
@@ -335,7 +340,24 @@ async function handleGet(request: NextRequest) {
           }
         }
       } else {
-        const txSnap = await safeRead(() => db.collectionGroup("transactions").limit(500).get(), null);
+        // Batched collectionGroup queries eliminate N+1 per-user wallet history reads (400+ -> 2).
+        const [txSnap, ledgerSnap] = await Promise.all([
+          safeRead(() => db.collectionGroup("transactions").limit(500).get(), null),
+          safeRead(() => db.collectionGroup("ledger").limit(500).get(), null),
+        ]);
+        const mergeGroupedTx = (snap: FirebaseFirestore.QuerySnapshot | null) => {
+          if (!snap) return;
+          for (const doc of snap.docs) {
+            const data = (doc.data() || {}) as Record<string, unknown>;
+            const uidKey = String(data.uid || doc.ref?.path?.split("/")?.[1] || "");
+            if (!uidKey) continue;
+            const list = txByUid.get(uidKey) || [];
+            if (list.length < 50 && !list.some((item) => item.id === doc.id)) {
+              list.push({ id: doc.id, ...data });
+              txByUid.set(uidKey, list);
+            }
+          }
+        };
         if (txSnap) {
           transactions = txSnap.docs
             .map((item) => item.data())
@@ -343,7 +365,9 @@ async function handleGet(request: NextRequest) {
               const createdAt = dateValue(transaction.createdAt);
               return createdAt && createdAt >= reportStart;
             });
+          mergeGroupedTx(txSnap);
         }
+        mergeGroupedTx(ledgerSnap);
       }
 
       const topupAmount = (transaction: Record<string, unknown>) =>
@@ -376,15 +400,11 @@ async function handleGet(request: NextRequest) {
       const authListResult = await auth.listUsers(200).catch(() => ({ users: [] }));
       const authById = new Map(authListResult.users.map((record) => [record.uid, record]));
 
-      const users = await Promise.all(
-        rawUsers.slice(0, 200).map(async (item) => {
-          const profileOverride = mongoProfilesById.get(item.id);
-          const user = item.data;
-          const authUser = authById.get(item.id) || null;
-          const history = txByUid.get(item.id)
-            || (mongoTransactions.length === 0 && !quotaDegraded
-              ? await safeRead(() => getWalletTransactionHistory(db, item.id, 50), [])
-              : []);
+      const users = rawUsers.slice(0, 200).map((item) => {
+        const profileOverride = mongoProfilesById.get(item.id);
+        const user = item.data;
+        const authUser = authById.get(item.id) || null;
+        const history = txByUid.get(item.id) || [];
           const userEmail = typeof user.email === "string" ? user.email : "";
           const walletPaise = Number(user.walletBalancePaise);
           const displayName =
@@ -411,8 +431,7 @@ async function handleGet(request: NextRequest) {
             permanentlyBlocked: Boolean(user.permanentlyBlocked),
             history,
           };
-        }),
-      );
+      });
 
       const resolvedCoupons = mongoCoupons.length
         ? mongoCoupons.map((item) => ({
@@ -482,6 +501,15 @@ async function handleGet(request: NextRequest) {
       };
     });
 
+    const filteredUsers = searchLower
+      ? payload.users.filter((u) => {
+          const hay = `${u.uid} ${u.email} ${u.displayName}`.toLowerCase();
+          return hay.includes(searchLower);
+        })
+      : payload.users;
+    const pagedUsers = paginateItems(filteredUsers, paging);
+    const pagedLeads = paginateItems(payload.leads, paging);
+
     const [featureFlags, trackedErrors] = await Promise.all([
       getFeatureFlags({ fresh: true }).catch(() => null),
       listErrorEvents(50).catch(() => []),
@@ -489,8 +517,17 @@ async function handleGet(request: NextRequest) {
 
     return NextResponse.json({
       ...payload,
+      users: pagedUsers.items,
+      leads: pagedLeads.items,
+      coupons: payload.coupons.slice(0, 100),
+      popups: payload.popups.slice(0, 100),
+      contactMessages: payload.contactMessages.slice(0, 100),
+      pagination: {
+        users: pagedUsers.pagination,
+        leads: pagedLeads.pagination,
+      },
       ...(featureFlags ? { featureFlags } : {}),
-      trackedErrors,
+      trackedErrors: trackedErrors.slice(0, 100),
       telemetry: getTelemetrySnapshot(15),
       latency: getLatencySummary(),
     });
@@ -1005,20 +1042,16 @@ async function handlePost(request: NextRequest) {
       if (isFirestoreQuotaOpen()) {
         throw new Error("Push notification device tokens are temporarily unavailable during database quota recovery.");
       }
-      const userSnapshots = body.uid
-        ? [{ id: body.uid }]
-        : (await runFirestoreWithGuard(() => db.collection("users").get(), 3500)).docs;
+      // Single collectionGroup query eliminates N+1 pushTokens reads across users (1+N -> 1).
+      const targetPushUid = typeof body.uid === "string" ? body.uid.trim() : "";
+      const tokenSnapshot = targetPushUid
+        ? await runFirestoreWithGuard(() => db.collection("users").doc(targetPushUid).collection("pushTokens").get(), 3500)
+        : await runFirestoreWithGuard(() => db.collectionGroup("pushTokens").limit(1000).get(), 3500);
       const tokens: string[] = [];
-      for (const user of userSnapshots) {
-        const tokenSnapshot = await runFirestoreWithGuard(
-          () => db.collection("users").doc(user.id).collection("pushTokens").get(),
-          2500,
-        );
-        tokenSnapshot.docs.forEach((tokenDoc) => {
-          const token = tokenDoc.data().token;
-          if (typeof token === "string" && token) tokens.push(token);
-        });
-      }
+      tokenSnapshot.docs.forEach((tokenDoc) => {
+        const token = tokenDoc.data().token;
+        if (typeof token === "string" && token) tokens.push(token);
+      });
       let sent = 0;
       let failed = 0;
       for (let index = 0; index < tokens.length; index += 500) {

@@ -9,6 +9,7 @@ import {
   listUserTemplates,
   upsertUserTemplate,
 } from "../../../lib/templates-store";
+import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
@@ -18,9 +19,14 @@ async function handleGet(request: NextRequest) {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
+    const paging = parsePaginationParams(request.nextUrl.searchParams, {
+      defaultLimit: 50,
+      maxLimit: 100,
+    });
     const templates = await listUserTemplates(db, workspace.workspaceOwnerUid);
+    const paged = paginateItems(templates, paging);
     return NextResponse.json(
-      { templates },
+      { templates: paged.items, pagination: paged.pagination },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
