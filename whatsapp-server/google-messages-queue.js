@@ -2,6 +2,7 @@
 
 const crypto = require("node:crypto");
 const { enqueueDeadLetterJob } = require("../lib/dead-letter-queue");
+const { computeBackoffWithJitter } = require("../lib/retry");
 const { DAILY_GOOGLE_MESSAGES_LIMIT } = require("./google-messages-service");
 
 const MAX_ATTEMPTS = 3;
@@ -490,7 +491,12 @@ async function retryOrFailGoogleMessagesJob(mongoDb, job, error, { retryable = t
     ).catch(() => undefined);
   }
 
-  const delayMs = Math.min(2 * 60 * 1000, 15_000 * (2 ** Math.max(0, attempts - 1)));
+  const delayMs = computeBackoffWithJitter({
+    attempt: attempts,
+    baseMs: 15_000,
+    maxDelayMs: 2 * 60 * 1000,
+    jitterRatio: 0.25,
+  });
   const updated = await jobsCol.findOneAndUpdate(
     { _id: job.id, leaseId: job.leaseId },
     {

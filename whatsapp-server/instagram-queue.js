@@ -2,6 +2,7 @@
 
 const crypto = require("node:crypto");
 const { enqueueDeadLetterJob } = require("../lib/dead-letter-queue");
+const { computeBackoffWithJitter } = require("../lib/retry");
 
 const DAILY_INSTAGRAM_FOLLOW_LIMIT = 30;
 const MAX_ATTEMPTS = 3;
@@ -843,7 +844,12 @@ async function retryOrFailInstagramFollowJob(
       { $set: { instagramWorkerJobId: null, instagramWorkerLockUntil: null, updatedAt: now } },
     ).catch(() => undefined);
 
-    const retryDelayMs = Math.min(2 * 60 * 1000, 15_000 * (2 ** Math.max(0, attempts - 1)));
+    const retryDelayMs = computeBackoffWithJitter({
+      attempt: attempts,
+      baseMs: 15_000,
+      maxDelayMs: 2 * 60 * 1000,
+      jitterRatio: 0.25,
+    });
     const updated = await jobsCol.findOneAndUpdate(
       { _id: job.id, leaseId: job.leaseId },
       {
@@ -907,7 +913,12 @@ async function retryOrFailInstagramFollowJob(
       updatedAt: now,
     }, { merge: true });
 
-    const retryDelayMs = Math.min(2 * 60 * 1000, 15_000 * (2 ** Math.max(0, attempts - 1)));
+    const retryDelayMs = computeBackoffWithJitter({
+      attempt: attempts,
+      baseMs: 15_000,
+      maxDelayMs: 2 * 60 * 1000,
+      jitterRatio: 0.25,
+    });
     transaction.update(jobRef, {
       status,
       error: errorMessage,

@@ -57,7 +57,8 @@ test("failed discovery jobs retain durable retry status and backoff", async () =
   const stored = db.read("discoveryJobs/job-2");
   assert.equal(stored.status, "retrying");
   assert.equal(stored.error, "temporary scrape failure");
-  assert.equal(stored.nextAttemptAt.getTime(), now.getTime() + 10000);
+  const delayMs = stored.nextAttemptAt.getTime() - now.getTime();
+  assert.ok(delayMs >= 7500 && delayMs <= 12500, `expected jittered backoff in [7500, 12500], got ${delayMs}`);
 });
 
 test("discovery normalizes Indian mobiles and rejects invalid numbers", () => {

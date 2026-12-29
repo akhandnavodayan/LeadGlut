@@ -3,8 +3,10 @@ import apiErrorsModule from "../lib/api-errors.js";
 import mongoClientModule from "../lib/mongo-client.js";
 import walletLedger from "../lib/wallet-ledger.js";
 import dlqModule from "../lib/dead-letter-queue.js";
+import retryModule from "../lib/retry.js";
 
 const { enqueueDeadLetterJob } = dlqModule;
+const { computeBackoffWithJitter } = retryModule;
 
 const {
   isFirestoreQuotaOpen,
@@ -314,7 +316,12 @@ export async function retryDiscoveryJob(db, job, leaseId, error, now = new Date(
       const attempts = Number(mongoJob.attemptCount || 1);
       const maxAttempts = Number(mongoJob.maxAttempts || MAX_ATTEMPTS);
       const terminal = attempts >= maxAttempts;
-      const delayMs = Math.min(5 * 60 * 1000, 10000 * (2 ** Math.max(0, attempts - 1)));
+      const delayMs = computeBackoffWithJitter({
+        attempt: attempts,
+        baseMs: 10_000,
+        maxDelayMs: 5 * 60 * 1000,
+        jitterRatio: 0.25,
+      });
       const billing = terminal
         ? await settleMongoDiscoveryJobBilling(mongoJob, Number(mongoJob.saved ?? 0), now)
         : null;
@@ -367,7 +374,12 @@ export async function retryDiscoveryJob(db, job, leaseId, error, now = new Date(
     const attempts = Number(snapshot.get("attemptCount") || 1);
     const maxAttempts = Number(snapshot.get("maxAttempts") || MAX_ATTEMPTS);
     const terminal = attempts >= maxAttempts;
-    const delayMs = Math.min(5 * 60 * 1000, 10000 * (2 ** Math.max(0, attempts - 1)));
+    const delayMs = computeBackoffWithJitter({
+      attempt: attempts,
+      baseMs: 10_000,
+      maxDelayMs: 5 * 60 * 1000,
+      jitterRatio: 0.25,
+    });
     const settlement = terminal
       ? await prepareDiscoveryBillingSettlement(transaction, db, snapshot, Number(snapshot.get("saved") ?? 0))
       : null;

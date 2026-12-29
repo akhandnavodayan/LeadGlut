@@ -1,5 +1,6 @@
 import { auth } from "./firebase";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "./safe-fetch";
+import { retryIdempotent } from "./retry";
 
 export type WhatsAppStatus = {
   status?: "disconnected" | "connecting" | "connected";
@@ -47,16 +48,30 @@ export async function fetchWhatsAppStatus(
   const query = params.toString();
   const target = query ? `/api/whatsapp/status?${query}` : "/api/whatsapp/status";
 
-  let response = await fetchWithTimeout(target, {
-    cache: "no-store",
-    headers: { Authorization: `Bearer ${await user.getIdToken()}` },
-  }, 18_000);
-  if (response.status === 401) {
-    response = await fetchWithTimeout(target, {
-      cache: "no-store",
-      headers: { Authorization: `Bearer ${await user.getIdToken(true)}` },
-    }, 18_000);
-  }
+  const response = await retryIdempotent({
+    method: "GET",
+    maxAttempts: 3,
+    baseMs: 300,
+    maxDelayMs: 2500,
+    fn: async (attempt) => {
+      let res = await fetchWithTimeout(target, {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+      }, 18_000);
+      if (res.status === 401) {
+        res = await fetchWithTimeout(target, {
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${await user.getIdToken(true)}` },
+        }, 18_000);
+      }
+      if (attempt < 3 && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        const err = new Error(`Transient worker HTTP ${res.status}`) as Error & { status?: number };
+        err.status = res.status;
+        throw err;
+      }
+      return res;
+    },
+  });
   return readStatusResponse(response);
 }
 
@@ -107,16 +122,30 @@ export async function fetchGoogleMessagesStatus(
   const query = params.toString();
   const target = query ? `/api/sms/google-messages/status?${query}` : "/api/sms/google-messages/status";
 
-  let response = await fetchWithTimeout(target, {
-    cache: "no-store",
-    headers: { Authorization: `Bearer ${await user.getIdToken()}` },
-  }, 20_000);
-  if (response.status === 401) {
-    response = await fetchWithTimeout(target, {
-      cache: "no-store",
-      headers: { Authorization: `Bearer ${await user.getIdToken(true)}` },
-    }, 20_000);
-  }
+  const response = await retryIdempotent({
+    method: "GET",
+    maxAttempts: 3,
+    baseMs: 300,
+    maxDelayMs: 2500,
+    fn: async (attempt) => {
+      let res = await fetchWithTimeout(target, {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+      }, 20_000);
+      if (res.status === 401) {
+        res = await fetchWithTimeout(target, {
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${await user.getIdToken(true)}` },
+        }, 20_000);
+      }
+      if (attempt < 3 && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        const err = new Error(`Transient SMS worker HTTP ${res.status}`) as Error & { status?: number };
+        err.status = res.status;
+        throw err;
+      }
+      return res;
+    },
+  });
   const parsed = await readApiJson<GoogleMessagesStatus>(response);
   if (parsed.nonJson) {
     throw new Error("SMS device service is temporarily busy or restarting. Please try again in a moment.");

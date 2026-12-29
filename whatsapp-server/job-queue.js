@@ -2,6 +2,7 @@
 
 const crypto = require("node:crypto");
 const { enqueueDeadLetterJob } = require("../lib/dead-letter-queue");
+const { computeBackoffWithJitter } = require("../lib/retry");
 
 const MAX_ATTEMPTS = 5;
 
@@ -515,7 +516,12 @@ async function retryWhatsAppJob(db, job, error, { retryable = true, deliveryStar
         await releaseContactReservationMongo(mongoDb, { ...snapshot, id: job.id }, now);
       }
     }
-    const delayMs = Math.min(5 * 60 * 1000, 10000 * (2 ** Math.max(0, attempts - 1)));
+    const delayMs = computeBackoffWithJitter({
+      attempt: attempts,
+      baseMs: 10_000,
+      maxDelayMs: 5 * 60 * 1000,
+      jitterRatio: 0.25,
+    });
     const updated = await jobsCol.findOneAndUpdate(
       { _id: job.id, leaseId: job.leaseId },
       {
@@ -560,7 +566,12 @@ async function retryWhatsAppJob(db, job, error, { retryable = true, deliveryStar
         await releaseContactReservation(transaction, db, { ...job, ...snapshot.data(), id: job.id }, now);
       }
     }
-    const delayMs = Math.min(5 * 60 * 1000, 10000 * (2 ** Math.max(0, attempts - 1)));
+    const delayMs = computeBackoffWithJitter({
+      attempt: attempts,
+      baseMs: 10_000,
+      maxDelayMs: 5 * 60 * 1000,
+      jitterRatio: 0.25,
+    });
     transaction.update(jobRef, {
       status,
       error: error instanceof Error ? error.message : "WhatsApp worker failed.",
