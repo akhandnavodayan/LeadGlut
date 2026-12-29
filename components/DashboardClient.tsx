@@ -3853,6 +3853,25 @@ export default function DashboardClient({
   }) => {
     const user = auth.currentUser;
     if (!user || crmSaving) return;
+    const previousSavedLeads = savedLeads;
+    const previousModalLead = crmModalLead;
+    // Optimistic UI update (non-payment CRM edit), automatically rolled back if server refuses.
+    setSavedLeads((current) =>
+      current.map((item) =>
+        item?.id === payload.leadId
+          ? {
+              ...item,
+              crmStage: payload.crmStage,
+              crmNotes: payload.crmNotes,
+              followUpAt: payload.followUpAt,
+              ...(payload.lastCallOutcome ? { lastCallOutcome: payload.lastCallOutcome, lastCallAt: new Date().toISOString() } : {}),
+              ...(payload.logCall ? { callCount: (item.callCount || 0) + 1 } : {}),
+              ...(payload.markReplyRead ? { unreadReply: false } : {}),
+            }
+          : item,
+      ),
+    );
+    setCrmModalLead(null);
     setCrmSaving(true);
     setPaymentError("");
     try {
@@ -3869,26 +3888,14 @@ export default function DashboardClient({
       if (!parsed.ok) {
         throw new Error(parsed.data.error || "Lead CRM details could not be updated.");
       }
-      setSavedLeads((current) =>
-        current.map((item) =>
-          item?.id === payload.leadId
-            ? {
-                ...item,
-                crmStage: payload.crmStage,
-                crmNotes: payload.crmNotes,
-                followUpAt: payload.followUpAt,
-                ...(payload.lastCallOutcome ? { lastCallOutcome: payload.lastCallOutcome, lastCallAt: new Date().toISOString() } : {}),
-                ...(payload.logCall ? { callCount: (item.callCount || 0) + 1 } : {}),
-                ...(payload.markReplyRead ? { unreadReply: false } : {}),
-              }
-            : item,
-        ),
-      );
-      setCrmModalLead(null);
-      showToast("Lead CRM details saved.");
+      showToast("Lead CRM details saved.", { type: "success" });
       void refreshAnalyticsAndAlerts(token);
     } catch (error) {
-      setPaymentError(sanitizeUiError(error, "Lead CRM details could not be saved."));
+      setSavedLeads(previousSavedLeads);
+      setCrmModalLead(previousModalLead);
+      const message = sanitizeUiError(error, "Lead CRM details could not be saved.");
+      setPaymentError(message);
+      showToast(`${message} Changes reverted.`, { type: "error" });
     } finally {
       setCrmSaving(false);
     }
@@ -3902,6 +3909,7 @@ export default function DashboardClient({
   ) => {
     const user = auth.currentUser;
     if (!user || !leadIds.length) return;
+    const previousSavedLeads = savedLeads;
     const prevLeadStages = fields.crmStage
       ? savedLeads
           .filter((item) => item?.id && leadIds.includes(item.id))
@@ -3910,6 +3918,21 @@ export default function DashboardClient({
             stage: (item.crmStage || "new") as CrmStageId,
           }))
       : [];
+    const idSet = new Set(leadIds);
+    // Optimistic UI update with automatic rollback on server rejection.
+    setSavedLeads((current) =>
+      current.map((item) =>
+        item?.id && idSet.has(item.id)
+          ? {
+              ...item,
+              ...(fields.crmStage ? { crmStage: fields.crmStage } : {}),
+              ...(fields.lastCallOutcome ? { lastCallOutcome: fields.lastCallOutcome, lastCallAt: new Date().toISOString() } : {}),
+              ...(fields.logCall ? { callCount: (item.callCount || 0) + 1 } : {}),
+              ...(fields.markReplyRead ? { unreadReply: false } : {}),
+            }
+          : item,
+      ),
+    );
     setCrmSaving(true);
     try {
       const token = await user.getIdToken();
@@ -3925,20 +3948,6 @@ export default function DashboardClient({
       if (!parsed.ok) {
         throw new Error(parsed.data.error || "CRM update failed.");
       }
-      const idSet = new Set(leadIds);
-      setSavedLeads((current) =>
-        current.map((item) =>
-          item?.id && idSet.has(item.id)
-            ? {
-                ...item,
-                ...(fields.crmStage ? { crmStage: fields.crmStage } : {}),
-                ...(fields.lastCallOutcome ? { lastCallOutcome: fields.lastCallOutcome, lastCallAt: new Date().toISOString() } : {}),
-                ...(fields.logCall ? { callCount: (item.callCount || 0) + 1 } : {}),
-                ...(fields.markReplyRead ? { unreadReply: false } : {}),
-              }
-            : item,
-        ),
-      );
       if (!skipUndo && fields.crmStage && prevLeadStages.length === 1) {
         const prev = prevLeadStages[0];
         showToast(successText, {
@@ -3957,7 +3966,10 @@ export default function DashboardClient({
       }
       void refreshAnalyticsAndAlerts(token);
     } catch (error) {
-      setPaymentError(sanitizeUiError(error, "CRM update failed."));
+      setSavedLeads(previousSavedLeads);
+      const message = sanitizeUiError(error, "CRM update failed.");
+      setPaymentError(message);
+      showToast(`${message} Reverted.`, { type: "error" });
     } finally {
       setCrmSaving(false);
     }
@@ -6020,30 +6032,58 @@ export default function DashboardClient({
                   <article className="stat-card macos-card">
                     <span className="stat-label">Wallet balance</span>
                     <strong>
-                      {walletReady
-                        ? `₹${balance.toLocaleString("en-IN")}`
-                        : "Loading…"}
+                      {walletReady ? (
+                        `₹${balance.toLocaleString("en-IN")}`
+                      ) : (
+                        <span className="skeleton-block skeleton-kpi-value" aria-label="Loading balance" />
+                      )}
                     </strong>
                     <span className="stat-meta">
-                      {walletHistory.length
-                        ? `${walletHistory.length} recent transactions`
-                        : "No transactions yet"}
+                      {!walletReady ? (
+                        <span className="skeleton-block skeleton-meta" />
+                      ) : walletHistory.length ? (
+                        `${walletHistory.length} recent transactions`
+                      ) : (
+                        "No transactions yet"
+                      )}
                     </span>
                   </article>
                   <article className="stat-card macos-card">
                     <span className="stat-label">Available leads</span>
-                    <strong>{availableLeads.length}</strong>
+                    <strong>
+                      {walletReady || availableLeads.length > 0 ? (
+                        availableLeads.length
+                      ) : (
+                        <span className="skeleton-block skeleton-kpi-value" aria-label="Loading available leads" />
+                      )}
+                    </strong>
                     <span className="stat-meta">
-                      {availableLeads.length ? "Ready to review" : "No leads available"}
+                      {!walletReady && availableLeads.length === 0 ? (
+                        <span className="skeleton-block skeleton-meta" />
+                      ) : availableLeads.length ? (
+                        "Ready to review"
+                      ) : (
+                        "No leads available"
+                      )}
                     </span>
                   </article>
                   <article className="stat-card macos-card">
                     <span className="stat-label">Saved leads</span>
-                    <strong>{savedLeads.length}</strong>
+                    <strong>
+                      {walletReady || savedLeads.length > 0 ? (
+                        savedLeads.length
+                      ) : (
+                        <span className="skeleton-block skeleton-kpi-value" aria-label="Loading saved leads" />
+                      )}
+                    </strong>
                     <span className="stat-meta">
-                      {savedLeads.length
-                        ? `${repliedLeadCount} replied · ${followupDueCount} follow-ups`
-                        : "No leads saved yet"}
+                      {!walletReady && savedLeads.length === 0 ? (
+                        <span className="skeleton-block skeleton-meta" />
+                      ) : savedLeads.length ? (
+                        `${repliedLeadCount} replied · ${followupDueCount} follow-ups`
+                      ) : (
+                        "No leads saved yet"
+                      )}
                     </span>
                   </article>
                 </div>
@@ -6797,12 +6837,37 @@ export default function DashboardClient({
                     )}
 
                     <div className="saved-leads-list">
-                      {availableLeads.length === 0 && (
+                      {!walletReady && availableLeads.length === 0 && (
+                        <>
+                          {[0, 1, 2].map((idx) => (
+                            <div className="lead-row-skeleton macos-card" key={`avail-skel-${idx}`} aria-hidden="true">
+                              <span className="skeleton-block skeleton-avatar" />
+                              <div className="skeleton-copy">
+                                <span className="skeleton-block skeleton-title" />
+                                <span className="skeleton-block skeleton-subtitle" />
+                              </div>
+                              <span className="skeleton-block skeleton-pill" />
+                            </div>
+                          ))}
+                        </>
+                      )}
+                      {walletReady && availableLeads.length === 0 && (
                         <div className="empty-state macos-card">
                           <strong>No admin marketplace leads right now</strong>
                           <small>
                             Use the Discovery Studio above to generate fresh verified business leads straight into Saved leads.
                           </small>
+                          <button
+                            className="primary-button macos-control"
+                            type="button"
+                            onClick={() => {
+                              const targetInput = document.querySelector<HTMLInputElement>(".finder-studio-card input");
+                              targetInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+                              targetInput?.focus();
+                            }}
+                          >
+                            Discover leads <span>→</span>
+                          </button>
                         </div>
                       )}
                       {availableLeads.length > 0 && filteredLeads.length === 0 && (
@@ -6811,6 +6876,17 @@ export default function DashboardClient({
                           <small>
                             Try another keyword, industry or location.
                           </small>
+                          <button
+                            className="primary-button macos-control"
+                            type="button"
+                            onClick={() => {
+                              setLeadSearch("");
+                              setLeadCategory("All industries");
+                              setLeadLocation("All locations");
+                            }}
+                          >
+                            Reset search &amp; filters <span>→</span>
+                          </button>
                         </div>
                       )}
                       {filteredLeads.filter((lead) => Boolean(lead?.id)).map((lead) => {
@@ -7967,7 +8043,21 @@ export default function DashboardClient({
                         </div>
                       </div>
                     )}
-                    {savedLeads.length === 0 && (
+                    {!walletReady && savedLeads.length === 0 && (
+                      <>
+                        {[0, 1, 2].map((idx) => (
+                          <div className="lead-row-skeleton macos-card" key={`saved-skel-${idx}`} aria-hidden="true">
+                            <span className="skeleton-block skeleton-avatar" />
+                            <div className="skeleton-copy">
+                              <span className="skeleton-block skeleton-title" />
+                              <span className="skeleton-block skeleton-subtitle" />
+                            </div>
+                            <span className="skeleton-block skeleton-pill" />
+                          </div>
+                        ))}
+                      </>
+                    )}
+                    {walletReady && savedLeads.length === 0 && (
                       <div className="empty-state macos-card">
                         <strong>No saved leads yet</strong>
                         <small>

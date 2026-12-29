@@ -5557,3 +5557,191 @@ input[type=radio]{
   color:#d4e5d8;
   border-color:#2a3a31;
 }
+
+/* Phase C (C6): Skeletons, CLS stability, <300ms panel transitions, 44px touch targets & overflow guard */
+html,
+body,
+.landing-page,
+.dashboard-page,
+.admin-page {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+.dashboard-page .workspace-switcher .avatar {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+}
+
+.dashboard-page .stat-card {
+  min-height: 112px;
+}
+
+.user-popup-image {
+  width: calc(100% + 54px);
+  aspect-ratio: 16 / 7;
+  height: auto;
+  object-fit: cover;
+}
+
+.broadcast-preview-image {
+  aspect-ratio: 8 / 3;
+  height: 100px;
+  object-fit: cover;
+}
+
+.whatsapp-modal .qr-shell {
+  min-height: 252px;
+  display: grid;
+  place-items: center;
+}
+
+@keyframes leadglutSkeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.skeleton-block {
+  display: inline-block;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #edf2ee 25%, #f7faf7 50%, #edf2ee 75%);
+  background-size: 200% 100%;
+  animation: leadglutSkeletonShimmer 1.3s ease-in-out infinite;
+}
+
+[data-theme="dark"] .skeleton-block {
+  background: linear-gradient(90deg, #1b2620 25%, #24332b 50%, #1b2620 75%);
+  background-size: 200% 100%;
+}
+
+.skeleton-kpi-value {
+  width: 96px;
+  height: 28px;
+}
+
+.skeleton-meta {
+  width: 120px;
+  height: 12px;
+}
+
+.lead-row-skeleton {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 84px;
+  padding: 16px 18px;
+}
+
+.skeleton-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.skeleton-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.skeleton-title {
+  width: min(210px, 65%);
+  height: 15px;
+}
+
+.skeleton-subtitle {
+  width: min(320px, 88%);
+  height: 12px;
+}
+
+.skeleton-pill {
+  width: 88px;
+  height: 36px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+@keyframes pagePanelReveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dashboard-overview:not(.hidden-panel),
+.finder-discovery-studio,
+.saved-leads-section,
+.page-panel {
+  animation: pagePanelReveal 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.empty-state .primary-button {
+  margin-top: 12px;
+}
+
+/* Touch & responsive 360px / 768px / 1280px ergonomics */
+@media (max-width: 900px), (pointer: coarse) {
+  .dashboard-page .nav-item,
+  .dashboard-page .primary-button,
+  .dashboard-page .text-button,
+  .dashboard-page .icon-button,
+  .dashboard-page .whatsapp-connect,
+  .dashboard-page .whatsapp-connected,
+  .dashboard-page .instagram-connect,
+  .dashboard-page .saved-header-btn,
+  .dashboard-page .saved-segment-btn,
+  .dashboard-page .outreach-subtab,
+  .dashboard-page .finder-chip-btn,
+  .dashboard-page .saved-row-menu-btn,
+  .dashboard-page .popup-close,
+  .dashboard-page .close-button,
+  .admin-section-menu button,
+  .admin-user-tabs button,
+  .primary-button,
+  .nav-cta,
+  .theme-toggle-btn {
+    min-height: 44px;
+  }
+
+  .dashboard-page .icon-button,
+  .dashboard-page .saved-row-menu-btn,
+  .dashboard-page .popup-close,
+  .dashboard-page .close-button,
+  .theme-toggle-btn {
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 420px) {
+  .dashboard-page .dashboard-content {
+    padding: 18px 12px;
+  }
+  .dashboard-page .header-actions {
+    width: 100%;
+    gap: 8px;
+  }
+  .finder-studio-head,
+  .saved-pagination-bar,
+  .saved-toolbar-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
