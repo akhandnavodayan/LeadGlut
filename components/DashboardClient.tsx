@@ -145,6 +145,7 @@ const TeamManagementCard = dynamic(
 );
 import { startUploadWithProgress } from "../lib/upload-with-progress";
 import { connectWorkspaceSse } from "../lib/sse-events";
+import { dedupeRequest, invalidateDedupedRequests } from "../lib/request-dedupe";
 import {
   disconnectGoogleMessagesSession,
   disconnectWhatsAppSession,
@@ -888,11 +889,22 @@ export default function DashboardClient({
       const token = tokenOverride || (await user.getIdToken());
       const leadHeaders = { Authorization: `Bearer ${token}` };
       const freshSuffix = fresh ? "&fresh=1" : "";
+      if (fresh) {
+        invalidateDedupedRequests(`ws:${user.uid}:`);
+      }
       const [leadsOutcome, savedOutcome, analyticsOutcome, alertsOutcome] = await Promise.allSettled([
         fetchWithTimeout(`/api/leads${fresh ? "?fresh=1" : ""}`, { headers: leadHeaders, cache: "no-store" }, 10_000),
         fetchWithTimeout(`/api/leads?saved=1${freshSuffix}`, { headers: leadHeaders, cache: "no-store" }, 10_000),
-        fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store" }, 10_000),
-        fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store" }, 10_000),
+        dedupeRequest(
+          `ws:${user.uid}:analytics`,
+          () => fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store" }, 10_000).then((res) => readApiJson<{ analytics?: OutreachAnalyticsResult }>(res)),
+          { ttlMs: 1500, bypass: fresh },
+        ),
+        dedupeRequest(
+          `ws:${user.uid}:alerts`,
+          () => fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store" }, 10_000).then((res) => readApiJson<{ alerts?: WorkspaceAlertItem[] }>(res)),
+          { ttlMs: 1500, bypass: fresh },
+        ),
       ]);
 
       let availableOk = false;
@@ -959,17 +971,11 @@ export default function DashboardClient({
           }
         }
       }
-      if (analyticsOutcome.status === "fulfilled") {
-        const parsedAn = await readApiJson<{ analytics?: OutreachAnalyticsResult }>(analyticsOutcome.value);
-        if (parsedAn.ok && parsedAn.data.analytics) {
-          setOverviewAnalytics(parsedAn.data.analytics);
-        }
+      if (analyticsOutcome.status === "fulfilled" && analyticsOutcome.value.ok && analyticsOutcome.value.data.analytics) {
+        setOverviewAnalytics(analyticsOutcome.value.data.analytics);
       }
-      if (alertsOutcome.status === "fulfilled") {
-        const parsedAlerts = await readApiJson<{ alerts?: WorkspaceAlertItem[] }>(alertsOutcome.value);
-        if (parsedAlerts.ok && Array.isArray(parsedAlerts.data.alerts)) {
-          setWorkspaceAlerts(parsedAlerts.data.alerts);
-        }
+      if (alertsOutcome.status === "fulfilled" && alertsOutcome.value.ok && Array.isArray(alertsOutcome.value.data.alerts)) {
+        setWorkspaceAlerts(alertsOutcome.value.data.alerts);
       }
       if (availableOk && savedOk) {
         lastLeadsSyncRef.current = Date.now();
@@ -1314,48 +1320,57 @@ export default function DashboardClient({
 
         // Load templates, sequences, analytics, alerts, team, referral, queue asynchronously
         void Promise.allSettled([
-          fetchWithTimeout("/api/templates", { headers: leadHeaders, cache: "no-store" }, 10_000),
-          fetchWithTimeout("/api/sequences", { headers: leadHeaders, cache: "no-store" }, 10_000),
-          fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store" }, 10_000),
-          fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store" }, 10_000),
-          fetchWithTimeout("/api/team", { headers: leadHeaders, cache: "no-store" }, 10_000),
-          fetchWithTimeout("/api/wallet/referral", { headers: leadHeaders, cache: "no-store" }, 10_000),
-          fetchWithTimeout("/api/outreach/queue", { headers: leadHeaders, cache: "no-store" }, 10_000),
-        ]).then(async ([tplRes, seqRes, anRes, alRes, tmRes, refRes, qRes]) => {
+          dedupeRequest(
+            `ws:${currentUser.uid}:templates`,
+            () => fetchWithTimeout("/api/templates", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ templates?: OutreachTemplate[] }>(r)),
+          ),
+          dedupeRequest(
+            `ws:${currentUser.uid}:sequences`,
+            () => fetchWithTimeout("/api/sequences", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ settings?: OutreachAutomationSettings }>(r)),
+          ),
+          dedupeRequest(
+            `ws:${currentUser.uid}:analytics`,
+            () => fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ analytics?: OutreachAnalyticsResult }>(r)),
+          ),
+          dedupeRequest(
+            `ws:${currentUser.uid}:alerts`,
+            () => fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ alerts?: WorkspaceAlertItem[] }>(r)),
+          ),
+          dedupeRequest(
+            `ws:${currentUser.uid}:team`,
+            () => fetchWithTimeout("/api/team", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ workspace?: typeof workspaceContext; members?: TeamMemberView[] }>(r)),
+          ),
+          dedupeRequest(
+            `ws:${currentUser.uid}:referral`,
+            () => fetchWithTimeout("/api/wallet/referral", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<ReferralSummaryView>(r)),
+          ),
+          dedupeRequest(
+            `ws:${currentUser.uid}:queue`,
+            () => fetchWithTimeout("/api/outreach/queue", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<QueueSummaryState>(r)),
+          ),
+        ]).then(([tplRes, seqRes, anRes, alRes, tmRes, refRes, qRes]) => {
           if (!mounted || auth.currentUser?.uid !== currentUser.uid) return;
-          if (tplRes.status === "fulfilled") {
-            const p = await readApiJson<{ templates?: OutreachTemplate[] }>(tplRes.value);
-            if (p.ok && Array.isArray(p.data.templates)) setUserTemplates(p.data.templates);
+          if (tplRes.status === "fulfilled" && tplRes.value.ok && Array.isArray(tplRes.value.data.templates)) {
+            setUserTemplates(tplRes.value.data.templates);
           }
-          if (seqRes.status === "fulfilled") {
-            const p = await readApiJson<{ settings?: OutreachAutomationSettings }>(seqRes.value);
-            if (p.ok && p.data.settings) setAutomationSettings(p.data.settings);
+          if (seqRes.status === "fulfilled" && seqRes.value.ok && seqRes.value.data.settings) {
+            setAutomationSettings(seqRes.value.data.settings);
           }
-          if (anRes.status === "fulfilled") {
-            const p = await readApiJson<{ analytics?: OutreachAnalyticsResult }>(anRes.value);
-            if (p.ok && p.data.analytics) setOverviewAnalytics(p.data.analytics);
+          if (anRes.status === "fulfilled" && anRes.value.ok && anRes.value.data.analytics) {
+            setOverviewAnalytics(anRes.value.data.analytics);
           }
-          if (alRes.status === "fulfilled") {
-            const p = await readApiJson<{ alerts?: WorkspaceAlertItem[] }>(alRes.value);
-            if (p.ok && Array.isArray(p.data.alerts)) setWorkspaceAlerts(p.data.alerts);
+          if (alRes.status === "fulfilled" && alRes.value.ok && Array.isArray(alRes.value.data.alerts)) {
+            setWorkspaceAlerts(alRes.value.data.alerts);
           }
-          if (tmRes.status === "fulfilled") {
-            const p = await readApiJson<{
-              workspace?: typeof workspaceContext;
-              members?: TeamMemberView[];
-            }>(tmRes.value);
-            if (p.ok) {
-              if (p.data.workspace) setWorkspaceContext(p.data.workspace);
-              if (Array.isArray(p.data.members)) setTeamMembers(p.data.members);
-            }
+          if (tmRes.status === "fulfilled" && tmRes.value.ok) {
+            if (tmRes.value.data.workspace) setWorkspaceContext(tmRes.value.data.workspace);
+            if (Array.isArray(tmRes.value.data.members)) setTeamMembers(tmRes.value.data.members);
           }
-          if (refRes.status === "fulfilled") {
-            const p = await readApiJson<ReferralSummaryView>(refRes.value);
-            if (p.ok && p.data.myCode) setReferralSummary(p.data as ReferralSummaryView);
+          if (refRes.status === "fulfilled" && refRes.value.ok && refRes.value.data.myCode) {
+            setReferralSummary(refRes.value.data as ReferralSummaryView);
           }
-          if (qRes.status === "fulfilled") {
-            const p = await readApiJson<QueueSummaryState>(qRes.value);
-            if (p.ok && typeof p.data.whatsappQueued === "number") setQueueSummary(p.data as QueueSummaryState);
+          if (qRes.status === "fulfilled" && qRes.value.ok && typeof qRes.value.data.whatsappQueued === "number") {
+            setQueueSummary(qRes.value.data as QueueSummaryState);
           }
         });
 
@@ -1390,8 +1405,11 @@ export default function DashboardClient({
         if (mounted) setWalletReady(true);
       }
     };
-    void fetchWithTimeout("/api/flags", { cache: "no-store" }, 5000)
-      .then((res) => readApiJson<{ flags?: FeatureFlagsMap }>(res))
+    void dedupeRequest(
+      "global:flags",
+      () => fetchWithTimeout("/api/flags", { cache: "no-store" }, 5000).then((res) => readApiJson<{ flags?: FeatureFlagsMap }>(res)),
+      { ttlMs: 10_000 },
+    )
       .then((parsed) => {
         if (mounted && parsed.ok && parsed.data.flags) {
           setFeatureFlags(parsed.data.flags);
@@ -3955,16 +3973,22 @@ export default function DashboardClient({
       const token = tokenOverride || (await user.getIdToken());
       const headers = { Authorization: `Bearer ${token}` };
       const [anRes, alRes] = await Promise.allSettled([
-        fetchWithTimeout("/api/analytics", { headers, cache: "no-store" }, 10_000),
-        fetchWithTimeout("/api/alerts", { headers, cache: "no-store" }, 10_000),
+        dedupeRequest(
+          `ws:${user.uid}:analytics`,
+          () => fetchWithTimeout("/api/analytics", { headers, cache: "no-store" }, 10_000).then((res) => readApiJson<{ analytics?: OutreachAnalyticsResult }>(res)),
+          { ttlMs: 1500 },
+        ),
+        dedupeRequest(
+          `ws:${user.uid}:alerts`,
+          () => fetchWithTimeout("/api/alerts", { headers, cache: "no-store" }, 10_000).then((res) => readApiJson<{ alerts?: WorkspaceAlertItem[] }>(res)),
+          { ttlMs: 1500 },
+        ),
       ]);
-      if (anRes.status === "fulfilled") {
-        const p = await readApiJson<{ analytics?: OutreachAnalyticsResult }>(anRes.value);
-        if (p.ok && p.data.analytics) setOverviewAnalytics(p.data.analytics);
+      if (anRes.status === "fulfilled" && anRes.value.ok && anRes.value.data.analytics) {
+        setOverviewAnalytics(anRes.value.data.analytics);
       }
-      if (alRes.status === "fulfilled") {
-        const p = await readApiJson<{ alerts?: WorkspaceAlertItem[] }>(alRes.value);
-        if (p.ok && Array.isArray(p.data.alerts)) setWorkspaceAlerts(p.data.alerts);
+      if (alRes.status === "fulfilled" && alRes.value.ok && Array.isArray(alRes.value.data.alerts)) {
+        setWorkspaceAlerts(alRes.value.data.alerts);
       }
     } catch {
       // Optional refresh
