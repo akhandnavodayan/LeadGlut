@@ -17,7 +17,17 @@ const sender =
 const genericMessage =
   "If an account exists for that email, the requested message is on its way. Check your inbox and spam folder.";
 
+const MIN_AUTH_MAIL_FLOOR_MS = 450;
+
+async function waitForFloor(startedAtMs: number, floorMs = MIN_AUTH_MAIL_FLOOR_MS) {
+  const remaining = floorMs - (Date.now() - startedAtMs);
+  if (remaining > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remaining));
+  }
+}
+
 async function handlePost(request: NextRequest) {
+  const startedAtMs = Date.now();
   const ip =
     request.headers.get("x-real-ip") ||
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
@@ -128,6 +138,7 @@ async function handlePost(request: NextRequest) {
       transporter.close?.();
     }
 
+    await waitForFloor(startedAtMs);
     return NextResponse.json({ message: genericMessage });
   } catch (error) {
     if (
@@ -136,6 +147,7 @@ async function handlePost(request: NextRequest) {
       "code" in error &&
       (error.code === "auth/user-not-found" || error.code === "auth/invalid-email")
     ) {
+      await waitForFloor(startedAtMs);
       return NextResponse.json({ message: genericMessage });
     }
 
