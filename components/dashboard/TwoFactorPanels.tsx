@@ -326,7 +326,14 @@ export function TwoFactorSettingsCard() {
       {!enabled && qrDataUrl && (
         <form className="twofa-setup-grid" onSubmit={confirmSetup}>
           <div className="twofa-qr-wrap">
-            <img src={qrDataUrl} alt="Scan QR code in Google Authenticator" width={168} height={168} />
+            <img
+              src={qrDataUrl}
+              alt="Scan QR code in Google Authenticator"
+              width={168}
+              height={168}
+              loading="lazy"
+              decoding="async"
+            />
             <small>Scan with Google Authenticator, Authy, or Apple Passwords</small>
             {manualSecret && <code className="twofa-secret-code">{manualSecret}</code>}
           </div>

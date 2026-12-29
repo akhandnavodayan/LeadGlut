@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { selectPriorityWhatsAppLeads } from "../lib/lead-priority";
 import { SEARCH_DEBOUNCE_MS, createDebouncedAbortSearch } from "../lib/debounced-search";
+import { compressImageToWebp } from "../lib/image-compression";
 import {
   CRM_STAGES,
   auditLeadWebsite,
@@ -469,40 +470,12 @@ function formatHistoryRupees(amount: number) {
 }
 
 async function compressProfileImage(file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) {
-    throw new Error("Please select an image file (PNG, JPEG, or WebP).");
-  }
-  if (file.size > 10 * 1024 * 1024) {
-    throw new Error("Please choose an image smaller than 10 MB.");
-  }
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const element = new Image();
-      element.onload = () => resolve(element);
-      element.onerror = () => reject(new Error("Could not read this image file."));
-      element.src = objectUrl;
-    });
-    const sourceSize = Math.min(img.naturalWidth || 240, img.naturalHeight || 240);
-    const sx = Math.max(0, ((img.naturalWidth || sourceSize) - sourceSize) / 2);
-    const sy = Math.max(0, ((img.naturalHeight || sourceSize) - sourceSize) / 2);
-    const targetSize = 240;
-    const canvas = document.createElement("canvas");
-    canvas.width = targetSize;
-    canvas.height = targetSize;
-    const context = canvas.getContext("2d");
-    if (!context) {
-      throw new Error("Image processing is unavailable in this browser.");
-    }
-    context.drawImage(img, sx, sy, sourceSize, sourceSize, 0, 0, targetSize, targetSize);
-    const webp = canvas.toDataURL("image/webp", 0.85);
-    if (webp.startsWith("data:image/webp")) {
-      return webp;
-    }
-    return canvas.toDataURL("image/jpeg", 0.86);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
+  return compressImageToWebp(file, {
+    mode: "square",
+    size: 240,
+    quality: 0.85,
+    maxDataUrlLength: 320_000,
+  });
 }
 
 export default function DashboardClient({
@@ -2493,6 +2466,10 @@ export default function DashboardClient({
         className="profile-avatar-image"
         src={profilePhotoUrl}
         alt={`${userName} profile`}
+        width={size}
+        height={size}
+        loading="lazy"
+        decoding="async"
       />
     ) : (
       <ProfileGlyph size={size} />
@@ -5841,6 +5818,9 @@ export default function DashboardClient({
                     className="profile-avatar-image"
                     src={profilePhotoUrl}
                     alt={`${workspaceTitle} picture`}
+                    width={36}
+                    height={36}
+                    decoding="async"
                   />
                 ) : (
                   workspaceInitials
@@ -9877,6 +9857,10 @@ export default function DashboardClient({
                       className="user-popup-image"
                       src={popup.imageUrl}
                       alt=""
+                      width={560}
+                      height={220}
+                      loading="lazy"
+                      decoding="async"
                     />
                   )}
                   {popup.header && (
@@ -9954,6 +9938,10 @@ export default function DashboardClient({
                           <img
                             src={whatsappQr}
                             alt="Live WhatsApp Web pairing QR code"
+                            width={220}
+                            height={220}
+                            loading="lazy"
+                            decoding="async"
                           />
                         </div>
                       ) : (
@@ -10063,6 +10051,10 @@ export default function DashboardClient({
                       <img
                         src={googleMessagesQr}
                         alt={googleMessagesState === "google_auth" ? "Google verification prompt" : "Live Google Messages Web QR pairing code"}
+                        width={220}
+                        height={220}
+                        loading="lazy"
+                        decoding="async"
                       />
                     </div>
                   ) : googleMessagesState !== "google_auth" ? (

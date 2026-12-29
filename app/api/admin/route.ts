@@ -114,12 +114,16 @@ function numberValue(value: unknown, fallback = 0) {
 
 function popupImage(value: unknown) {
   const image = String(value || "").trim();
-  if (image.startsWith("data:image/") && image.length > 950000)
-    throw new Error(
-      "Image file is too large. Choose an image smaller than 700 KB.",
-    );
   if (!image) return "";
-  if (image.startsWith("data:image/")) return image;
+  if (image.startsWith("data:image/")) {
+    if (!/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(image)) {
+      throw new Error("Popup image must be PNG, JPEG, WebP, or GIF.");
+    }
+    if (image.length > 600_000) {
+      throw new Error("Image file is too large after WebP compression. Choose a smaller image.");
+    }
+    return image;
+  }
   try {
     const url = new URL(image);
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("invalid");

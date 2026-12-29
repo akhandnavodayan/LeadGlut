@@ -21,6 +21,7 @@ import {
 import type { TrackedErrorEvent } from "../../lib/error-tracker";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
 import { SEARCH_DEBOUNCE_MS, createDebouncedAbortSearch } from "../../lib/debounced-search";
+import { compressImageToWebp } from "../../lib/image-compression";
 
 function getTimeGreeting(hour = new Date().getHours()) {
   if (hour < 5) return "Good night";
@@ -652,24 +653,34 @@ export default function AdminPage() {
       setMessage("Image must be smaller than 700 KB.");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== "string") return;
-      if (target === "global") {
-        setPopup((current) => ({
-          ...current,
-          imageUrl: reader.result as string,
-        }));
-        setPopupImageName(file.name);
-      } else {
-        setUserPopup((current) => ({
-          ...current,
-          imageUrl: reader.result as string,
-        }));
-        setUserPopupImageName(file.name);
-      }
-    };
-    reader.readAsDataURL(file);
+    if (!file) return;
+    compressImageToWebp(file, {
+      mode: "fit",
+      maxWidth: 720,
+      maxHeight: 420,
+      quality: 0.84,
+      maxDataUrlLength: 420_000,
+    })
+      .then((webpDataUrl) => {
+        if (target === "global") {
+          setPopup((current) => ({
+            ...current,
+            imageUrl: webpDataUrl,
+          }));
+          setPopupImageName(file.name);
+        } else {
+          setUserPopup((current) => ({
+            ...current,
+            imageUrl: webpDataUrl,
+          }));
+          setUserPopupImageName(file.name);
+        }
+      })
+      .catch((error) => {
+        const message = sanitizeUiError(error, "Could not compress popup image.");
+        setLoginError(message);
+        pushAppToast({ type: "error", message });
+      });
   };
 
   const editPopup = (item: AdminData["popups"][number]) => {
@@ -1528,6 +1539,10 @@ export default function AdminPage() {
                               className="broadcast-preview-image"
                               src={userPopup.imageUrl}
                               alt=""
+                              width={480}
+                              height={180}
+                              loading="lazy"
+                              decoding="async"
                             />
                           )}
                           <span className="preview-popup-kicker">
@@ -2055,6 +2070,10 @@ export default function AdminPage() {
                       className="broadcast-preview-image"
                       src={popup.imageUrl}
                       alt=""
+                      width={480}
+                      height={180}
+                      loading="lazy"
+                      decoding="async"
                     />
                   )}
                   <span className="preview-popup-kicker">
