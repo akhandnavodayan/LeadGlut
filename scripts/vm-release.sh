@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="${ROOT_DIR:-$HOME/LeadGlut}"
+WEB_DIR="${WEB_DIR:-$ROOT_DIR/webglut-site}"
+PREV_NEXT_DIR="${PREV_NEXT_DIR:-$ROOT_DIR/.next-prev}"
+FAILED_NEXT_DIR="${FAILED_NEXT_DIR:-$ROOT_DIR/.next-failed}"
+HEALTH_WEB_URL="${HEALTH_WEB_URL:-http://127.0.0.1:3000/api/health}"
+HEALTH_WA_URL="${HEALTH_WA_URL:-http://127.0.0.1:3101/health}"
+HEALTH_ATTEMPTS="${HEALTH_ATTEMPTS:-15}"
+HEALTH_SLEEP_SEC="${HEALTH_SLEEP_SEC:-2}"
+SKIP_BUILD="${SKIP_BUILD:-0}"
+BUILD_CMD="${BUILD_CMD:-npm run build}"
+RESTART_CMD="${RESTART_CMD:-pm2 startOrRestart $ROOT_DIR/ecosystem.config.js --update-env && pm2 save}"
+
+check_health_once() {
+  curl -fsS --max-time 4 "$HEALTH_WEB_URL" | grep -q '"ok":true' || return 1
+  curl -fsS --max-time 4 "$HEALTH_WA_URL" | grep -q '"ok":true' || return 1
+  return 0
+}
+
+wait_for_health() {
+  local i=1
+  while [ "$i" -le "$HEALTH_ATTEMPTS" ]; do
+    if check_health_once >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep "$HEALTH_SLEEP_SEC"
+    i=$((i + 1))
+  done
+  return 1
+}
+
+rollback_release() {
+  echo "[ROLLBACK] New release failed health verification ($HEALTH_WEB_URL / $HEALTH_WA_URL)." >&2
+  if [ -d "$PREV_NEXT_DIR" ]; then
+    rm -rf "$FAILED_NEXT_DIR"
+    if [ -d "$WEB_DIR/.next" ]; then
+      mv "$WEB_DIR/.next" "$FAILED_NEXT_DIR"
+    fi
+    cp -a "$PREV_NEXT_DIR" "$WEB_DIR/.next"
+    echo "[ROLLBACK] Restored previous .next build from $PREV_NEXT_DIR." >&2
+    bash -c "$RESTART_CMD" >&2 || true
+    if wait_for_health; then
+      echo "[ROLLBACK] Previous build recovered and passed health checks." >&2
+    else
+      echo "[ROLLBACK] WARNING: Rolled-back build also failed health checks." >&2
+    fi
+  else
+    echo "[ROLLBACK] No previous .next snapshot found at $PREV_NEXT_DIR." >&2
+  fi
+}
+
+cd "$WEB_DIR"
+
+if [ -d "$WEB_DIR/.next" ]; then
+  rm -rf "$PREV_NEXT_DIR"
+  cp -a "$WEB_DIR/.next" "$PREV_NEXT_DIR"
+  echo "[RELEASE] Saved previous build snapshot to $PREV_NEXT_DIR."
+fi
+
+if [ "$SKIP_BUILD" != "1" ]; then
+  if [ "$BUILD_CMD" = "npm run build" ]; then
+    if [ ! -d node_modules/eslint ] || ! node_modules/.bin/tsc --version >/dev/null 2>&1; then
+      npm install --no-audit --no-fund
+    fi
+    if [ ! -d whatsapp-server/node_modules ]; then
+      npm --prefix whatsapp-server install --no-audit --no-fund
+    fi
+  fi
+  if ! bash -c "$BUILD_CMD"; then
+    rollback_release
+    exit 1
+  fi
+fi
+
+bash -c "$RESTART_CMD"
+
+if ! wait_for_health; then
+  rollback_release
+  exit 1
+fi
+
+echo "[RELEASE] Health check passed cleanly on new deploy."
