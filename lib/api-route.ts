@@ -9,6 +9,7 @@ import {
   initOpenTelemetry,
   withSpan,
 } from "./telemetry";
+import { recordRouteLatency } from "./latency-monitor";
 
 initOpenTelemetry(process.env.OTEL_SERVICE_NAME || "leadglut-web");
 
@@ -64,6 +65,7 @@ export function withApiRoute<TArgs extends unknown[]>(
         );
         const durationMs = Date.now() - startedAt;
         const status = response?.status ?? 200;
+        recordRouteLatency(route, method, durationMs, status);
         if (route !== "/api/health" || status >= 400 || durationMs >= 500 || process.env.LOG_HEALTH_CHECKS === "true") {
           const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info";
           logger[level]("http.request", { route, method, status, durationMs });
@@ -71,6 +73,7 @@ export function withApiRoute<TArgs extends unknown[]>(
         return attachTraceHeaders(response, requestId, activeTraceId);
       } catch (error) {
         const durationMs = Date.now() - startedAt;
+        recordRouteLatency(route, method, durationMs, 500);
         logger.error("http.unhandled_error", { route, method, status: 500, durationMs, error });
         const fallback = NextResponse.json(
           { error: "An unexpected server error occurred. Please try again." },

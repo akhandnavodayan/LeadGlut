@@ -14,6 +14,7 @@ const { rateLimit } = require("express-rate-limit");
 const { MongoStore } = require("wwebjs-mongo");
 const { createLogger, resolveRequestId, runWithRequestContext } = require("../lib/structured-logger");
 const { extractParentContext, initOpenTelemetry, withSpan } = require("../lib/telemetry");
+const { recordRouteLatency } = require("../lib/latency-monitor");
 const { PersistentRemoteAuth, hasUsableLocalProfile } = require("./persistent-remote-auth");
 const {
   MAX_BOOT_RESTORE_SESSIONS,
@@ -825,6 +826,9 @@ app.use((request, response, next) => {
   response.on("finish", () => {
     const durationMs = Date.now() - startedAt;
     const status = response.statusCode || 200;
+    if (route !== "/health") {
+      recordRouteLatency(`wa:${route}`, request.method, durationMs, status);
+    }
     if (route !== "/health" || status >= 400 || durationMs >= 500 || process.env.LOG_HEALTH_CHECKS === "true") {
       const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info";
       waLogger[level]("http.request", { requestId, route, method: request.method, status, durationMs });

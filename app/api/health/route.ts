@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { pingMongoHealth } from "../../../lib/mongo-client";
 import { traceFetch } from "../../../lib/telemetry";
+import { getLatencySummary } from "../../../lib/latency-monitor";
 import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
@@ -31,6 +32,7 @@ async function handleGet() {
 
   const ok = mongo.configured ? mongo.ok : true;
   const memMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+  const latencyReport = getLatencySummary();
   return NextResponse.json(
     {
       ok,
@@ -38,6 +40,11 @@ async function handleGet() {
       uptimeSec: Math.round(process.uptime()),
       memoryMb: memMb,
       latencyMs: Date.now() - startedAt,
+      latencySummary: {
+        trackedRoutes: latencyReport.trackedRoutes,
+        activeBreaches: latencyReport.activeBreachCount,
+        worstP95Ms: latencyReport.worstP95Ms,
+      },
       mongo: {
         ok: mongo.ok,
         configured: mongo.configured,
