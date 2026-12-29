@@ -1,6 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const { enqueueDeadLetterJob } = require("../lib/dead-letter-queue");
 const { DAILY_GOOGLE_MESSAGES_LIMIT } = require("./google-messages-service");
 
 const MAX_ATTEMPTS = 3;
@@ -504,6 +505,18 @@ async function retryOrFailGoogleMessagesJob(mongoDb, job, error, { retryable = t
     },
     { returnDocument: "after" },
   );
+  if (terminal && !uncertain && updated) {
+    await enqueueDeadLetterJob({
+      mongoDb,
+      sourceQueue: "google_messages_jobs",
+      sourceJobId: job.id,
+      userId: snapshot.userId || job.userId || null,
+      payload: { leadId: snapshot.leadId || job.leadId },
+      errorMessage,
+      attemptCount: attempts,
+      now,
+    }).catch(() => undefined);
+  }
   return Boolean(updated);
 }
 

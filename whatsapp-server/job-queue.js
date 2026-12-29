@@ -1,6 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const { enqueueDeadLetterJob } = require("../lib/dead-letter-queue");
 
 const MAX_ATTEMPTS = 5;
 
@@ -529,6 +530,18 @@ async function retryWhatsAppJob(db, job, error, { retryable = true, deliveryStar
       },
       { returnDocument: "after" },
     );
+    if (terminal && !uncertain && updated) {
+      await enqueueDeadLetterJob({
+        mongoDb,
+        sourceQueue: "whatsapp_send_jobs",
+        sourceJobId: job.id,
+        userId: snapshot.userId || job.userId || null,
+        payload: { leadId: snapshot.leadId || job.leadId },
+        errorMessage: error instanceof Error ? error.message : "WhatsApp worker failed.",
+        attemptCount: attempts,
+        now,
+      }).catch(() => undefined);
+    }
     return Boolean(updated);
   }
   const jobRef = db.collection("whatsapp_send_jobs").doc(job.id);

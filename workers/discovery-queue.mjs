@@ -2,6 +2,9 @@ import crypto from "node:crypto";
 import apiErrorsModule from "../lib/api-errors.js";
 import mongoClientModule from "../lib/mongo-client.js";
 import walletLedger from "../lib/wallet-ledger.js";
+import dlqModule from "../lib/dead-letter-queue.js";
+
+const { enqueueDeadLetterJob } = dlqModule;
 
 const {
   isFirestoreQuotaOpen,
@@ -255,6 +258,21 @@ export async function finishDiscoveryJob(db, jobId, leaseId, result, now = new D
         },
         { returnDocument: "after" },
       );
+      if (terminal && updated) {
+        await enqueueDeadLetterJob({
+          sourceQueue: "discovery_jobs",
+          sourceJobId: job.id,
+          userId: mongoJob.userId || null,
+          payload: {
+            category: mongoJob.category,
+            city: mongoJob.city,
+            mode: mongoJob.mode,
+          },
+          errorMessage: error instanceof Error ? error.message : "Discovery worker failed.",
+          attemptCount: attempts,
+          now,
+        }).catch(() => undefined);
+      }
       return Boolean(updated);
     }
   }
@@ -336,6 +354,21 @@ export async function retryDiscoveryJob(db, job, leaseId, error, now = new Date(
         },
         { returnDocument: "after" },
       );
+      if (terminal && updated) {
+        await enqueueDeadLetterJob({
+          sourceQueue: "discovery_jobs",
+          sourceJobId: job.id,
+          userId: mongoJob.userId || null,
+          payload: {
+            category: mongoJob.category,
+            city: mongoJob.city,
+            mode: mongoJob.mode,
+          },
+          errorMessage: error instanceof Error ? error.message : "Discovery worker failed.",
+          attemptCount: attempts,
+          now,
+        }).catch(() => undefined);
+      }
       return Boolean(updated);
     }
   }

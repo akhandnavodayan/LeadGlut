@@ -123,6 +123,20 @@ type AdminData = {
   }>;
   featureFlags?: FeatureFlagsMap;
   trackedErrors?: TrackedErrorEvent[];
+  deadLetterJobs?: Array<{
+    id: string;
+    sourceQueue: string;
+    sourceJobId: string;
+    userId: string | null;
+    payload: Record<string, unknown>;
+    errorMessage: string;
+    attemptCount: number;
+    replayCount: number;
+    status: string;
+    createdAt: string | null;
+    updatedAt: string | null;
+    replayedAt: string | null;
+  }>;
 };
 
 const emptyData: AdminData = {
@@ -133,6 +147,7 @@ const emptyData: AdminData = {
   users: [],
   featureFlags: { ...DEFAULT_FEATURE_FLAGS },
   trackedErrors: [],
+  deadLetterJobs: [],
   stats: {
     leads: 0,
     users: 0,
@@ -1946,6 +1961,66 @@ export default function AdminPage() {
                         }}
                       >
                         {busy ? "Updating…" : item.resolved ? "Reopen" : "Mark resolved"}
+                      </button>
+                    </div>
+                  </article>
+                );
+              });
+            })()}
+          </div>
+          <div className="admin-errors-header" style={{ marginTop: 28 }}>
+            <div>
+              <span className="panel-kicker">Dead-Letter Queue</span>
+              <h3>Terminally failed background jobs</h3>
+              <p className="admin-help">
+                Jobs that exhausted all retry attempts land here so you can inspect the cause and replay them safely.
+              </p>
+            </div>
+          </div>
+          <div className="admin-errors-list">
+            {(() => {
+              const dlqItems = data.deadLetterJobs || [];
+              if (!dlqItems.length) {
+                return <p className="admin-help">Dead-letter queue is empty.</p>;
+              }
+              return dlqItems.map((dlq) => {
+                const busy = errorBusyId === dlq.id;
+                return (
+                  <article className={`admin-error-item ${dlq.status === "replayed" ? "resolved" : ""}`} key={dlq.id}>
+                    <div className="admin-error-meta">
+                      <span className="source-pill">{dlq.sourceQueue}</span>
+                      <code>{dlq.sourceJobId}</code>
+                      <span className="count-pill">attempts: {dlq.attemptCount}</span>
+                      <span className="source-pill">{dlq.status}</span>
+                    </div>
+                    <strong className="admin-error-title">{dlq.errorMessage}</strong>
+                    <div className="admin-error-actions">
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setErrorBusyId(dlq.id);
+                          try {
+                            const res = await request({ action: "replayDeadLetterJob", id: dlq.id });
+                            if (res.deadLetterJobs) {
+                              setData((prev) => ({ ...prev, deadLetterJobs: res.deadLetterJobs }));
+                            }
+                            pushAppToast({
+                              type: "success",
+                              message: res.message || "Job replayed cleanly.",
+                            });
+                          } catch (error) {
+                            pushAppToast({
+                              type: "error",
+                              message: sanitizeUiError(error, "Could not replay job."),
+                            });
+                          } finally {
+                            setErrorBusyId(null);
+                          }
+                        }}
+                      >
+                        {busy ? "Replaying…" : "Replay job"}
                       </button>
                     </div>
                   </article>

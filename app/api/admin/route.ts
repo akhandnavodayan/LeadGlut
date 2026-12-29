@@ -12,6 +12,7 @@ import {
 } from "../../../lib/api-errors";
 import { adminServices } from "../../../lib/firebase-admin";
 import { listErrorEvents, resolveErrorEvent } from "../../../lib/error-tracker";
+import { listDeadLetterJobs, replayDeadLetterJob } from "../../../lib/dead-letter-queue";
 import { getFeatureFlags, updateFeatureFlags, type FeatureFlagsMap } from "../../../lib/feature-flags";
 import { importAdminLeadsToStores } from "../../../lib/leads-store";
 import { isMongoConfigured, tryMongoCollection } from "../../../lib/mongo-client";
@@ -107,7 +108,8 @@ type AdminAction =
     }
   | { action: "importLeads"; leads?: Array<Record<string, unknown>> }
   | { action: "updateFlags"; flags?: Partial<FeatureFlagsMap> }
-  | { action: "resolveError"; fingerprint?: string; resolved?: boolean };
+  | { action: "resolveError"; fingerprint?: string; resolved?: boolean }
+  | { action: "replayDeadLetterJob"; id?: string };
 
 function numberValue(value: unknown, fallback = 0) {
   const parsed = Number(value);
@@ -519,9 +521,10 @@ async function handleGet(request: NextRequest) {
     const pagedUsers = paginateItems(filteredUsers, paging);
     const pagedLeads = paginateItems(payload.leads, paging);
 
-    const [featureFlags, trackedErrors] = await Promise.all([
+    const [featureFlags, trackedErrors, deadLetterJobs] = await Promise.all([
       getFeatureFlags({ fresh: true }).catch(() => null),
       listErrorEvents(50).catch(() => []),
+      listDeadLetterJobs({ status: "all", limit: 50 }).catch(() => []),
     ]);
 
     return NextResponse.json({
@@ -537,6 +540,7 @@ async function handleGet(request: NextRequest) {
       },
       ...(featureFlags ? { featureFlags } : {}),
       trackedErrors: trackedErrors.slice(0, 100),
+      deadLetterJobs,
       telemetry: getTelemetrySnapshot(15),
       latency: getLatencySummary(),
     });
@@ -1110,6 +1114,18 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json({
         message: body.resolved !== false ? "Error marked resolved." : "Error reopened.",
         trackedErrors,
+      });
+    }
+
+    if (body.action === "replayDeadLetterJob") {
+      const dlqId = typeof body.id === "string" ? body.id.trim() : "";
+      if (!dlqId) throw new Error("Dead-letter job ID is required.");
+      const replayed = await replayDeadLetterJob({ dlqId, now });
+      const deadLetterJobs = await listDeadLetterJobs({ status: "all", limit: 50 });
+      return NextResponse.json({
+        message: `Job ${replayed.sourceJobId} re-queued on ${replayed.sourceQueue}.`,
+        replayed,
+        deadLetterJobs,
       });
     }
 

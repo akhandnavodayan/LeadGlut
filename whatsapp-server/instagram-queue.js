@@ -1,6 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const { enqueueDeadLetterJob } = require("../lib/dead-letter-queue");
 
 const DAILY_INSTAGRAM_FOLLOW_LIMIT = 30;
 const MAX_ATTEMPTS = 3;
@@ -857,6 +858,18 @@ async function retryOrFailInstagramFollowJob(
       },
       { returnDocument: "after" },
     );
+    if (terminal && updated) {
+      await enqueueDeadLetterJob({
+        mongoDb,
+        sourceQueue: "instagram_follow_jobs",
+        sourceJobId: job.id,
+        userId: snapshot.userId || job.userId || null,
+        payload: { leadId: snapshot.leadId || job.leadId, target: snapshot.targetHandle || job.targetHandle },
+        errorMessage,
+        attemptCount: attempts,
+        now,
+      }).catch(() => undefined);
+    }
     return Boolean(updated);
   }
   const jobRef = db.collection("instagram_follow_jobs").doc(job.id);
