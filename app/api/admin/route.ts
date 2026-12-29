@@ -167,7 +167,12 @@ export async function GET(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
     const rate = enforceRateLimit(`admin:${admin.uid}`, 120, 60 * 60 * 1000);
-    if (!rate.allowed) return NextResponse.json({ error: "Admin request rate limit reached." }, { status: 429 });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Admin request rate limit reached." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
     const { auth, db } = adminServices();
 
     const payload = await getOrLoadCached("admin:dashboard", 15_000, async () => {
@@ -496,7 +501,12 @@ export async function POST(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
     const rate = enforceRateLimit(`admin:${admin.uid}`, 120, 60 * 60 * 1000);
-    if (!rate.allowed) return NextResponse.json({ error: "Admin request rate limit reached." }, { status: 429 });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Admin request rate limit reached." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
     const body = (await request.json().catch(() => null)) as AdminAction | null;
     if (!body || typeof body !== "object") {
       throw new Error("Invalid admin request payload.");

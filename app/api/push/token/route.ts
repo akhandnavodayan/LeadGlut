@@ -2,10 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { enforceRateLimit } from "../../../../lib/rate-limit";
 
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`push-token:${user.uid}`, 20, 60 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many push token updates." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
     const body = (await request.json().catch(() => ({}))) as { token?: string };
     const token = String(body?.token || "").trim();
     if (token.length < 20 || token.length > 4096) {

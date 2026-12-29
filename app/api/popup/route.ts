@@ -8,10 +8,18 @@ import {
 } from "../../../lib/api-errors";
 import { adminServices } from "../../../lib/firebase-admin";
 import { tryMongoCollection } from "../../../lib/mongo-client";
+import { enforceRateLimit } from "../../../lib/rate-limit";
 
 export async function GET(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`popup-read:${user.uid}`, 60, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many popup requests." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
     const [popupsCol, dismissalsCol] = await Promise.all([
       tryMongoCollection<Record<string, unknown>>("popups"),
       tryMongoCollection<Record<string, unknown>>("popup_dismissals"),
@@ -70,6 +78,13 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`popup-dismiss:${user.uid}`, 30, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many popup dismiss requests." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
     const body = (await request.json().catch(() => null)) as { popupId?: string } | null;
     if (!body?.popupId) return NextResponse.json({ error: "Popup id is required." }, { status: 400 });
     const now = new Date();

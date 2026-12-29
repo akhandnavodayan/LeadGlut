@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import { hasValidTwoFactorSession, requireUser } from "../../../../lib/api-auth";
 import { resolveApiError } from "../../../../lib/api-errors";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
-import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { enforceCompositeRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import {
   buildOtpAuthUri,
   createTwoFactorCookieValue,
@@ -60,11 +60,15 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true, skipTwoFactorCheck: true });
-    const rate = enforceRateLimit(`2fa:${user.uid}`, 30, 15 * 60 * 1000);
+    const ip = extractClientIp(request.headers);
+    const rate = enforceCompositeRateLimit([
+      { key: `2fa-uid:${user.uid}`, limit: 15, windowMs: 15 * 60 * 1000 },
+      { key: `2fa-ip:${ip}`, limit: 30, windowMs: 15 * 60 * 1000 },
+    ]);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "Too many two-factor attempts. Please wait a few minutes." },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
 

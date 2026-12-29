@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { resolveApiError } from "../../../../lib/api-errors";
+import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
@@ -10,6 +11,14 @@ export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
+    const ip = extractClientIp(request.headers);
+    const rate = enforceRateLimit(`razorpay-webhook:${ip}`, 180, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many webhook requests." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
     const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim() || "";
     if (!webhookSecret) {
       return NextResponse.json(

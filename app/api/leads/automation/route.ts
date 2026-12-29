@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { loadMongoWalletAccount, syncWalletAccountToMongo } from "../../../../lib/wallet-mongo";
 
@@ -80,6 +81,13 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`leads-automation:${user.uid}`, 30, 60 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many automation updates. Please wait a moment." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
     assertWorkspaceRole(workspace, ["owner", "manager"], "update auto-lead discovery rules");

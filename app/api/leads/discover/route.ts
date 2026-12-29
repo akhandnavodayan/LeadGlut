@@ -309,7 +309,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({
           error: "Daily auto-lead limit is already reached.",
           code: "AUTOMATION_LIMIT",
-        }, { status: 429 });
+        }, { status: 429, headers: { "Retry-After": "3600", "Cache-Control": "no-store" } });
       }
       if (target < 1) {
         return NextResponse.json({

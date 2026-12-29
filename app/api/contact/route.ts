@@ -10,7 +10,10 @@ export async function POST(request: NextRequest) {
     || "unknown";
   const rate = enforceRateLimit(`contact:${ip}`, 5, 60 * 60 * 1000);
   if (!rate.allowed) {
-    return NextResponse.json({ error: "Too many messages. Please try again later." }, { status: 429 });
+    return NextResponse.json(
+      { error: "Too many messages. Please try again later." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+    );
   }
   try {
     const body = (await request.json().catch(() => null)) as { name?: string; email?: string; subject?: string; message?: string } | null;

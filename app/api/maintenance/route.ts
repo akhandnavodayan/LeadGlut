@@ -8,6 +8,7 @@ import {
 } from "../../../lib/api-errors";
 import { adminServices } from "../../../lib/firebase-admin";
 import { tryMongoCollection } from "../../../lib/mongo-client";
+import { enforceRateLimit, extractClientIp } from "../../../lib/rate-limit";
 import { invalidateCachePrefix } from "../../../lib/ttl-cache";
 
 export type MaintenanceSettings = {
@@ -88,7 +89,15 @@ async function readMaintenanceCached(): Promise<{ maintenance: MaintenanceSettin
   return maintenanceInFlight;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const ip = extractClientIp(request.headers);
+  const rate = enforceRateLimit(`maintenance-ip:${ip}`, 180, 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many status requests." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+    );
+  }
   try {
     const result = await readMaintenanceCached();
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
@@ -100,6 +109,13 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
+    const rate = enforceRateLimit(`maintenance-admin:${admin.uid}`, 60, 60 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many maintenance updates." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
     const body = (await request.json().catch(() => null)) as Partial<MaintenanceSettings> | null;
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid maintenance settings payload." }, { status: 400 });

@@ -8,7 +8,14 @@ export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   try {
-    await requireAdmin(request);
+    const admin = await requireAdmin(request);
+    const rate = enforceRateLimit(`admin-errors:${admin.uid}`, 60, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many requests." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
     const errors = await listErrorEvents(60);
     return NextResponse.json({ errors }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
@@ -27,7 +34,10 @@ export async function POST(request: NextRequest) {
     "unknown";
   const rate = enforceRateLimit(`client-error:${ip}`, 25, 5 * 60 * 1000);
   if (!rate.allowed) {
-    return NextResponse.json({ ok: false }, { status: 429 });
+    return NextResponse.json(
+      { ok: false, error: "Too many error reports." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+    );
   }
 
   const body = (await request.json().catch(() => null)) as {
