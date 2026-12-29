@@ -258,21 +258,6 @@ export async function finishDiscoveryJob(db, jobId, leaseId, result, now = new D
         },
         { returnDocument: "after" },
       );
-      if (terminal && updated) {
-        await enqueueDeadLetterJob({
-          sourceQueue: "discovery_jobs",
-          sourceJobId: job.id,
-          userId: mongoJob.userId || null,
-          payload: {
-            category: mongoJob.category,
-            city: mongoJob.city,
-            mode: mongoJob.mode,
-          },
-          errorMessage: error instanceof Error ? error.message : "Discovery worker failed.",
-          attemptCount: attempts,
-          now,
-        }).catch(() => undefined);
-      }
       return Boolean(updated);
     }
   }
