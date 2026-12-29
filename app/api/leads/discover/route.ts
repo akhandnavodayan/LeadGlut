@@ -7,6 +7,7 @@ import { isFirestoreQuotaOpen, isQuotaExceededError, resolveApiError, runFiresto
 import { assertFeatureEnabled } from "../../../../lib/feature-flags";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { getOrLoadCached, invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 import {
   LEAD_UNLOCK_PRICE_PAISE,
@@ -82,6 +83,8 @@ export async function GET(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner", "manager"], "run lead discovery");
     const jobId = request.nextUrl.searchParams.get("jobId");
 
     if (jobId) {
@@ -184,6 +187,8 @@ export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner", "manager"], "run lead discovery");
     const rate = enforceRateLimit(`discover-jobs:${user.uid}`, 30, 60 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(

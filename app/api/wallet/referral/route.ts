@@ -2,14 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { resolveApiError } from "../../../../lib/api-errors";
 import { assertFeatureEnabled } from "../../../../lib/feature-flags";
+import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { applyReferralCodeForUser, getReferralSummary } from "../../../../lib/referral-store";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const workspace = await resolveWorkspaceForUser(adminServices().db, user);
+    assertWorkspaceRole(workspace, ["owner"], "view workspace referral details");
     const summary = await getReferralSummary(user.uid);
     return NextResponse.json(summary, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
@@ -24,6 +28,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const workspace = await resolveWorkspaceForUser(adminServices().db, user);
+    assertWorkspaceRole(workspace, ["owner"], "apply referral codes");
     await assertFeatureEnabled("referralRewards");
     const rate = enforceRateLimit(`referral-apply:${user.uid}`, 15, 60 * 60 * 1000);
     if (!rate.allowed) {

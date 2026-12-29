@@ -5,6 +5,7 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import { assertFeatureEnabled } from "../../../../lib/feature-flags";
 import { loadUserIntegrations } from "../../../../lib/integrations-store";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import {
   checkLeadOwnershipWithFallback,
@@ -181,8 +182,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
-    await assertFeatureEnabled("instagramAutoFollow");
     const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner", "manager"], "queue Instagram auto-follows");
+    await assertFeatureEnabled("instagramAutoFollow");
 
     let durableRate: { allowed: boolean; retryAfter: number };
     try {

@@ -3,6 +3,7 @@ import { requireUser } from "../../../lib/api-auth";
 import { resolveApiError } from "../../../lib/api-errors";
 import { adminServices } from "../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../lib/rate-limit";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../lib/team-store";
 import {
   ProfileValidationError,
   loadUserProfile,
@@ -81,6 +82,15 @@ export async function POST(request: NextRequest) {
     }
 
     const { auth, db } = adminServices();
+    if (
+      businessName !== undefined ||
+      billingCompany !== undefined ||
+      gstin !== undefined ||
+      billingAddress !== undefined
+    ) {
+      const workspace = await resolveWorkspaceForUser(db, user);
+      assertWorkspaceRole(workspace, ["owner"], "update business or GST billing details");
+    }
     const saveResult = await saveUserProfile(db, auth, user.uid, {
       ...(displayName !== undefined ? { displayName } : {}),
       ...(businessName !== undefined ? { businessName } : {}),

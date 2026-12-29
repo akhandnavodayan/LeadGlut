@@ -18,7 +18,7 @@ import {
 import { isFirestoreQuotaOpen, isQuotaExceededError, resolveApiError, runFirestoreWithGuard } from "../../../lib/api-errors";
 import { isMongoConfigured, tryMongoCollection } from "../../../lib/mongo-client";
 import { loadMongoWalletAccount } from "../../../lib/wallet-mongo";
-import { resolveWorkspaceForUser } from "../../../lib/team-store";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../lib/team-store";
 import {
   disconnectUserEmailIntegration,
   disconnectUserSmsIntegration,
@@ -100,6 +100,31 @@ export async function GET(request: NextRequest) {
         };
       }
     }
+    if (workspace.isSubAccount && workspace.role === "telecaller") {
+      const igSafe = (instagramSummary || null) as Record<string, unknown> | null;
+      const emSafe = (emailSummary || null) as Record<string, unknown> | null;
+      return NextResponse.json(
+        {
+          email: {
+            configured: Boolean(emSafe?.configured),
+          },
+          instagram: {
+            connected: Boolean(igSafe?.connected),
+            authState: typeof igSafe?.authState === "string" ? igSafe.authState : "disconnected",
+          },
+          sms: {
+            configured: Boolean(smsSummary?.configured || smsSummary?.enabled),
+            enabled: Boolean(smsSummary?.enabled),
+            provider: typeof smsSummary?.provider === "string" ? smsSummary.provider : "google_messages",
+            verified: Boolean(smsSummary?.verified),
+            dailyLimit: Number(smsSummary?.dailyLimit ?? 100),
+            usedToday: Number(smsSummary?.usedToday ?? 0),
+            remainingToday: Number(smsSummary?.remainingToday ?? 100),
+          },
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
     return NextResponse.json(
       {
         email: redactEmailIntegration(emailSummary),
@@ -130,12 +155,7 @@ export async function POST(request: NextRequest) {
 
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
-    if (workspace.isSubAccount) {
-      return NextResponse.json(
-        { error: "Only the workspace owner can modify integrations and credentials." },
-        { status: 403, headers: { "Cache-Control": "no-store" } },
-      );
-    }
+    assertWorkspaceRole(workspace, ["owner"], "modify workspace integrations");
     const body = await request.json().catch(() => ({})) as Record<string, unknown>;
     const provider = typeof body.provider === "string" ? body.provider.trim().toLowerCase() : "";
     const now = new Date();

@@ -6,6 +6,7 @@ import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit"
 import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { purchaseLead } from "../../../../lib/wallet-ledger";
 
 const defaultLeadId = "akhand-sample";
@@ -14,6 +15,8 @@ export async function GET(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner", "manager"], "unlock leads from the marketplace");
     const leadId = request.nextUrl.searchParams.get("leadId") || defaultLeadId;
     const { owned, savedData, leadData } = await checkLeadOwnershipWithFallback(db, user.uid, leadId);
     const lead = leadData || {};
@@ -44,6 +47,8 @@ export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner", "manager"], "unlock leads from the marketplace");
     let rate: { allowed: boolean; retryAfter: number };
     try {
       rate = await enforceFirestoreRateLimit(db, `lead-unlock:${user.uid}`, 30, 60 * 1000);

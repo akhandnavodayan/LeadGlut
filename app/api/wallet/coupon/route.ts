@@ -12,6 +12,7 @@ import { canonicalEmail } from "../../../../lib/email-identity";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { redeemLead100Coupon } from "../../../../lib/wallet-ledger";
 
@@ -29,6 +30,8 @@ export async function POST(request: NextRequest) {
 
   try {
     const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner"], "redeem wallet coupons");
     let rate: { allowed: boolean; retryAfter: number };
     try {
       rate = await enforceFirestoreRateLimit(db, `coupon-preview:${user.uid}`, 20, 60 * 60 * 1000);

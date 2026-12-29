@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../../lib/api-auth";
 import { resolveApiError } from "../../../../../lib/api-errors";
+import { adminServices } from "../../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../../lib/rate-limit";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../../lib/team-store";
 
 export const runtime = "nodejs";
 
@@ -22,6 +24,9 @@ function smsWorkerService() {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner"], "pair Google Messages");
     const rate = enforceRateLimit(`gm-auth:${user.uid}`, 40, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(

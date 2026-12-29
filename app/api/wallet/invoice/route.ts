@@ -5,6 +5,7 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { renderGstInvoiceHtml } from "../../../../lib/invoice";
 import { loadUserProfile } from "../../../../lib/profile-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { getWalletTransactionHistory } from "../../../../lib/wallet-ledger";
 import { listMongoWalletTransactions } from "../../../../lib/wallet-mongo";
 
@@ -13,6 +14,9 @@ export const runtime = "nodejs";
 export async function GET(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner"], "view or download GST billing invoices");
     const rate = enforceRateLimit(`invoice-get:${user.uid}`, 60, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
@@ -26,7 +30,6 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Transaction ID (txId) is required." }, { status: 400 });
     }
 
-    const { db } = adminServices();
     const [history, profile] = await Promise.all([
       getWalletTransactionHistory(db, user.uid, 200)
         .catch(() => listMongoWalletTransactions(user.uid, 200))

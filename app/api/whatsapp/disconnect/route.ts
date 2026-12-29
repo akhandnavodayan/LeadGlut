@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { resolveApiError } from "../../../../lib/api-errors";
+import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 
 function whatsappService() {
   const url = process.env.WHATSAPP_SERVER_URL?.trim().replace(/\/+$/, "");
@@ -15,6 +17,9 @@ function whatsappService() {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner"], "disconnect workspace WhatsApp");
     const rate = enforceRateLimit(`whatsapp-disconnect:${user.uid}`, 20, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(

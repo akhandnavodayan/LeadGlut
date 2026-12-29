@@ -6,6 +6,7 @@ import { canonicalEmail } from "../../../../lib/email-identity";
 import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import {
   isFirestoreQuotaOpen,
   isQuotaExceededError,
@@ -27,6 +28,8 @@ export async function POST(request: NextRequest) {
     }
 
     const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner"], "recharge the workspace wallet");
     let profile: Record<string, unknown> = (await loadMongoWalletAccount(user.uid).catch(() => null)) || {};
     if (profile.phoneVerified === undefined && !isFirestoreQuotaOpen()) {
       try {

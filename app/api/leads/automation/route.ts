@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { loadMongoWalletAccount, syncWalletAccountToMongo } from "../../../../lib/wallet-mongo";
 
 const defaults = {
@@ -79,6 +80,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner", "manager"], "update auto-lead discovery rules");
     const body = await request.json().catch(() => ({})) as Partial<typeof defaults>;
     const dailyLimit = Number(body.dailyLimit);
     if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 20) {
@@ -99,7 +103,6 @@ export async function POST(request: NextRequest) {
       autoLeadCity: city || defaults.city,
     };
     const syncedMongo = await syncWalletAccountToMongo(user.uid, fields, now).catch(() => false);
-    const { db } = adminServices();
     try {
       await db.collection("users").doc(user.uid).set(
         { ...fields, updatedAt: now },

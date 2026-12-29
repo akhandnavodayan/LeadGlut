@@ -243,3 +243,24 @@ export function isLeadAssignedToMember(
   }
   return false;
 }
+
+export class ForbiddenRoleError extends Error {
+  status = 403;
+  code = "FORBIDDEN_ROLE";
+  constructor(message = "You do not have permission to perform this action.") {
+    super(message);
+    this.name = "ForbiddenRoleError";
+  }
+}
+
+export function assertWorkspaceRole(
+  workspace: WorkspaceContext | null | undefined,
+  allowedRoles: readonly TeamRole[],
+  action = "perform this action",
+) {
+  if (!workspace || !allowedRoles.includes(workspace.role)) {
+    throw new ForbiddenRoleError(
+      `Your role (${workspace?.role || "unknown"}) does not have permission to ${action}.`,
+    );
+  }
+}

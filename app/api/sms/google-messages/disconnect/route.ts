@@ -5,6 +5,7 @@ import { adminServices } from "../../../../../lib/firebase-admin";
 import { disconnectUserSmsIntegration } from "../../../../../lib/integrations-store";
 import { enforceRateLimit } from "../../../../../lib/rate-limit";
 import { redactSmsIntegration } from "../../../../../lib/sms-integration";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../../lib/team-store";
 
 export const runtime = "nodejs";
 
@@ -22,6 +23,9 @@ function smsWorkerService() {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner"], "disconnect Google Messages");
     const rate = enforceRateLimit(`gm-disconnect:${user.uid}`, 20, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
@@ -46,7 +50,6 @@ export async function POST(request: NextRequest) {
       // Clear DB integration cleanly even if worker URL isn't active.
     }
 
-    const { db } = adminServices();
     await disconnectUserSmsIntegration(db, user.uid, new Date());
 
     return NextResponse.json(
