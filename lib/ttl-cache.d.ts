@@ -3,4 +3,13 @@ export function setCachedValue<T = unknown>(key: string, value: T, ttlMs?: numbe
 export function getOrLoadCached<T = unknown>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T>;
 export function invalidateCacheKey(key: string): void;
 export function invalidateCachePrefix(prefix: string): void;
+export function isForbiddenCacheKey(key: string): boolean;
+export function pingRedisHealth(): Promise<{
+  configured: boolean;
+  ok: boolean;
+  mode: string;
+  latencyMs?: number;
+  error?: string;
+}>;
+export function setRedisClientForTest(client: unknown): void;
 export function clearCache(): void;

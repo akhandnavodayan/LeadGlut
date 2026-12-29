@@ -260,7 +260,7 @@ async function handlePost(request: NextRequest) {
         };
       }
     }
-    const settingsData = await getOrLoadCached<Record<string, unknown>>("settings:app", 30_000, async () => {
+    const settingsData = await (async (): Promise<Record<string, unknown>> => {
       if (isMongoConfigured()) {
         const settingsCol = await tryMongoCollection<Record<string, unknown>>("app_settings");
         const mongoSettings = settingsCol ? await settingsCol.findOne({ _id: "app" } as never).catch(() => null) : null;
@@ -278,7 +278,7 @@ async function handlePost(request: NextRequest) {
         }
         throw error;
       }
-    });
+    })();
     const configuredLeadPrice = Number(settingsData.leadPrice ?? 1);
     const leadPricePaise = Number.isFinite(configuredLeadPrice) && configuredLeadPrice > 0
       ? Math.round(configuredLeadPrice * 100)

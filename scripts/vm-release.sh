@@ -61,8 +61,13 @@ fi
 
 if [ "$SKIP_BUILD" != "1" ]; then
   if [ "$BUILD_CMD" = "npm run build" ]; then
-    if [ ! -d node_modules/eslint ] || ! node_modules/.bin/tsc --version >/dev/null 2>&1; then
+    LOCK_HASH="$(sha256sum package-lock.json 2>/dev/null | awk '{print $1}' || true)"
+    PREV_LOCK_HASH="$(cat "$ROOT_DIR/.web-lock.sha256" 2>/dev/null || true)"
+    if [ ! -d node_modules/eslint ] || ! node_modules/.bin/tsc --version >/dev/null 2>&1 || [ "$LOCK_HASH" != "$PREV_LOCK_HASH" ]; then
       npm install --no-audit --no-fund
+      if [ -n "$LOCK_HASH" ]; then
+        printf '%s\n' "$LOCK_HASH" > "$ROOT_DIR/.web-lock.sha256"
+      fi
     fi
     if [ ! -d whatsapp-server/node_modules ]; then
       npm --prefix whatsapp-server install --no-audit --no-fund

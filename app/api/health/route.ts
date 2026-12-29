@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { pingMongoHealth } from "../../../lib/mongo-client";
 import { traceFetch } from "../../../lib/telemetry";
 import { getLatencySummary } from "../../../lib/latency-monitor";
+import { pingRedisHealth } from "../../../lib/ttl-cache";
 import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 async function handleGet() {
   const startedAt = Date.now();
-  const mongo = await pingMongoHealth();
+  const [mongo, redis] = await Promise.all([pingMongoHealth(), pingRedisHealth()]);
   const whatsappUrl = process.env.WHATSAPP_SERVER_URL?.trim();
   let whatsapp: { ok: boolean; status?: number; latencyMs?: number } | null = null;
 
@@ -51,6 +52,7 @@ async function handleGet() {
         latencyMs: mongo.latencyMs,
         maxPoolSize: mongo.maxPoolSize ?? null,
       },
+      redis,
       ...(whatsapp ? { whatsapp } : {}),
     },
     {
