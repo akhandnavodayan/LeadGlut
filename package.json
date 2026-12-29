@@ -13,6 +13,7 @@
     "db:backup": "node scripts/backup-mongodb.mjs",
     "db:restore-test": "node scripts/restore-backup-test.mjs",
     "db:audit-indexes": "node scripts/audit-db-indexes.mjs",
+    "db:migrate": "node scripts/run-migrations.mjs",
     "report:nightly": "node scripts/generate-nightly-reports.mjs"
   },
   "dependencies": {
