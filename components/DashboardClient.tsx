@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { selectPriorityWhatsAppLeads } from "../lib/lead-priority";
+import { SEARCH_DEBOUNCE_MS, createDebouncedAbortSearch } from "../lib/debounced-search";
 import {
   CRM_STAGES,
   auditLeadWebsite,
@@ -663,6 +664,7 @@ export default function DashboardClient({
   const [followingLeadId, setFollowingLeadId] = useState<string | null>(null);
   const [openLeadMenuId, setOpenLeadMenuId] = useState<string | null>(null);
   const [savedLeadSearch, setSavedLeadSearch] = useState("");
+  const [debouncedSavedSearch, setDebouncedSavedSearch] = useState("");
   const [savedLeadFilter, setSavedLeadFilter] = useState<
     "all" | "ready" | "whatsapp_sent" | "ig_active" | "replied" | "followup" | "no_website"
   >("all");
@@ -723,6 +725,7 @@ export default function DashboardClient({
   const [unlockingLeadId, setUnlockingLeadId] = useState<string | null>(null);
   const [unlockedLeadIds, setUnlockedLeadIds] = useState<string[]>([]);
   const [leadSearch, setLeadSearch] = useState("");
+  const [debouncedLeadSearch, setDebouncedLeadSearch] = useState("");
   const [leadCategory, setLeadCategory] = useState("All industries");
   const [leadLocation, setLeadLocation] = useState("All locations");
   const phoneConfirmationRef = useRef<
@@ -1674,6 +1677,81 @@ export default function DashboardClient({
     setSettingsTab("general");
     changeSection("Settings");
   };
+
+  const leadSearchMountedRef = useRef(false);
+  const savedSearchMountedRef = useRef(false);
+  const leadDebouncerRef = useRef<ReturnType<typeof createDebouncedAbortSearch<Lead[] | null>> | null>(null);
+  const savedDebouncerRef = useRef<ReturnType<typeof createDebouncedAbortSearch<Lead[] | null>> | null>(null);
+
+  useEffect(() => {
+    const controller = createDebouncedAbortSearch<Lead[] | null>({
+      delayMs: SEARCH_DEBOUNCE_MS,
+      fetcher: async (query, signal) => {
+        setDebouncedLeadSearch(query);
+        const currentUser = auth.currentUser;
+        if (!currentUser) return null;
+        const token = await currentUser.getIdToken();
+        if (signal.aborted) return null;
+        const url = `/api/leads?limit=100${query ? `&q=${encodeURIComponent(query)}` : ""}`;
+        const res = await fetchWithTimeout(url, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal,
+          cache: "no-store",
+        }, 10_000);
+        const parsed = await readApiJson<{ leads?: Lead[] }>(res);
+        if (!parsed.ok) return null;
+        return (parsed.data.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id));
+      },
+      onResult: (nextLeads) => {
+        if (nextLeads) setLeads(nextLeads);
+      },
+    });
+    leadDebouncerRef.current = controller;
+    return () => controller.cancel();
+  }, []);
+
+  useEffect(() => {
+    if (!leadSearchMountedRef.current) {
+      leadSearchMountedRef.current = true;
+      return;
+    }
+    leadDebouncerRef.current?.trigger(leadSearch);
+  }, [leadSearch]);
+
+  useEffect(() => {
+    const controller = createDebouncedAbortSearch<Lead[] | null>({
+      delayMs: SEARCH_DEBOUNCE_MS,
+      fetcher: async (query, signal) => {
+        setDebouncedSavedSearch(query);
+        const currentUser = auth.currentUser;
+        if (!currentUser) return null;
+        const token = await currentUser.getIdToken();
+        if (signal.aborted) return null;
+        const url = `/api/leads?saved=1&limit=100${query ? `&q=${encodeURIComponent(query)}` : ""}`;
+        const res = await fetchWithTimeout(url, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal,
+          cache: "no-store",
+        }, 10_000);
+        const parsed = await readApiJson<{ leads?: Lead[] }>(res);
+        if (!parsed.ok) return null;
+        return (parsed.data.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id));
+      },
+      onResult: (nextSaved) => {
+        if (nextSaved) setSavedLeads(nextSaved);
+      },
+    });
+    savedDebouncerRef.current = controller;
+    return () => controller.cancel();
+  }, []);
+
+  useEffect(() => {
+    if (!savedSearchMountedRef.current) {
+      savedSearchMountedRef.current = true;
+      return;
+    }
+    savedDebouncerRef.current?.trigger(savedLeadSearch);
+  }, [savedLeadSearch]);
 
   useEffect(() => {
     let active = true;
@@ -5575,7 +5653,7 @@ export default function DashboardClient({
   const locations = [
     ...new Set(availableLeads.map((lead) => lead.location).filter(Boolean)),
   ] as string[];
-  const normalizedSearch = leadSearch.trim().toLowerCase();
+  const normalizedSearch = debouncedLeadSearch.trim().toLowerCase();
   const filteredLeads = availableLeads.filter((lead) => {
     const searchable = [
       lead.name,
@@ -5619,7 +5697,7 @@ export default function DashboardClient({
   }
 
   const filteredSavedLeads = savedLeads.filter((lead) => {
-    const query = savedLeadSearch.trim().toLowerCase();
+    const query = debouncedSavedSearch.trim().toLowerCase();
     if (query) {
       const haystack = [
         lead.name,
@@ -6688,7 +6766,7 @@ export default function DashboardClient({
                       )}
                     </div>
 
-                    {availableLeads.length > 0 && (
+                    {(availableLeads.length > 0 || Boolean(leadSearch.trim())) && (
                       <div className="saved-toolbar-card macos-card">
                         <div className="saved-toolbar-top">
                           <label className="lead-search saved-lead-search">
@@ -6872,7 +6950,7 @@ export default function DashboardClient({
                       </div>
                     </div>
                     <div className="saved-header-actions">
-                      {savedLeads.length > 0 && (
+                      {(savedLeads.length > 0 || Boolean(savedLeadSearch.trim())) && (
                         <button
                           type="button"
                           className={`saved-header-btn macos-control${previewOutreachOpen ? " active" : ""}`}
@@ -7154,7 +7232,7 @@ export default function DashboardClient({
                       </div>
                     );
                   })()}
-                  {savedLeads.length > 0 && (
+                  {(savedLeads.length > 0 || Boolean(savedLeadSearch.trim())) && (
                     <div className="saved-toolbar-card macos-card">
                       <div className="saved-toolbar-top">
                         <label className="lead-search saved-lead-search">

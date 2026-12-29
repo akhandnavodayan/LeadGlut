@@ -20,6 +20,7 @@ import {
 } from "../../lib/feature-flags-shared";
 import type { TrackedErrorEvent } from "../../lib/error-tracker";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
+import { SEARCH_DEBOUNCE_MS, createDebouncedAbortSearch } from "../../lib/debounced-search";
 
 function getTimeGreeting(hour = new Date().getHours()) {
   if (hour < 5) return "Good night";
@@ -190,6 +191,7 @@ export default function AdminPage() {
   });
   const [selectedUserId, setSelectedUserId] = useState("");
   const [userSearch, setUserSearch] = useState("");
+  const [debouncedUserSearch, setDebouncedUserSearch] = useState("");
   const [promoAmount, setPromoAmount] = useState("10");
   const [promoNote, setPromoNote] = useState("");
   const [userPopup, setUserPopup] = useState({
@@ -352,6 +354,44 @@ export default function AdminPage() {
     document.addEventListener("click", handleClick);
     return () => document.removeEventListener("click", handleClick);
   }, []);
+
+  const userSearchMountedRef = useRef(false);
+  const adminSearchDebouncerRef = useRef<ReturnType<typeof createDebouncedAbortSearch<AdminData | null>> | null>(null);
+
+  useEffect(() => {
+    const controller = createDebouncedAbortSearch<AdminData | null>({
+      delayMs: SEARCH_DEBOUNCE_MS,
+      fetcher: async (query, signal) => {
+        setDebouncedUserSearch(query);
+        const user = auth.currentUser;
+        if (!user) return null;
+        const token = await user.getIdToken();
+        if (signal.aborted) return null;
+        const url = `/api/admin?limit=100${query ? `&q=${encodeURIComponent(query)}` : ""}`;
+        const response = await fetchWithTimeout(
+          url,
+          { headers: { Authorization: `Bearer ${token}` }, signal },
+          10_000,
+        );
+        const parsed = await readApiJson<AdminData>(response);
+        if (!parsed.ok || !parsed.data) return null;
+        return parsed.data as AdminData;
+      },
+      onResult: (loaded) => {
+        if (loaded) setData(loaded);
+      },
+    });
+    adminSearchDebouncerRef.current = controller;
+    return () => controller.cancel();
+  }, []);
+
+  useEffect(() => {
+    if (!userSearchMountedRef.current) {
+      userSearchMountedRef.current = true;
+      return;
+    }
+    adminSearchDebouncerRef.current?.trigger(userSearch);
+  }, [userSearch]);
 
   const login = async (event: FormEvent) => {
     event.preventDefault();
@@ -707,7 +747,7 @@ export default function AdminPage() {
   const visibleUsers = data.users.filter((user) =>
     `${user.displayName} ${user.email}`
       .toLowerCase()
-      .includes(userSearch.toLowerCase()),
+      .includes(debouncedUserSearch.toLowerCase()),
   );
   const selectedUser = data.users.find((user) => user.uid === selectedUserId);
   const openSection = (section: string) => {
