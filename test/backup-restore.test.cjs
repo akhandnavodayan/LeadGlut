@@ -93,3 +93,26 @@ test("offsite upload helpers detect S3 or Azure Blob SAS safely", () => {
     "https://acct.blob.core.windows.net/backups/dump.ejson.gz?sv=2022&sig=abc",
   );
 });
+
+test("backup cron script, timed restore output, and runbook are present and valid", () => {
+  const webRoot = path.resolve(__dirname, "..");
+  const repoParent = path.resolve(webRoot, "..");
+  const dailyScript = path.join(repoParent, "scripts", "daily-backup.sh");
+  const restoreScript = path.join(webRoot, "scripts", "restore-backup-test.mjs");
+  const runbook = path.join(webRoot, "docs", "BACKUP-RESTORE-RUNBOOK.md");
+
+  assert.equal(fs.existsSync(dailyScript), true);
+  assert.equal(fs.existsSync(restoreScript), true);
+  assert.equal(fs.existsSync(runbook), true);
+
+  const dailySrc = fs.readFileSync(dailyScript, "utf8");
+  assert.match(dailySrc, /--install-cron/);
+  assert.match(dailySrc, /backup-mongodb\.mjs/);
+
+  const restoreSrc = fs.readFileSync(restoreScript, "utf8");
+  assert.match(restoreSrc, /durationMs/);
+  assert.match(restoreSrc, /durationSec/);
+
+  const runbookText = fs.readFileSync(runbook, "utf8");
+  assert.match(runbookText, /leadglut_restore_test/);
+});

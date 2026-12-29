@@ -147,6 +147,13 @@ import {
   sanitizeUiError,
 } from "../lib/safe-fetch";
 import { safeHttpUrl } from "../lib/html-escape";
+import { USER_IDLE_TIMEOUT_MS } from "../lib/idle-session-core";
+import {
+  IdleTimeoutWatcher,
+  clearLocalDraft,
+  loadLocalDraft,
+  saveLocalDraft,
+} from "../components/IdleTimeoutWatcher";
 
 export type DashboardMaintenanceSettings = {
   fullWebsite: boolean;
@@ -1942,6 +1949,35 @@ export default function DashboardClient({
   const requestSignOut = () => {
     setSignOutConfirmOpen(true);
   };
+
+  useEffect(() => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    const restored = loadLocalDraft<{
+      whatsappTemplate?: string;
+      smsTemplateBody?: string;
+      emailTemplateSubject?: string;
+      emailTemplateBody?: string;
+      discoveryCategory?: string;
+      discoveryCity?: string;
+      businessNameInput?: string;
+      profileNameInput?: string;
+    }>("dashboard", uid);
+    if (!restored?.data) return;
+    if (restored.data.whatsappTemplate) setWhatsappTemplate(restored.data.whatsappTemplate);
+    if (restored.data.smsTemplateBody) setSmsTemplateBody(restored.data.smsTemplateBody);
+    if (restored.data.emailTemplateSubject) setEmailTemplateSubject(restored.data.emailTemplateSubject);
+    if (restored.data.emailTemplateBody) setEmailTemplateBody(restored.data.emailTemplateBody);
+    if (restored.data.discoveryCategory) setDiscoveryCategory(restored.data.discoveryCategory);
+    if (restored.data.discoveryCity) setDiscoveryCity(restored.data.discoveryCity);
+    if (restored.data.businessNameInput) setBusinessNameInput(restored.data.businessNameInput);
+    if (restored.data.profileNameInput) setProfileNameInput(restored.data.profileNameInput);
+    clearLocalDraft("dashboard", uid);
+    pushAppToast({
+      type: "info",
+      message: "Restored your unsaved message & search draft from before sign-out.",
+    });
+  }, []);
 
   const signOut = async () => {
     setSignOutConfirmOpen(false);
@@ -11105,6 +11141,24 @@ export default function DashboardClient({
               onClose={() => setQueueModalOpen(false)}
               onRefresh={refreshQueueSummary}
               onAction={runQueueControlAction}
+            />
+            <IdleTimeoutWatcher
+              enabled={Boolean(auth.currentUser)}
+              timeoutMs={USER_IDLE_TIMEOUT_MS}
+              label="LeadGlut workspace"
+              onSaveDraft={() => {
+                saveLocalDraft("dashboard", auth.currentUser?.uid, {
+                  whatsappTemplate,
+                  smsTemplateBody,
+                  emailTemplateSubject,
+                  emailTemplateBody,
+                  discoveryCategory,
+                  discoveryCity,
+                  businessNameInput,
+                  profileNameInput,
+                });
+              }}
+              onIdleLogout={signOut}
             />
           </section>
       </main>

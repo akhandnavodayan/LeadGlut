@@ -28,6 +28,7 @@ if (!uri) {
 }
 
 async function main() {
+  const startedAtMs = Date.now();
   const archivePath = path.resolve(archiveArg);
   const buffer = fs.readFileSync(archivePath);
   const actualSha = crypto.createHash("sha256").update(buffer).digest("hex");
@@ -64,6 +65,7 @@ async function main() {
       verifiedCounts[colName] = await col.countDocuments();
     }
 
+    const durationMs = Math.max(1, Date.now() - startedAtMs);
     console.log(
       JSON.stringify({
         event: "backup.restore_verified",
@@ -72,6 +74,8 @@ async function main() {
         sha256: actualSha,
         expectedTotalDocs: parsed.totalDocs,
         verifiedTotalDocs: Object.values(verifiedCounts).reduce((a, b) => a + b, 0),
+        durationMs,
+        durationSec: Number((durationMs / 1000).toFixed(3)),
         collections: verifiedCounts,
       }),
     );

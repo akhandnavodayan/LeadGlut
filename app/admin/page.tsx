@@ -22,6 +22,13 @@ import type { TrackedErrorEvent } from "../../lib/error-tracker";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
 import { SEARCH_DEBOUNCE_MS, createDebouncedAbortSearch } from "../../lib/debounced-search";
 import { compressImageToWebp } from "../../lib/image-compression";
+import { ADMIN_IDLE_TIMEOUT_MS } from "../../lib/idle-session-core";
+import {
+  IdleTimeoutWatcher,
+  clearLocalDraft,
+  loadLocalDraft,
+  saveLocalDraft,
+} from "../../components/IdleTimeoutWatcher";
 
 function getTimeGreeting(hour = new Date().getHours()) {
   if (hour < 5) return "Good night";
@@ -329,7 +336,31 @@ export default function AdminPage() {
       const allowed = await loadData();
       if (!mounted) return;
       window.clearTimeout(safetyTimer);
-      if (allowed) setAuthUser(user);
+      if (allowed) {
+        setAuthUser(user);
+        const restoredDraft = loadLocalDraft<{
+          importText?: string;
+          promoNote?: string;
+          popup?: typeof popup;
+          pushNotification?: typeof pushNotification;
+        }>("admin", user.uid);
+        if (restoredDraft?.data) {
+          if (typeof restoredDraft.data.importText === "string" && restoredDraft.data.importText) {
+            setImportText(restoredDraft.data.importText);
+          }
+          if (typeof restoredDraft.data.promoNote === "string" && restoredDraft.data.promoNote) {
+            setPromoNote(restoredDraft.data.promoNote);
+          }
+          if (restoredDraft.data.popup?.title || restoredDraft.data.popup?.body) {
+            setPopup(restoredDraft.data.popup);
+          }
+          if (restoredDraft.data.pushNotification?.title || restoredDraft.data.pushNotification?.body) {
+            setPushNotification(restoredDraft.data.pushNotification);
+          }
+          clearLocalDraft("admin", user.uid);
+          pushAppToast({ type: "info", message: "Restored your unsaved admin draft." });
+        }
+      }
       authReadyRef.current = true;
       setAuthReady(true);
     });
@@ -768,6 +799,33 @@ export default function AdminPage() {
 
   return (
     <main className="admin-page">
+      <IdleTimeoutWatcher
+        enabled={Boolean(authUser)}
+        timeoutMs={ADMIN_IDLE_TIMEOUT_MS}
+        label="admin console"
+        onSaveDraft={() => {
+          const hasDraft = Boolean(
+            importText.trim() ||
+              promoNote.trim() ||
+              popup.title.trim() ||
+              popup.body.trim() ||
+              pushNotification.title.trim() ||
+              pushNotification.body.trim(),
+          );
+          if (hasDraft) {
+            saveLocalDraft("admin", authUser?.uid, {
+              importText,
+              promoNote,
+              popup,
+              pushNotification,
+            });
+          }
+        }}
+        onIdleLogout={async () => {
+          await signOut(auth);
+          setAuthUser(null);
+        }}
+      />
       <ActionFeedback state={actionFeedback} />
       <header className="admin-header">
         <div className="logo">

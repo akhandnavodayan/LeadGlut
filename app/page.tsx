@@ -355,7 +355,7 @@ export default function Home() {
       window.clearTimeout(startupSafetyTimer);
       unsubscribe();
     };
-  }, []);
+  }, [authMessage, maintenance]);
 
   const openAuth = (mode: "signin" | "signup") => {
     if (
