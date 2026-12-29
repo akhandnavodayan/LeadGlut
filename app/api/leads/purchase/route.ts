@@ -9,6 +9,7 @@ import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { purchaseLead } from "../../../../lib/wallet-ledger";
 import { withApiRoute } from "../../../../lib/api-route";
+import { LeadPurchaseSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 
 const defaultLeadId = "akhand-sample";
 
@@ -65,7 +66,11 @@ async function handlePost(request: NextRequest) {
         { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
       );
     }
-    const body = await request.json().catch(() => ({})) as { leadId?: string };
+    const parsedBody = await parseJsonWithSchema(request, LeadPurchaseSchema, {
+      fallbackMessage: "A valid leadId is required.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const leadId = typeof body.leadId === "string" ? body.leadId.trim() : "";
     if (!leadId || leadId.length > 1500 || leadId.includes("/")) {
       return NextResponse.json({ error: "A valid leadId is required." }, { status: 400 });

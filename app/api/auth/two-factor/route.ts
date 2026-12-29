@@ -23,6 +23,7 @@ import {
   verifyTotpCode,
 } from "../../../../lib/two-factor";
 import { withApiRoute } from "../../../../lib/api-route";
+import { parseJsonWithSchema, TwoFactorPostSchema } from "../../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -104,11 +105,10 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      action?: string;
-      code?: string;
-    };
-    const action = String(body.action || "").trim();
+    const parsedBody = await parseJsonWithSchema(request, TwoFactorPostSchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
+    const action = body.action;
     const now = new Date();
     const existing = await twoFactorCol.findOne({ uid: user.uid }).catch(() => null);
 

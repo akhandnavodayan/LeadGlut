@@ -5,6 +5,7 @@ import { adminServices } from "../../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../../lib/rate-limit";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../../lib/team-store";
 import { withApiRoute } from "../../../../../lib/api-route";
+import { GoogleMessagesAuthSchema, parseJsonWithSchema } from "../../../../../lib/validation-schemas";
 import { traceFetch } from "../../../../../lib/telemetry";
 
 export const runtime = "nodejs";
@@ -37,12 +38,9 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      email?: unknown;
-      password?: unknown;
-      code?: unknown;
-      reset?: unknown;
-    };
+    const parsedBody = await parseJsonWithSchema(request, GoogleMessagesAuthSchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
 
     const { url, apiKey } = smsWorkerService();
     let upstream: Response;

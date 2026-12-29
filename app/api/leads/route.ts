@@ -20,6 +20,12 @@ import { MAX_DELETE_BATCH_SIZE, isValidLeadId } from "../../../lib/outreach-batc
 import { resolveWorkspaceForUser } from "../../../lib/team-store";
 import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
+import {
+  LeadsDeleteSchema,
+  LeadsPatchSchema,
+  LeadsPostSchema,
+  parseJsonWithSchema,
+} from "../../../lib/validation-schemas";
 
 async function handleGet(request: NextRequest) {
   try {
@@ -125,16 +131,9 @@ async function handlePatch(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      leadId?: unknown;
-      leadIds?: unknown;
-      crmStage?: unknown;
-      crmNotes?: unknown;
-      followUpAt?: unknown;
-      lastCallOutcome?: unknown;
-      logCall?: unknown;
-      markReplyRead?: unknown;
-    };
+    const parsedPatch = await parseJsonWithSchema(request, LeadsPatchSchema);
+    if (!parsedPatch.ok) return parsedPatch.response;
+    const body = parsedPatch.data;
 
     const rawIds: unknown[] = Array.isArray(body.leadIds)
       ? body.leadIds
@@ -237,11 +236,13 @@ async function handleDelete(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      leadId?: unknown;
-      leadIds?: unknown;
-    };
     const queryLeadId = request.nextUrl.searchParams.get("leadId");
+    let body: { leadId?: string; leadIds?: string[] } = {};
+    if (!queryLeadId) {
+      const parsedDelete = await parseJsonWithSchema(request, LeadsDeleteSchema);
+      if (!parsedDelete.ok) return parsedDelete.response;
+      body = parsedDelete.data;
+    }
     const rawIds: unknown[] = Array.isArray(body.leadIds)
       ? body.leadIds
       : body.leadId !== undefined
@@ -303,13 +304,11 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      action?: unknown;
-      leadIds?: unknown;
-    };
-    if (body.action !== "restore") {
-      return NextResponse.json({ error: "Unsupported leads action." }, { status: 400 });
-    }
+    const parsedPost = await parseJsonWithSchema(request, LeadsPostSchema, {
+      fallbackMessage: "Provide action='restore' and valid leadIds.",
+    });
+    if (!parsedPost.ok) return parsedPost.response;
+    const body = parsedPost.data;
     const rawIds: unknown[] = Array.isArray(body.leadIds) ? body.leadIds : [];
     const validIds = [...new Set(rawIds.filter(isValidLeadId).map((id) => id.trim()))];
     if (!validIds.length || validIds.length > MAX_DELETE_BATCH_SIZE) {

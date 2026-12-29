@@ -1,0 +1,146 @@
+import type { z } from "zod";
+
+export { z } from "zod";
+
+export declare function validatePayloadWithSchema<T extends z.ZodTypeAny>(
+  raw: unknown,
+  schema: T,
+  options?: { fallbackMessage?: string },
+):
+  | { ok: true; data: z.infer<T> }
+  | { ok: false; message: string; fieldErrors: Record<string, string> };
+
+export declare const ContactFormSchema: z.ZodType<{
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+}>;
+export declare const SendMailSchema: z.ZodType<{
+  email: string;
+  type: "reset" | "verify";
+}>;
+export declare const CredentialsActionSchema: z.ZodType<{
+  action: "change_password" | "change_email";
+  newPassword?: string;
+  newEmail?: string;
+  twoFactorCode?: string;
+}>;
+export declare const TwoFactorPostSchema: z.ZodType<{
+  action: string;
+  code?: string;
+  [key: string]: unknown;
+}>;
+export declare const PhoneOtpSchema: z.ZodType<{
+  phoneNumber: string | number;
+}>;
+export declare const RazorpayOrderSchema: z.ZodType<{
+  amount: number;
+  couponCode?: string;
+}>;
+export declare const RazorpayVerifySchema: z.ZodType<{
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}>;
+export declare const CouponRedeemSchema: z.ZodType<{
+  code: string;
+}>;
+export declare const ReferralApplySchema: z.ZodType<{
+  code: string;
+}>;
+export declare const ProfileUpdateSchema: z.ZodType<{
+  displayName?: string;
+  businessName?: string | null;
+  photoUrl?: string | null;
+  billingCompany?: string | null;
+  gstin?: string | null;
+  billingAddress?: string | null;
+}>;
+export declare const LeadPurchaseSchema: z.ZodType<{
+  leadId: string;
+}>;
+export declare const LeadExportPostSchema: z.ZodType<{
+  leadIds?: string[];
+}>;
+export declare const LeadsPatchSchema: z.ZodType<{
+  leadId?: string;
+  leadIds?: string[];
+  crmStage?: string;
+  crmNotes?: string | null;
+  followUpAt?: string | null;
+  lastCallOutcome?: string | null;
+  logCall?: boolean;
+  markReplyRead?: boolean;
+}>;
+export declare const LeadsDeleteSchema: z.ZodType<{
+  leadId?: string;
+  leadIds?: string[];
+}>;
+export declare const LeadsPostSchema: z.ZodType<{
+  action: "restore";
+  leadIds: string[];
+}>;
+export declare const DiscoveryStartSchema: z.ZodType<{
+  category?: string;
+  city?: string;
+  limit: number;
+  mode?: "manual" | "auto" | "configured";
+  autoSave?: boolean;
+  idempotencyKey?: string;
+}>;
+export declare const AutomationSettingsSchema: z.ZodType<{
+  enabled?: boolean;
+  autoContact?: boolean;
+  random?: boolean;
+  dailyLimit: number;
+  category?: string;
+  city?: string;
+  [key: string]: unknown;
+}>;
+export declare const ClientErrorPostSchema: z.ZodType<{
+  message: string;
+  stack?: string;
+  route?: string;
+  severity?: "error" | "warn" | "critical";
+  version?: string;
+}>;
+export declare const ClientErrorPatchSchema: z.ZodType<{
+  fingerprint: string;
+  resolved?: boolean;
+}>;
+export declare const PushTokenSchema: z.ZodType<{
+  token: string;
+}>;
+export declare const PopupDismissSchema: z.ZodType<{
+  popupId: string;
+}>;
+export declare const MaintenanceUpdateSchema: z.ZodType<{
+  fullWebsite?: boolean;
+  blockLogin?: boolean;
+  blockDashboard?: boolean;
+  blockNewUsers?: boolean;
+  message?: string;
+}>;
+export declare const InstagramFollowSchema: z.ZodType<{
+  leadId: string;
+  idempotencyKey: string;
+}>;
+export declare const GoogleMessagesAuthSchema: z.ZodType<{
+  email?: string;
+  password?: string;
+  code?: string;
+  reset?: boolean;
+}>;
+export declare const OutreachQueuePostSchema: z.ZodType<{
+  action?: "pause" | "resume" | "cancel_queued" | "update_window";
+  respectSendWindow?: boolean;
+  sendWindowStartHour?: number;
+  sendWindowEndHour?: number;
+  [key: string]: unknown;
+}>;
+export declare const AdminActionSchema: z.ZodType<{
+  action: string;
+  [key: string]: unknown;
+}>;
+export declare const GenericObjectBodySchema: z.ZodType<Record<string, unknown>>;

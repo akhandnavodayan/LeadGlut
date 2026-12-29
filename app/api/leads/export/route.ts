@@ -7,6 +7,7 @@ import { listSavedLeadsWithFallback } from "../../../../lib/leads-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { withApiRoute } from "../../../../lib/api-route";
+import { LeadExportPostSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -84,10 +85,9 @@ export const GET = withApiRoute("/api/leads/export", handleGet);
 
 async function handlePost(request: NextRequest) {
   try {
-    const body = (await request.json().catch(() => ({}))) as { leadIds?: unknown };
-    const leadIds = Array.isArray(body.leadIds)
-      ? body.leadIds.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 500)
-      : undefined;
+    const parsedBody = await parseJsonWithSchema(request, LeadExportPostSchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const leadIds = parsedBody.data.leadIds;
     return await buildCsvResponse(request, leadIds);
   } catch (error) {
     const resolved = resolveApiError(error, "Could not export leads.");

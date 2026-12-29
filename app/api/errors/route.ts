@@ -5,6 +5,7 @@ import { listErrorEvents, resolveErrorEvent, trackErrorEvent } from "../../../li
 import { enforceRateLimit } from "../../../lib/rate-limit";
 import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
+import { ClientErrorPatchSchema, ClientErrorPostSchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -52,26 +53,18 @@ async function handlePost(request: NextRequest) {
     );
   }
 
-  const body = (await request.json().catch(() => null)) as {
-    message?: unknown;
-    stack?: unknown;
-    route?: unknown;
-    severity?: unknown;
-    version?: unknown;
-  } | null;
-
-  const message = typeof body?.message === "string" ? body.message.trim() : "";
-  if (!message) {
-    return NextResponse.json({ ok: false }, { status: 400 });
-  }
+  const parsedBody = await parseJsonWithSchema(request, ClientErrorPostSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const body = parsedBody.data;
+  const message = body.message;
 
   const fingerprint = await trackErrorEvent({
     source: "client",
-    severity: body?.severity === "critical" || body?.severity === "warn" ? body.severity : "error",
+    severity: body.severity ?? "error",
     message,
-    stack: typeof body?.stack === "string" ? body.stack : "",
-    route: typeof body?.route === "string" ? body.route : "/",
-    version: typeof body?.version === "string" ? body.version : undefined,
+    stack: body.stack ?? "",
+    route: body.route ?? "/",
+    version: body.version,
     statusCode: 500,
   });
 
@@ -83,15 +76,12 @@ export const POST = withApiRoute("/api/errors", handlePost);
 async function handlePatch(request: NextRequest) {
   try {
     await requireAdmin(request);
-    const body = (await request.json().catch(() => null)) as {
-      fingerprint?: unknown;
-      resolved?: unknown;
-    } | null;
-    const fingerprint = typeof body?.fingerprint === "string" ? body.fingerprint.trim() : "";
-    if (!fingerprint) {
-      return NextResponse.json({ error: "Fingerprint is required." }, { status: 400 });
-    }
-    const updated = await resolveErrorEvent(fingerprint, body?.resolved !== false);
+    const parsedPatch = await parseJsonWithSchema(request, ClientErrorPatchSchema, {
+      fallbackMessage: "Fingerprint is required.",
+    });
+    if (!parsedPatch.ok) return parsedPatch.response;
+    const { fingerprint, resolved } = parsedPatch.data;
+    const updated = await resolveErrorEvent(fingerprint, resolved !== false);
     if (!updated) {
       return NextResponse.json({ error: "Error event not found." }, { status: 404 });
     }

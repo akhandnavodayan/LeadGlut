@@ -29,6 +29,7 @@ import {
 } from "../../../lib/wallet-ledger";
 import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
+import { AdminActionSchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 
 type AdminAction =
   | { action: "updateSettings"; welcomeBonus?: number; leadPrice?: number }
@@ -556,10 +557,11 @@ async function handlePost(request: NextRequest) {
         { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
-    const body = (await request.json().catch(() => null)) as AdminAction | null;
-    if (!body || typeof body !== "object") {
-      throw new Error("Invalid admin request payload.");
-    }
+    const parsedBody = await parseJsonWithSchema(request, AdminActionSchema, {
+      fallbackMessage: "Invalid admin request payload.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data as AdminAction;
     const { db, messaging } = adminServices();
     const now = new Date();
 

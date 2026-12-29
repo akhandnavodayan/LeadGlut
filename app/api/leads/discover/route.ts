@@ -16,6 +16,7 @@ import {
   reserveDiscoverySearch,
 } from "../../../../lib/wallet-ledger";
 import { withApiRoute } from "../../../../lib/api-route";
+import { DiscoveryStartSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -200,7 +201,9 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = await request.json().catch(() => ({})) as {
+    const parsedBody = await parseJsonWithSchema(request, DiscoveryStartSchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data as {
       category?: string;
       city?: string;
       limit?: number;

@@ -16,6 +16,7 @@ import {
 } from "../../../lib/templates-store";
 import { parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
+import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -98,7 +99,9 @@ export const GET = withApiRoute("/api/sequences", handleGet);
 
 async function handlePost(request: NextRequest) {
   try {
-    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const parsedBody = await parseJsonWithSchema(request, GenericObjectBodySchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data as Record<string, unknown>;
 
     // Internal worker dispatch hook for automated email fallbacks / multi-day sequences
     if (body.action === "dispatch_followup_email") {

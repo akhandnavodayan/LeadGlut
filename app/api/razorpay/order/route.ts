@@ -19,16 +19,16 @@ import { reserveWalletOrder } from "../../../../lib/wallet-ledger";
 import { runWithTimeout } from "../../../../lib/timeout";
 import { withSpan } from "../../../../lib/telemetry";
 import { withApiRoute } from "../../../../lib/api-route";
+import { parseJsonWithSchema, RazorpayOrderSchema } from "../../../../lib/validation-schemas";
 
 async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
-    const body = (await request.json().catch(() => null)) as { amount?: number; couponCode?: string } | null;
-    const amount = body?.amount;
-    const couponCode = body?.couponCode;
-    if (!Number.isInteger(amount) || !amount || amount < 100 || amount > 10000) {
-      return NextResponse.json({ error: "Recharge must be between ₹100 and ₹10,000." }, { status: 400 });
-    }
+    const parsedBody = await parseJsonWithSchema(request, RazorpayOrderSchema, {
+      fallbackMessage: "Recharge must be between ₹100 and ₹10,000.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const { amount, couponCode } = parsedBody.data;
 
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);

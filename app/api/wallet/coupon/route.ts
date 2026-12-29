@@ -16,6 +16,7 @@ import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/te
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { redeemLead100Coupon } from "../../../../lib/wallet-ledger";
 import { withApiRoute } from "../../../../lib/api-route";
+import { CouponRedeemSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 
 async function handlePost(request: NextRequest) {
   let user: Awaited<ReturnType<typeof requireUser>>;
@@ -46,13 +47,11 @@ async function handlePost(request: NextRequest) {
         { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
       );
     }
-    const body = await request.json().catch(() => ({})) as { code?: string };
-    const normalizedCode = typeof body.code === "string"
-      ? body.code.trim().toUpperCase()
-      : "";
-    if (!normalizedCode) {
-      return NextResponse.json({ error: "Enter a coupon code." }, { status: 400 });
-    }
+    const parsedBody = await parseJsonWithSchema(request, CouponRedeemSchema, {
+      fallbackMessage: "Enter a coupon code.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const normalizedCode = parsedBody.data.code.toUpperCase();
 
     if (normalizedCode === "LEAD100") {
       const email = canonicalEmail(user.email);

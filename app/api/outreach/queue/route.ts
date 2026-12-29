@@ -12,6 +12,7 @@ import {
 } from "../../../../lib/templates-store";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { withApiRoute } from "../../../../lib/api-route";
+import { OutreachQueuePostSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 import { paginateItems, parsePaginationParams } from "../../../../lib/pagination";
 
 export const runtime = "nodejs";
@@ -144,7 +145,9 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as { action?: unknown };
+    const parsedBody = await parseJsonWithSchema(request, OutreachQueuePostSchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data as { action?: unknown };
     const action = typeof body.action === "string" ? body.action.trim().toLowerCase() : "";
     const ownerUid = workspace.workspaceOwnerUid;
     const now = new Date();

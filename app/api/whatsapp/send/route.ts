@@ -17,6 +17,7 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { withApiRoute } from "../../../../lib/api-route";
+import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 import { traceFetch } from "../../../../lib/telemetry";
 
 type WorkerWhatsAppResponse = {
@@ -165,7 +166,9 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
+    const parsedBody = await parseJsonWithSchema(request, GenericObjectBodySchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data as {
       message?: string;
       leadId?: string;
       idempotencyKey?: string;

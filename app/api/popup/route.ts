@@ -10,6 +10,7 @@ import { adminServices } from "../../../lib/firebase-admin";
 import { tryMongoCollection } from "../../../lib/mongo-client";
 import { enforceRateLimit } from "../../../lib/rate-limit";
 import { withApiRoute } from "../../../lib/api-route";
+import { parseJsonWithSchema, PopupDismissSchema } from "../../../lib/validation-schemas";
 
 async function handleGet(request: NextRequest) {
   try {
@@ -88,8 +89,11 @@ async function handlePost(request: NextRequest) {
         { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
-    const body = (await request.json().catch(() => null)) as { popupId?: string } | null;
-    if (!body?.popupId) return NextResponse.json({ error: "Popup id is required." }, { status: 400 });
+    const parsedBody = await parseJsonWithSchema(request, PopupDismissSchema, {
+      fallbackMessage: "Popup id is required.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const now = new Date();
     const dismissalsCol = await tryMongoCollection("popup_dismissals");
     if (dismissalsCol) {

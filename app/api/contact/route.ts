@@ -3,6 +3,7 @@ import { isQuotaExceededError, resolveApiError } from "../../../lib/api-errors";
 import { adminServices } from "../../../lib/firebase-admin";
 import { tryMongoCollection } from "../../../lib/mongo-client";
 import { enforceRateLimit } from "../../../lib/rate-limit";
+import { ContactFormSchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 import { withApiRoute } from "../../../lib/api-route";
 
 async function handlePost(request: NextRequest) {
@@ -17,17 +18,11 @@ async function handlePost(request: NextRequest) {
     );
   }
   try {
-    const body = (await request.json().catch(() => null)) as { name?: string; email?: string; subject?: string; message?: string } | null;
-    if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Please complete all fields with a valid email address." }, { status: 400 });
-    }
-    const name = String(body.name || "").trim().slice(0, 100);
-    const email = String(body.email || "").trim().toLowerCase().slice(0, 254);
-    const subject = String(body.subject || "").trim().slice(0, 160);
-    const message = String(body.message || "").trim().slice(0, 4000);
-    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !subject || !message) {
-      return NextResponse.json({ error: "Please complete all fields with a valid email address." }, { status: 400 });
-    }
+    const parsedBody = await parseJsonWithSchema(request, ContactFormSchema, {
+      fallbackMessage: "Please complete all fields with a valid email address.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const { name, email, subject, message } = parsedBody.data;
     const payload = {
       name,
       email,

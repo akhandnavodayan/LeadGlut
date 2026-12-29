@@ -4,6 +4,7 @@ import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-error
 import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { withApiRoute } from "../../../../lib/api-route";
+import { parseJsonWithSchema, PushTokenSchema } from "../../../../lib/validation-schemas";
 
 async function handlePost(request: NextRequest) {
   try {
@@ -15,11 +16,11 @@ async function handlePost(request: NextRequest) {
         { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
-    const body = (await request.json().catch(() => ({}))) as { token?: string };
-    const token = String(body?.token || "").trim();
-    if (token.length < 20 || token.length > 4096) {
-      return NextResponse.json({ error: "Invalid notification token." }, { status: 400 });
-    }
+    const parsedBody = await parseJsonWithSchema(request, PushTokenSchema, {
+      fallbackMessage: "Invalid notification token.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const token = parsedBody.data.token;
     const tokenId = Buffer.from(token).toString("base64url").slice(0, 100);
     try {
       await adminServices().db.collection("users").doc(user.uid).collection("pushTokens").doc(tokenId).set({

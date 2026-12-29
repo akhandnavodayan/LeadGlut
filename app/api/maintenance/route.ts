@@ -11,6 +11,7 @@ import { tryMongoCollection } from "../../../lib/mongo-client";
 import { enforceRateLimit, extractClientIp } from "../../../lib/rate-limit";
 import { invalidateCachePrefix } from "../../../lib/ttl-cache";
 import { withApiRoute } from "../../../lib/api-route";
+import { MaintenanceUpdateSchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 
 export type MaintenanceSettings = {
   fullWebsite: boolean;
@@ -119,10 +120,11 @@ async function handlePost(request: NextRequest) {
         { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
-    const body = (await request.json().catch(() => null)) as Partial<MaintenanceSettings> | null;
-    if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid maintenance settings payload." }, { status: 400 });
-    }
+    const parsedBody = await parseJsonWithSchema(request, MaintenanceUpdateSchema, {
+      fallbackMessage: "Invalid maintenance settings payload.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const maintenance: MaintenanceSettings = {
       fullWebsite: Boolean(body.fullWebsite),
       blockLogin: Boolean(body.blockLogin),

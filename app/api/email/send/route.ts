@@ -22,6 +22,7 @@ import {
 } from "../../../../lib/outreach-store";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { withApiRoute } from "../../../../lib/api-route";
+import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -133,7 +134,9 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const parsedBody = await parseJsonWithSchema(request, GenericObjectBodySchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data as Record<string, unknown>;
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
     const ownerUid = workspace.workspaceOwnerUid;

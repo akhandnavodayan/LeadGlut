@@ -6,6 +6,7 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { loadMongoWalletAccount, syncWalletAccountToMongo } from "../../../../lib/wallet-mongo";
 import { withApiRoute } from "../../../../lib/api-route";
+import { AutomationSettingsSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 
 const defaults = {
   enabled: false,
@@ -94,7 +95,9 @@ async function handlePost(request: NextRequest) {
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
     assertWorkspaceRole(workspace, ["owner", "manager"], "update auto-lead discovery rules");
-    const body = await request.json().catch(() => ({})) as Partial<typeof defaults>;
+    const parsedBody = await parseJsonWithSchema(request, AutomationSettingsSchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data as Partial<typeof defaults>;
     const dailyLimit = Number(body.dailyLimit);
     if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 20) {
       return NextResponse.json({ error: "Auto leads are limited to a maximum of 20 per day." }, { status: 400 });

@@ -35,6 +35,7 @@ import {
   validateSmsIntegrationInput,
 } from "../../../lib/sms-integration";
 import { withApiRoute } from "../../../lib/api-route";
+import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -160,7 +161,9 @@ async function handlePost(request: NextRequest) {
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
     assertWorkspaceRole(workspace, ["owner"], "modify workspace integrations");
-    const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+    const parsedBody = await parseJsonWithSchema(request, GenericObjectBodySchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data as Record<string, unknown>;
     const provider = typeof body.provider === "string" ? body.provider.trim().toLowerCase() : "";
     const now = new Date();
 

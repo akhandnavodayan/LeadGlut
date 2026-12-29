@@ -14,6 +14,7 @@ import { normalizePhoneToE164 } from "../../../../../lib/phone-identity";
 import { loadMongoWalletAccount, syncWalletAccountToMongo } from "../../../../../lib/wallet-mongo";
 import { runWithTimeout } from "../../../../../lib/timeout";
 import { withApiRoute } from "../../../../../lib/api-route";
+import { parseJsonWithSchema, PhoneOtpSchema } from "../../../../../lib/validation-schemas";
 
 async function handlePost(request: NextRequest) {
   try {
@@ -22,8 +23,11 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json({ error: "Verify your email before verifying a phone number." }, { status: 403 });
     }
 
-    const body = (await request.json().catch(() => null)) as { phoneNumber?: unknown } | null;
-    const phoneE164 = normalizePhoneToE164(body?.phoneNumber);
+    const parsedBody = await parseJsonWithSchema(request, PhoneOtpSchema, {
+      fallbackMessage: "Enter a valid Indian mobile number.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const phoneE164 = normalizePhoneToE164(parsedBody.data.phoneNumber);
     if (!phoneE164) {
       return NextResponse.json({ error: "Enter a valid Indian mobile number." }, { status: 400 });
     }

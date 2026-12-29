@@ -16,6 +16,7 @@ import {
   validateProfilePhotoUrl,
 } from "../../../lib/profile-store";
 import { withApiRoute } from "../../../lib/api-route";
+import { parseJsonWithSchema, ProfileUpdateSchema } from "../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -58,14 +59,9 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      displayName?: unknown;
-      businessName?: unknown;
-      photoUrl?: unknown;
-      billingCompany?: unknown;
-      gstin?: unknown;
-      billingAddress?: unknown;
-    };
+    const parsedBody = await parseJsonWithSchema(request, ProfileUpdateSchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const displayName = validateProfileDisplayName(body.displayName);
     const businessName = validateBusinessName(body.businessName);
     const photoUrl = validateProfilePhotoUrl(body.photoUrl);

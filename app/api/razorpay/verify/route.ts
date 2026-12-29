@@ -13,6 +13,7 @@ import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
 import { runWithTimeout } from "../../../../lib/timeout";
 import { withSpan } from "../../../../lib/telemetry";
 import { withApiRoute } from "../../../../lib/api-route";
+import { parseJsonWithSchema, RazorpayVerifySchema } from "../../../../lib/validation-schemas";
 
 async function handlePost(request: NextRequest) {
   try {
@@ -40,27 +41,14 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => null)) as {
-      razorpay_order_id?: string;
-      razorpay_payment_id?: string;
-      razorpay_signature?: string;
-    } | null;
-    if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Incomplete payment verification request." }, { status: 400 });
-    }
-    const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = body;
+    const parsedBody = await parseJsonWithSchema(request, RazorpayVerifySchema, {
+      fallbackMessage: "Incomplete payment verification request.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = parsedBody.data;
     const secret = process.env.RAZORPAY_KEY_SECRET;
     const keyId = process.env.RAZORPAY_KEY_ID;
-    if (
-      !secret ||
-      !keyId ||
-      typeof orderId !== "string" ||
-      typeof paymentId !== "string" ||
-      typeof signature !== "string" ||
-      orderId.length > 200 ||
-      paymentId.length > 200 ||
-      !/^[a-f\d]{64}$/i.test(signature)
-    ) {
+    if (!secret || !keyId) {
       return NextResponse.json({ error: "Incomplete payment verification request." }, { status: 400 });
     }
 

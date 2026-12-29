@@ -8,6 +8,7 @@ import { isTimeoutError, runWithTimeout } from "../../../../lib/timeout";
 import { escapeHtml, safeHttpUrl } from "../../../../lib/html-escape";
 import { logger } from "../../../../lib/structured-logger";
 import { withApiRoute } from "../../../../lib/api-route";
+import { parseJsonWithSchema, SendMailSchema } from "../../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -45,33 +46,11 @@ async function handlePost(request: NextRequest) {
     }
   }
 
-  let email = "";
-  let type: unknown;
-  try {
-    const body: unknown = await request.json();
-    if (body && typeof body === "object") {
-      if ("email" in body && typeof body.email === "string") {
-        email = body.email.trim().toLowerCase();
-      }
-      if ("type" in body) type = body.type;
-    }
-  } catch {
-    return NextResponse.json(
-      { error: "A valid email address and message type are required." },
-      { status: 400 },
-    );
-  }
-
-  if (
-    email.length > 254 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-    (type !== "reset" && type !== "verify")
-  ) {
-    return NextResponse.json(
-      { error: "A valid email address and message type are required." },
-      { status: 400 },
-    );
-  }
+  const parsedMailBody = await parseJsonWithSchema(request, SendMailSchema, {
+    fallbackMessage: "A valid email address and message type are required.",
+  });
+  if (!parsedMailBody.ok) return parsedMailBody.response;
+  const { email, type } = parsedMailBody.data;
 
   const password = process.env.ZOHO_APP_PASSWORD;
   if (!password) {

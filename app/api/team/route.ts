@@ -14,6 +14,7 @@ import {
 } from "../../../lib/team-store";
 import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
+import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -71,7 +72,9 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
+    const parsedBody = await parseJsonWithSchema(request, GenericObjectBodySchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data as {
       action?: unknown;
       email?: unknown;
       name?: unknown;

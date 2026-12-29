@@ -22,6 +22,7 @@ import {
 import { syncWalletAccountToMongo } from "../../../../lib/wallet-mongo";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { withApiRoute } from "../../../../lib/api-route";
+import { CredentialsActionSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -86,16 +87,12 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      action?: unknown;
-      newPassword?: unknown;
-      newEmail?: unknown;
-      twoFactorCode?: unknown;
-    };
-    const action = typeof body.action === "string" ? body.action.trim() : "";
-    if (action !== "change_password" && action !== "change_email") {
-      return NextResponse.json({ error: "Unsupported account security action." }, { status: 400 });
-    }
+    const parsedBody = await parseJsonWithSchema(request, CredentialsActionSchema, {
+      fallbackMessage: "Unsupported account security action.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
+    const action = body.action;
 
     // 1. Always enforce fresh login / recent password or Google re-authentication
     const authTime = Number(user.auth_time || 0);

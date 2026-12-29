@@ -15,6 +15,7 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 import { normalizeInstagramHandle } from "../../../../lib/client-email";
 import { withApiRoute } from "../../../../lib/api-route";
+import { InstagramFollowSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 import { traceFetch } from "../../../../lib/telemetry";
 
 export const runtime = "nodejs";
@@ -205,19 +206,13 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      leadId?: string;
-      idempotencyKey?: string;
-    };
-    const leadId = typeof body.leadId === "string" ? body.leadId.trim() : "";
-    if (!leadId || leadId.length > 1500 || leadId.includes("/")) {
+    const parsedBody = await parseJsonWithSchema(request, InstagramFollowSchema, {
+      fallbackMessage: "A valid purchased leadId and idempotencyKey are required.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const { leadId, idempotencyKey } = parsedBody.data;
+    if (leadId.includes("/")) {
       return NextResponse.json({ error: "A purchased lead is required." }, { status: 400 });
-    }
-    if (
-      typeof body.idempotencyKey !== "string" ||
-      !/^[A-Za-z0-9._:-]{8,128}$/.test(body.idempotencyKey)
-    ) {
-      return NextResponse.json({ error: "A valid idempotency key is required." }, { status: 400 });
     }
 
     const [ownership, integrations] = await Promise.all([
@@ -261,7 +256,7 @@ async function handlePost(request: NextRequest) {
         userId: user.uid,
         leadId,
         target: normalizedTarget.handle,
-        idempotencyKey: body.idempotencyKey,
+        idempotencyKey,
       }),
     });
 

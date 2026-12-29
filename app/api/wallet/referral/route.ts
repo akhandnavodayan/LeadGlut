@@ -7,6 +7,7 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { applyReferralCodeForUser, getReferralSummary } from "../../../../lib/referral-store";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { withApiRoute } from "../../../../lib/api-route";
+import { parseJsonWithSchema, ReferralApplySchema } from "../../../../lib/validation-schemas";
 
 export const runtime = "nodejs";
 
@@ -42,12 +43,15 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as { code?: unknown };
+    const parsedBody = await parseJsonWithSchema(request, ReferralApplySchema, {
+      fallbackMessage: "Enter a valid referral code.",
+    });
+    if (!parsedBody.ok) return parsedBody.response;
     const result = await applyReferralCodeForUser({
       uid: user.uid,
       email: user.email,
       emailVerified: user.email_verified === true,
-      rawCode: body.code,
+      rawCode: parsedBody.data.code,
     });
     const summary = await getReferralSummary(user.uid);
     return NextResponse.json({ ...result, summary }, { headers: { "Cache-Control": "no-store" } });
