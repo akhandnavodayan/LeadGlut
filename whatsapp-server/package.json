@@ -13,8 +13,8 @@
     "@sparticuz/chromium": "^153.0.0",
     "express": "^4.21.2",
     "express-rate-limit": "^8.7.5",
-    "firebase-admin": "^13.5.0",
-    "mongoose": "^8.24.8",
+    "firebase-admin": "14.7.0",
+    "mongoose": "9.13.7",
     "qrcode": "^1.5.4",
     "whatsapp-web.js": "https://codeload.github.com/wwebjs/whatsapp-web.js/tar.gz/1780711a1c86dfeca7c5ba6a66f950eac93dde28",
     "wwebjs-mongo": "^1.1.0"
