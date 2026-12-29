@@ -14,7 +14,8 @@
     "db:restore-test": "node scripts/restore-backup-test.mjs",
     "db:audit-indexes": "node scripts/audit-db-indexes.mjs",
     "db:migrate": "node scripts/run-migrations.mjs",
-    "report:nightly": "node scripts/generate-nightly-reports.mjs"
+    "report:nightly": "node scripts/generate-nightly-reports.mjs",
+    "test:load-staging": "node scripts/load-test-staging.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1160.0",
