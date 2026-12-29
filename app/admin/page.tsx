@@ -727,7 +727,13 @@ export default function AdminPage() {
         </div>
         <div className="admin-header-actions">
           <ThemeToggleButton className="icon-button" />
-          <button className="text-button" onClick={() => signOut(auth)}>
+          <button
+            className="text-button"
+            onClick={() => {
+              void fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => undefined);
+              void signOut(auth);
+            }}
+          >
             Sign out
           </button>
         </div>

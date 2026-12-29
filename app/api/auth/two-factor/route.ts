@@ -294,7 +294,13 @@ export async function POST(request: NextRequest) {
         { enabled: false, verified: true, message: "Two-factor authentication disabled." },
         { headers: { "Cache-Control": "no-store" } },
       );
-      res.cookies.delete(TWO_FACTOR_COOKIE_NAME);
+      res.cookies.set(TWO_FACTOR_COOKIE_NAME, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 0,
+      });
       return res;
     }
 

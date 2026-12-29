@@ -651,6 +651,7 @@ export default function Home() {
   const handleGlobalSignOut = async () => {
     setSignOutConfirmOpen(false);
     pendingVerificationRef.current = false;
+    await fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => undefined);
     await firebaseSignOut(auth);
     setAuthUid(null);
     setBlockedAccount(null);

@@ -1834,6 +1834,7 @@ export default function DashboardClient({
       }
     }
     setPhonePopupOpen(false);
+    await fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => undefined);
     await firebaseSignOut(auth);
     setBusinessName("");
     setBusinessNameInput("");
