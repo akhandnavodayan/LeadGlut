@@ -28,7 +28,7 @@ import {
 import { processDiscoveryJob } from "./discovery-runner.mjs";
 
 const { isQuotaExceededError, markFirestoreQuotaExceeded } = apiErrorsModule;
-const { isMongoConfigured } = mongoClientModule;
+const { closeMongoClient, isMongoConfigured } = mongoClientModule;
 
 function firebaseApp() {
   if (getApps().length) return getApps()[0];
@@ -96,6 +96,8 @@ async function run() {
       clearInterval(heartbeat);
     }
   }
+  console.info(`Lead discovery worker ${workerId} drained active work; closing DB connection.`);
+  await closeMongoClient();
 }
 
 process.on("SIGTERM", () => { stopping = true; });

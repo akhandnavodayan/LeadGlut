@@ -10,6 +10,7 @@ import {
   withSpan,
 } from "./telemetry";
 import { recordRouteLatency } from "./latency-monitor";
+import { beginTrackedRequest, isShuttingDown } from "./graceful-shutdown";
 
 initOpenTelemetry(process.env.OTEL_SERVICE_NAME || "leadglut-web");
 
@@ -42,6 +43,16 @@ export function withApiRoute<TArgs extends unknown[]>(
     const parentContext = extractParentContext(maybeRequest);
 
     return runWithRequestContext({ requestId, route, method }, async () => {
+      if (isShuttingDown() && !route.startsWith("/api/health")) {
+        return attachTraceHeaders(
+          NextResponse.json(
+            { error: "Server is restarting gracefully. Please try again in a moment." },
+            { status: 503, headers: { "Retry-After": "3", Connection: "close", "Cache-Control": "no-store" } },
+          ),
+          requestId,
+        );
+      }
+      const endTracked = beginTrackedRequest();
       let activeTraceId = "";
       try {
         const response = await withSpan(
@@ -80,6 +91,8 @@ export function withApiRoute<TArgs extends unknown[]>(
           { status: 500, headers: { "Cache-Control": "no-store" } },
         );
         return attachTraceHeaders(fallback, requestId, activeTraceId);
+      } finally {
+        endTracked();
       }
     });
   };

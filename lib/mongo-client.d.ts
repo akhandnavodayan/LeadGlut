@@ -9,6 +9,7 @@ export declare class MongoStoreError extends Error {
 export function isMongoConfigured(): boolean;
 export function isMongoUnavailableError(error: unknown): boolean;
 export function resetMongoClientCache(): void;
+export function closeMongoClient(): Promise<void>;
 export function ensureMongoIndexes(db: Db): Promise<void>;
 export function mongoDb(): Promise<Db>;
 export function mongoCollection<T extends Document = Document>(name: string): Promise<Collection<T>>;
