@@ -1,4 +1,5 @@
 export const TWO_FACTOR_COOKIE_NAME: string;
+export const TWO_FACTOR_REFRESH_COOKIE_NAME: string;
 export const TWO_FACTOR_TTL_SECONDS: number;
 export const RECENT_AUTH_WINDOW_SECONDS: number;
 
@@ -45,3 +46,37 @@ export function getUserTwoFactorRecord(uid: string): Promise<{
 export function isTwoFactorEnabledForUser(uid: string): Promise<boolean>;
 export function encryptTwoFactorSecret(secret: string): string;
 export function decryptTwoFactorSecret(payload: string): string;
+export function issueRotatingSessionToken(params: {
+  uid: string;
+  sessionsCol: {
+    updateOne: (filter: Record<string, unknown>, update: Record<string, unknown>, options?: Record<string, unknown>) => Promise<unknown>;
+  } | null;
+  now?: Date;
+}): Promise<{ familyId: string; cookieValue: string; expiresAt: Date } | null>;
+export function rotateRefreshSessionToken(params: {
+  cookieValue: string | undefined;
+  expectedUid?: string | null;
+  sessionsCol: {
+    findOne: (filter: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
+    updateOne: (filter: Record<string, unknown>, update: Record<string, unknown>, options?: Record<string, unknown>) => Promise<unknown>;
+  } | null;
+  auth?: { revokeRefreshTokens?: (uid: string) => Promise<void> } | null;
+  now?: Date;
+}): Promise<{
+  ok: boolean;
+  uid?: string;
+  familyId?: string;
+  cookieValue?: string;
+  expiresAt?: Date;
+  reuseDetected?: boolean;
+  status?: number;
+  code?: string;
+  error?: string;
+}>;
+export function revokeSessionTokenFamily(params: {
+  cookieValue: string | undefined;
+  sessionsCol: {
+    updateOne: (filter: Record<string, unknown>, update: Record<string, unknown>) => Promise<unknown>;
+  } | null;
+  now?: Date;
+}): Promise<boolean>;

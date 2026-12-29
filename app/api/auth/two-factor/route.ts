@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import QRCode from "qrcode";
+import { adminServices } from "../../../../lib/firebase-admin";
 import { hasValidTwoFactorSession, requireUser } from "../../../../lib/api-auth";
 import { verifySameOriginCsrf } from "../../../../lib/csrf";
 import { resolveApiError } from "../../../../lib/api-errors";
@@ -17,7 +18,10 @@ import {
   generateTotpSecret,
   getUserTwoFactorRecord,
   hashRecoveryCode,
+  issueRotatingSessionToken,
+  rotateRefreshSessionToken,
   TWO_FACTOR_COOKIE_NAME,
+  TWO_FACTOR_REFRESH_COOKIE_NAME,
   TWO_FACTOR_TTL_SECONDS,
   verifyStepUpTwoFactorChallenge,
   verifyTotpCode,
@@ -27,16 +31,35 @@ import { parseJsonWithSchema, TwoFactorPostSchema } from "../../../../lib/valida
 
 export const runtime = "nodejs";
 
-function attachVerifiedCookie(response: NextResponse, uid: string, authTime?: number) {
+async function attachVerifiedCookie(
+  response: NextResponse,
+  uid: string,
+  authTime?: number,
+  options?: { rotateCookieValue?: string; sessionsCol?: Awaited<ReturnType<typeof tryMongoCollection<Record<string, unknown>>>> },
+) {
   const value = createTwoFactorCookieValue(uid, authTime || 0);
-  if (!value) return response;
-  response.cookies.set(TWO_FACTOR_COOKIE_NAME, value, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: TWO_FACTOR_TTL_SECONDS,
-  });
+  if (value) {
+    response.cookies.set(TWO_FACTOR_COOKIE_NAME, value, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: TWO_FACTOR_TTL_SECONDS,
+    });
+  }
+  const rtValue = options?.rotateCookieValue
+    || (options?.sessionsCol
+      ? (await issueRotatingSessionToken({ uid, sessionsCol: options.sessionsCol }).catch(() => null))?.cookieValue
+      : undefined);
+  if (rtValue) {
+    response.cookies.set(TWO_FACTOR_REFRESH_COOKIE_NAME, rtValue, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: TWO_FACTOR_TTL_SECONDS,
+    });
+  }
   return response;
 }
 
@@ -98,6 +121,7 @@ async function handlePost(request: NextRequest) {
     }
     const twoFactorCol = await tryMongoCollection<Record<string, unknown>>("user_two_factor");
     const challengesCol = await tryMongoCollection<Record<string, unknown>>("two_factor_challenges");
+    const sessionsCol = await tryMongoCollection<Record<string, unknown>>("two_factor_sessions");
     if (!twoFactorCol || !challengesCol) {
       return NextResponse.json(
         { error: "Two-factor storage is temporarily unavailable." },
@@ -183,7 +207,7 @@ async function handlePost(request: NextRequest) {
         },
         { headers: { "Cache-Control": "no-store" } },
       );
-      return attachVerifiedCookie(response, user.uid, Number(user.auth_time || 0));
+      return await attachVerifiedCookie(response, user.uid, Number(user.auth_time || 0), { sessionsCol });
     }
 
     if (action === "send_email_otp") {
@@ -244,6 +268,42 @@ async function handlePost(request: NextRequest) {
       );
     }
 
+    if (action === "refresh") {
+      const currentRt = request.cookies.get(TWO_FACTOR_REFRESH_COOKIE_NAME)?.value;
+      const rotated = await rotateRefreshSessionToken({
+        cookieValue: currentRt,
+        expectedUid: user.uid,
+        sessionsCol,
+        auth: adminServices().auth,
+        now,
+      });
+      if (!rotated.ok) {
+        const denied = NextResponse.json(
+          { error: rotated.error || "Session expired.", code: rotated.code || "SESSION_REVOKED" },
+          { status: rotated.status || 401, headers: { "Cache-Control": "no-store" } },
+        );
+        denied.cookies.set(TWO_FACTOR_COOKIE_NAME, "", {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+          path: "/",
+          maxAge: 0,
+        });
+        denied.cookies.set(TWO_FACTOR_REFRESH_COOKIE_NAME, "", {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+          path: "/",
+          maxAge: 0,
+        });
+        return denied;
+      }
+      const res = NextResponse.json({ verified: true, refreshed: true }, { headers: { "Cache-Control": "no-store" } });
+      return await attachVerifiedCookie(res, user.uid, Number(user.auth_time || 0), {
+        rotateCookieValue: rotated.cookieValue,
+      });
+    }
+
     if (action === "verify") {
       const result = await verifyStepUpTwoFactorChallenge({
         uid: user.uid,
@@ -255,7 +315,7 @@ async function handlePost(request: NextRequest) {
       });
       if (!result.required) {
         const res = NextResponse.json({ verified: true });
-        return attachVerifiedCookie(res, user.uid, Number(user.auth_time || 0));
+        return await attachVerifiedCookie(res, user.uid, Number(user.auth_time || 0), { sessionsCol });
       }
       if (result.missingCode) {
         return NextResponse.json({ error: "Enter your 6-digit code or backup code." }, { status: 400 });
@@ -271,7 +331,7 @@ async function handlePost(request: NextRequest) {
         { verified: true, message: "Two-factor verification complete." },
         { headers: { "Cache-Control": "no-store" } },
       );
-      return attachVerifiedCookie(response, user.uid, Number(user.auth_time || 0));
+      return await attachVerifiedCookie(response, user.uid, Number(user.auth_time || 0), { sessionsCol });
     }
 
     if (action === "disable") {
