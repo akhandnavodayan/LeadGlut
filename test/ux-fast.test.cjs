@@ -26,10 +26,12 @@ function contrastRatio(fgHex, bgHex) {
 
 test("#11 Dark mode defaults to system without flash and preserves >= 4.5:1 AA contrast", () => {
   const layoutSrc = fs.readFileSync(path.join(SITE_DIR, "app/layout.tsx"), "utf8");
+  const themeScriptSrc = fs.readFileSync(path.join(SITE_DIR, "lib/theme-script.ts"), "utf8");
   const toggleSrc = fs.readFileSync(path.join(SITE_DIR, "components/ThemeToggle.tsx"), "utf8");
   const cssSrc = fs.readFileSync(path.join(SITE_DIR, "app/globals.css"), "utf8");
 
-  assert.match(layoutSrc, /localStorage\.getItem\('leadglut-theme'\)\s*\|\|\s*'system'/);
+  assert.match(layoutSrc, /THEME_INIT_SCRIPT/);
+  assert.match(themeScriptSrc, /localStorage\.getItem\('leadglut-theme'\)\s*\|\|\s*'system'/);
   assert.match(toggleSrc, /return\s+"system";/);
   assert.match(toggleSrc, /useState<ThemeMode>\("system"\)/);
 

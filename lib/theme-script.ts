@@ -1,0 +1,1 @@
+export const THEME_INIT_SCRIPT = `(function(){try{var m=localStorage.getItem('leadglut-theme')||'system';var d=m==='dark'||(m==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);var t=d?'dark':'light';document.documentElement.setAttribute('data-theme',t);document.documentElement.style.colorScheme=t;}catch(e){}})();`;

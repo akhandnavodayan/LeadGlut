@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
+import { resolveCspHeaderConfig } from "./lib/csp";
 
 function resolveBuildVersion() {
   const fromEnv =
@@ -48,6 +49,7 @@ export default function nextConfig(phase: string): NextConfig {
   }
   const appVersion = resolveBuildVersion();
   const staging = isStagingEnvironment();
+  const csp = resolveCspHeaderConfig(process.env);
 
   return {
     // Isolate dev artifacts so running `next build` never corrupts a running `next dev` manifest
@@ -111,6 +113,7 @@ export default function nextConfig(phase: string): NextConfig {
             { key: "X-Content-Type-Options", value: "nosniff" },
             { key: "X-Frame-Options", value: "SAMEORIGIN" },
             { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+            { key: csp.headerName, value: csp.headerValue },
             ...(staging
               ? [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }]
               : []),
