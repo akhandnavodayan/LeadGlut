@@ -5874,6 +5874,21 @@ body,
   border-color: #5c342f;
 }
 
+/* Long-list offscreen paint skipping while keeping native Tab keyboard & Ctrl+F find-in-page working */
+.saved-lead-row,
+.lead-result,
+.admin-user-row,
+.history-list > div {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 156px;
+}
+
+.saved-lead-row.menu-open,
+.saved-lead-row:focus-within,
+.lead-result:focus-within {
+  content-visibility: visible;
+}
+
 /* Touch & responsive 360px / 768px / 1280px ergonomics */
 @media (max-width: 900px), (pointer: coarse) {
   .dashboard-page .nav-item,
