@@ -93,6 +93,11 @@ import { InlineRetryAlert } from "../components/InlineRetryAlert";
 import { SectionErrorBoundary } from "../components/SectionErrorBoundary";
 import { useDialogEscapeAndFocus } from "../components/useDialogEscapeAndFocus";
 import {
+  clearAllScrollPositions,
+  restoreWindowScroll,
+  saveScrollPosition,
+} from "../lib/scroll-memory";
+import {
   ContactGlyph,
   HeartGlyph,
   HomeGlyph,
@@ -1091,6 +1096,7 @@ export default function DashboardClient({
         savedNav === "Settings")
     ) {
       setActiveNav(savedNav);
+      restoreWindowScroll(`section:${savedNav}`, { fallbackY: 0 });
     }
     let mounted = true;
     let hydratedUid = "";
@@ -1644,9 +1650,37 @@ export default function DashboardClient({
     return () => window.clearInterval(timer);
   }, [onAccountBlocked, onRequireTwoFactor]);
 
+  useEffect(() => {
+    const handlePageHide = () => {
+      saveScrollPosition(`section:${activeNav}`, window.scrollY);
+    };
+    window.addEventListener("pagehide", handlePageHide);
+    return () => window.removeEventListener("pagehide", handlePageHide);
+  }, [activeNav]);
+
+  const openCrmModal = (lead: Lead) => {
+    if (typeof window !== "undefined") {
+      saveScrollPosition("modal:crm", window.scrollY);
+    }
+    setCrmModalLead(lead);
+  };
+
+  const closeCrmModal = (restoreScroll = true) => {
+    setCrmModalLead(null);
+    if (restoreScroll && typeof window !== "undefined") {
+      restoreWindowScroll("modal:crm", { fallbackY: window.scrollY });
+    }
+  };
+
   const changeSection = (section: string) => {
+    if (typeof window !== "undefined") {
+      saveScrollPosition(`section:${activeNav}`, window.scrollY);
+    }
     setActiveNav(section);
     window.localStorage.setItem("leadglut-active-nav", section);
+    if (typeof window !== "undefined") {
+      restoreWindowScroll(`section:${section}`, { fallbackY: 0 });
+    }
     const now = Date.now();
     if (
       ["Overview", "Find leads", "Saved leads"].includes(section) &&
@@ -2036,6 +2070,7 @@ export default function DashboardClient({
     setBusinessName("");
     setBusinessNameInput("");
     window.localStorage.removeItem("leadglut-active-nav");
+    clearAllScrollPositions();
     onSignedOut();
   };
 
@@ -3215,7 +3250,7 @@ export default function DashboardClient({
   useDialogEscapeAndFocus(instagramConnectOpen, () => setInstagramConnectOpen(false));
   useDialogEscapeAndFocus(googleMessagesConnectOpen, () => setGoogleMessagesConnectOpen(false));
   useDialogEscapeAndFocus(signOutConfirmOpen, () => setSignOutConfirmOpen(false));
-  useDialogEscapeAndFocus(Boolean(crmModalLead), () => setCrmModalLead(null));
+  useDialogEscapeAndFocus(Boolean(crmModalLead), () => closeCrmModal(true));
 
   useEffect(() => {
     if (!whatsappConnectOpen) return;
@@ -4032,7 +4067,7 @@ export default function DashboardClient({
           : item,
       ),
     );
-    setCrmModalLead(null);
+    closeCrmModal(true);
     setCrmSaving(true);
     setPaymentError("");
     try {
@@ -6269,7 +6304,7 @@ export default function DashboardClient({
                     }}
                     onOpenLeadCrm={(leadId) => {
                       const found = savedLeads.find((l) => l.id === leadId);
-                      if (found) setCrmModalLead(found);
+                      if (found) openCrmModal(found);
                       else changeSection("Saved leads");
                     }}
                   />
@@ -8028,7 +8063,7 @@ export default function DashboardClient({
                             <button
                               type="button"
                               className={`saved-ch-btn crm-btn macos-control${hasCrmMeta ? " has-meta" : ""}`}
-                              onClick={() => setCrmModalLead(lead)}
+                              onClick={() => openCrmModal(lead)}
                               title="Open CRM stage, notes, call logger & follow-up date"
                             >
                               CRM
@@ -8137,7 +8172,7 @@ export default function DashboardClient({
                                     role="menuitem"
                                     onClick={() => {
                                       setOpenLeadMenuId(null);
-                                      setCrmModalLead(lead);
+                                      openCrmModal(lead);
                                     }}
                                   >
                                     <Calendar size={13} strokeWidth={1.8} /> Edit CRM & Follow-up
@@ -11300,7 +11335,7 @@ export default function DashboardClient({
               key={crmModalLead?.id || "closed-crm"}
               lead={crmModalLead}
               saving={crmSaving}
-              onClose={() => setCrmModalLead(null)}
+              onClose={() => closeCrmModal(true)}
               onSave={saveLeadCrmUpdate}
             />
             <OutreachQueueModal
