@@ -5889,6 +5889,45 @@ body,
   content-visibility: visible;
 }
 
+.inline-retry-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 11px 14px;
+  border: 1px solid #ecc6be;
+  border-radius: 9px;
+  background: #fff6f4;
+  color: #9e3d2f;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.inline-retry-text {
+  flex: 1 1 220px;
+  font-weight: 500;
+}
+
+.inline-retry-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-theme="dark"] .inline-retry-alert {
+  background: #2b1a19;
+  border-color: #6b3831;
+  color: #f8b4a8;
+}
+
 /* Touch & responsive 360px / 768px / 1280px ergonomics */
 @media (max-width: 900px), (pointer: coarse) {
   .dashboard-page .nav-item,

@@ -89,6 +89,7 @@ import { ActionFeedback } from "../components/ActionFeedback";
 import { PasswordInput } from "../components/PasswordInput";
 import { ThemeModeSelector, ThemeToggleButton } from "../components/ThemeToggle";
 import { pushAppToast } from "../components/ToastViewport";
+import { InlineRetryAlert } from "../components/InlineRetryAlert";
 import { SectionErrorBoundary } from "../components/SectionErrorBoundary";
 import {
   ContactGlyph,
@@ -6550,7 +6551,14 @@ export default function DashboardClient({
                       </button>
                     </form>
                     {paymentError && (
-                      <p className="auth-error">{paymentError}</p>
+                      <InlineRetryAlert
+                        message={paymentError}
+                        onRetry={() => {
+                          setPaymentError("");
+                          void refreshWallet();
+                        }}
+                        onDismiss={() => setPaymentError("")}
+                      />
                     )}
                   </section>
                 </div>
@@ -6858,7 +6866,16 @@ export default function DashboardClient({
                   </div>
 
                   {discoveryError && (
-                    <p className="auth-error finder-error">{discoveryError}</p>
+                    <InlineRetryAlert
+                      className="finder-error"
+                      message={discoveryError}
+                      retryLabel="Retry search"
+                      onRetry={() => {
+                        setDiscoveryError("");
+                        void startDiscovery(finderMode);
+                      }}
+                      onDismiss={() => setDiscoveryError("")}
+                    />
                   )}
 
                   {discoveryJob && (
@@ -7194,7 +7211,17 @@ export default function DashboardClient({
                       )}
                     </div>
                   </div>
-                  {paymentError && <p className="auth-error">{paymentError}</p>}
+                  {paymentError && (
+                    <InlineRetryAlert
+                      message={paymentError}
+                      retryLabel="Refresh leads"
+                      onRetry={() => {
+                        setPaymentError("");
+                        void refreshWorkspaceLeads(undefined, true);
+                      }}
+                      onDismiss={() => setPaymentError("")}
+                    />
+                  )}
                   {whatsappStatusReady &&
                     !whatsappConnected &&
                     !whatsappLinked &&
@@ -8546,7 +8573,17 @@ export default function DashboardClient({
                       />
                     </SectionErrorBoundary>
                   </div>
-                  {paymentError && <p className="auth-error">{paymentError}</p>}
+                  {paymentError && (
+                    <InlineRetryAlert
+                      message={paymentError}
+                      retryLabel="Refresh leads"
+                      onRetry={() => {
+                        setPaymentError("");
+                        void refreshWorkspaceLeads(undefined, true);
+                      }}
+                      onDismiss={() => setPaymentError("")}
+                    />
+                  )}
                   <div className="history-card panel wallet-activity-card macos-card">
                     <div className="panel-heading compact">
                       <div>
