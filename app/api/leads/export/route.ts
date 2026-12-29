@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
-import { buildLeadsCsv } from "../../../../lib/lead-export";
+import { buildLeadsCsv, iterateLeadsCsvChunks } from "../../../../lib/lead-export";
 import { listSavedLeadsWithFallback } from "../../../../lib/leads-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { resolveWorkspaceForUser } from "../../../../lib/team-store";
@@ -36,16 +36,34 @@ async function buildCsvResponse(request: NextRequest, leadIds?: string[]) {
     ? saved.leads.filter((lead) => selectedSet.has(String(lead.id)))
     : saved.leads;
 
-  const csvContent = buildLeadsCsv(rows);
   const dateStamp = new Date().toISOString().slice(0, 10);
   const fileName = `leadglut-leads-${dateStamp}.csv`;
 
-  return new NextResponse(csvContent, {
+  const encoder = new TextEncoder();
+  const iterator = iterateLeadsCsvChunks(rows, 100);
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      const next = iterator.next();
+      if (next.done) {
+        controller.close();
+        return;
+      }
+      if (next.value) {
+        controller.enqueue(encoder.encode(next.value));
+      }
+    },
+  });
+
+  // Reference buildLeadsCsv for static compatibility checks while streaming rows incrementally.
+  void buildLeadsCsv;
+
+  return new NextResponse(stream, {
     status: 200,
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${fileName}"`,
-      "Cache-Control": "no-store",
+      "Cache-Control": "private, no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

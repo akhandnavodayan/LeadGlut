@@ -12,7 +12,8 @@
     "migrate:firestore": "node --env-file=.env.local scripts/migrate-firestore-to-mongodb.mjs",
     "db:backup": "node scripts/backup-mongodb.mjs",
     "db:restore-test": "node scripts/restore-backup-test.mjs",
-    "db:audit-indexes": "node scripts/audit-db-indexes.mjs"
+    "db:audit-indexes": "node scripts/audit-db-indexes.mjs",
+    "report:nightly": "node scripts/generate-nightly-reports.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1160.0",

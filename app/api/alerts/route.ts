@@ -10,6 +10,7 @@ import { enforceRateLimit } from "../../../lib/rate-limit";
 import { resolveWorkspaceForUser } from "../../../lib/team-store";
 import { loadUserOutreachAutomation } from "../../../lib/templates-store";
 import { loadMongoWalletAccount } from "../../../lib/wallet-mongo";
+import { loadLatestNightlyReport } from "../../../lib/nightly-reports";
 import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
@@ -122,6 +123,18 @@ async function handleGet(request: NextRequest) {
         description: "Check your CRM follow-up list so warm prospects don't go cold.",
         actionLabel: "Open Follow-ups",
         actionTarget: "saved_followup",
+      });
+    }
+
+    const nightly = await loadLatestNightlyReport(ownerUid).catch(() => null);
+    if (nightly && Date.now() - Number(nightly.generatedAtMs || 0) <= 36 * 60 * 60 * 1000) {
+      alerts.push({
+        id: `nightly_report_${nightly.dateKey}`,
+        severity: "info",
+        title: `Nightly workspace report ready (${nightly.dateKey})`,
+        description: `${nightly.funnel.contactedAny} leads contacted, ${nightly.funnel.repliedCount} WhatsApp replies, and ${nightly.funnel.wonCount} won deal(s).`,
+        actionLabel: nightly.funnel.repliedCount > 0 ? "View Hot Leads" : "Open Overview",
+        actionTarget: nightly.funnel.repliedCount > 0 ? "saved_replied" : "wallet",
       });
     }
 

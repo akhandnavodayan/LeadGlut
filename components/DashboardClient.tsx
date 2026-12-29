@@ -143,6 +143,7 @@ const TeamManagementCard = dynamic(
   { ssr: false },
 );
 import { startUploadWithProgress } from "../lib/upload-with-progress";
+import { connectWorkspaceSse } from "../lib/sse-events";
 import {
   disconnectGoogleMessagesSession,
   disconnectWhatsAppSession,
@@ -3192,50 +3193,61 @@ export default function DashboardClient({
   useEffect(() => {
     if (!whatsappConnectOpen) return;
     let active = true;
-    let startRequested = false;
     setWhatsappError("");
     setWhatsappQr(null);
     setWhatsappState("starting");
-    const poll = async () => {
-      try {
-        const data = await fetchWhatsAppStatus({ start: !startRequested });
-        startRequested = true;
-        if (!active) return;
-        setWhatsappState(data.state || "disconnected");
-        setWhatsappQr(data.qrDataUrl || null);
-        setWhatsappError(data.error || "");
-        if (data.state === "ready") {
-          window.localStorage.setItem("leadglut-whatsapp-connected", "true");
-          setWhatsappConnected(true);
-          setWhatsappConnecting(false);
-          setWhatsappConnectOpen(false);
-        } else {
-          setWhatsappConnected(false);
-          setWhatsappConnecting(data.state === "starting");
-        }
-      } catch (error) {
-        if (active) {
-          setWhatsappConnecting(false);
-          setWhatsappError(
-            error instanceof Error
-              ? error.message
-              : "WhatsApp could not start.",
-          );
-        }
+
+    const applyWaStatus = (data: {
+      state?: "disconnected" | "starting" | "reconnecting" | "qr" | "ready";
+      qrDataUrl?: string | null;
+      error?: string | null;
+    }) => {
+      if (!active) return;
+      setWhatsappState(data.state || "disconnected");
+      setWhatsappQr(data.qrDataUrl || null);
+      setWhatsappError(data.error || "");
+      if (data.state === "ready") {
+        window.localStorage.setItem("leadglut-whatsapp-connected", "true");
+        setWhatsappConnected(true);
+        setWhatsappConnecting(false);
+        setWhatsappConnectOpen(false);
+      } else {
+        setWhatsappConnected(false);
+        setWhatsappConnecting(data.state === "starting");
       }
     };
-    void poll();
-    const timer = window.setInterval(() => void poll(), 2500);
+
+    const unsubscribe = connectWorkspaceSse({
+      url: "/api/events/stream?channels=whatsapp&start=1",
+      getToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+      onEvent: (msg) => {
+        if (msg.event === "whatsapp_status" && msg.data && typeof msg.data === "object") {
+          applyWaStatus(msg.data as Parameters<typeof applyWaStatus>[0]);
+        }
+      },
+      onError: () => {
+        void fetchWhatsAppStatus({ start: true })
+          .then((data) => applyWaStatus(data))
+          .catch((error) => {
+            if (active) {
+              setWhatsappConnecting(false);
+              setWhatsappError(
+                error instanceof Error ? error.message : "WhatsApp could not start.",
+              );
+            }
+          });
+      },
+    });
+
     return () => {
       active = false;
-      window.clearInterval(timer);
+      unsubscribe();
     };
   }, [whatsappConnectOpen]);
 
   useEffect(() => {
     if (!googleMessagesConnectOpen) return;
     let active = true;
-    let startRequested = false;
     let syncedReady = false;
     setGoogleMessagesError("");
     setGoogleMessagesQr(null);
@@ -3245,66 +3257,90 @@ export default function DashboardClient({
     setGoogleMessagesCodeInput("");
     setGoogleMessagesPasswordInput("");
     setGoogleMessagesState("starting");
-    const poll = async () => {
-      try {
-        const data = await fetchGoogleMessagesStatus({ start: !startRequested });
-        startRequested = true;
-        if (!active) return;
-        setGoogleMessagesState(data.state || "disconnected");
-        setGoogleMessagesQr(data.qrDataUrl || null);
-        setGoogleMessagesAuthStep(data.authStep || null);
-        setGoogleMessagesAuthPrompt(data.authPrompt || "");
-        setGoogleMessagesHasCodeInput(Boolean(data.hasCodeInput));
-        setGoogleMessagesError(data.error || "");
-        setGoogleMessagesQuota((current) => ({
-          ...current,
-          linked: Boolean(data.linked || data.state === "ready"),
-          dailyLimit: data.dailyLimit ?? 100,
-          usedToday: data.usedToday ?? current.usedToday,
-          remainingToday: data.remainingToday ?? current.remainingToday,
-          queuedCount: data.queuedCount ?? current.queuedCount,
-          phoneLabel: data.phoneLabel || current.phoneLabel,
-        }));
-        if (data.state === "ready" && !syncedReady) {
-          syncedReady = true;
-          const user = auth.currentUser;
-          if (user) {
-            const token = await user.getIdToken();
-            const syncRes = await fetchWithTimeout("/api/integrations", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify({ provider: "google_messages" }),
-            }, 10_000).catch(() => null);
-            if (syncRes) {
-              const parsedSync = await readApiJson<{ sms?: typeof smsIntegration; message?: string }>(syncRes);
-              if (parsedSync.ok && parsedSync.data.sms && active) {
-                setSmsIntegration((current) => ({ ...current, ...parsedSync.data.sms }));
-              }
+
+    const applyGmStatus = async (data: {
+      state?: "disconnected" | "starting" | "qr" | "google_auth" | "ready";
+      qrDataUrl?: string | null;
+      authStep?: "email" | "password" | "challenge" | "emoji" | "blocked" | null;
+      authPrompt?: string | null;
+      hasCodeInput?: boolean;
+      error?: string | null;
+      linked?: boolean;
+      dailyLimit?: number;
+      usedToday?: number;
+      remainingToday?: number;
+      queuedCount?: number;
+      phoneLabel?: string | null;
+    }) => {
+      if (!active) return;
+      setGoogleMessagesState(data.state || "disconnected");
+      setGoogleMessagesQr(data.qrDataUrl || null);
+      setGoogleMessagesAuthStep(data.authStep || null);
+      setGoogleMessagesAuthPrompt(data.authPrompt || "");
+      setGoogleMessagesHasCodeInput(Boolean(data.hasCodeInput));
+      setGoogleMessagesError(data.error || "");
+      setGoogleMessagesQuota((current) => ({
+        ...current,
+        linked: Boolean(data.linked || data.state === "ready"),
+        dailyLimit: data.dailyLimit ?? 100,
+        usedToday: data.usedToday ?? current.usedToday,
+        remainingToday: data.remainingToday ?? current.remainingToday,
+        queuedCount: data.queuedCount ?? current.queuedCount,
+        phoneLabel: data.phoneLabel || current.phoneLabel,
+      }));
+      if (data.state === "ready" && !syncedReady) {
+        syncedReady = true;
+        const user = auth.currentUser;
+        if (user) {
+          const token = await user.getIdToken();
+          const syncRes = await fetchWithTimeout("/api/integrations", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ provider: "google_messages" }),
+          }, 10_000).catch(() => null);
+          if (syncRes) {
+            const parsedSync = await readApiJson<{ sms?: typeof smsIntegration; message?: string }>(syncRes);
+            if (parsedSync.ok && parsedSync.data.sms && active) {
+              setSmsIntegration((current) => ({ ...current, ...parsedSync.data.sms }));
             }
           }
-          if (active) {
-            setGoogleMessagesConnectOpen(false);
-            showToast(
-              `Google Messages linked! (${data.remainingToday ?? 100} remaining today).`,
-            );
-          }
         }
-      } catch (error) {
         if (active) {
-          setGoogleMessagesError(
-            sanitizeUiError(error, "Google Messages session could not start."),
+          setGoogleMessagesConnectOpen(false);
+          showToast(
+            `Google Messages linked! (${data.remainingToday ?? 100} remaining today).`,
           );
         }
       }
     };
-    void poll();
-    const timer = window.setInterval(() => void poll(), 2500);
+
+    const unsubscribe = connectWorkspaceSse({
+      url: "/api/events/stream?channels=sms&start=1",
+      getToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+      onEvent: (msg) => {
+        if (msg.event === "sms_status" && msg.data && typeof msg.data === "object") {
+          void applyGmStatus(msg.data as Parameters<typeof applyGmStatus>[0]);
+        }
+      },
+      onError: () => {
+        void fetchGoogleMessagesStatus({ start: true })
+          .then((data) => applyGmStatus(data))
+          .catch((error) => {
+            if (active) {
+              setGoogleMessagesError(
+                sanitizeUiError(error, "Google Messages session could not start."),
+              );
+            }
+          });
+      },
+    });
+
     return () => {
       active = false;
-      window.clearInterval(timer);
+      unsubscribe();
     };
   }, [googleMessagesConnectOpen]);
 
