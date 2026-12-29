@@ -900,6 +900,18 @@ app.use("/api/google-messages", rateLimit({
   message: { error: "Google Messages SMS service rate limit reached." },
 }));
 
+app.get("/health/live", (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  return response.status(200).json({
+    ok: true,
+    status: "alive",
+    service: "leadglut-whatsapp",
+    uptimeSec: Math.round(process.uptime()),
+    memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+    ts: new Date().toISOString(),
+  });
+});
+
 app.get("/health", async (_request, response) => {
   const readyState = mongoose.connection?.readyState ?? 0;
   let mongoOk = readyState === 1;

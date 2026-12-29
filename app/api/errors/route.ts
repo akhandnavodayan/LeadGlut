@@ -57,7 +57,7 @@ async function handlePost(request: NextRequest) {
     stack?: unknown;
     route?: unknown;
     severity?: unknown;
-    uid?: unknown;
+    version?: unknown;
   } | null;
 
   const message = typeof body?.message === "string" ? body.message.trim() : "";
@@ -71,7 +71,7 @@ async function handlePost(request: NextRequest) {
     message,
     stack: typeof body?.stack === "string" ? body.stack : "",
     route: typeof body?.route === "string" ? body.route : "/",
-    uid: typeof body?.uid === "string" ? body.uid : null,
+    version: typeof body?.version === "string" ? body.version : undefined,
     statusCode: 500,
   });
 

@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - staging
+  pull_request:
+    branches:
+      - "**"
+
+jobs:
+  verify:
+    name: Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            whatsapp-server/package-lock.json
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Install WhatsApp worker dependencies
+        run: npm --prefix whatsapp-server ci --omit=optional
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Run web tests
+        run: npm test
+
+      - name: Run WhatsApp worker tests
+        run: npm test --prefix whatsapp-server
+
+      - name: Production Next.js build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          NEXT_PUBLIC_SITE_URL: "https://www.webglut.me"
+        run: npm run build

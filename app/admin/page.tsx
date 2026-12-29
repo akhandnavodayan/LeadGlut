@@ -1898,6 +1898,7 @@ export default function AdminPage() {
                         {(item.severity || "error").toUpperCase()}
                       </span>
                       <span className="source-pill">{item.source || "server"}</span>
+                      <span className="source-pill">v{item.version || "0.1.0"}</span>
                       <code>{item.route || "/"}</code>
                       <span className="count-pill">×{item.count || 1}</span>
                       <small>

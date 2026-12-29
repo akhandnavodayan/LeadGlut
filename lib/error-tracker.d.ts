@@ -3,6 +3,7 @@ export type TrackedErrorEvent = {
   fingerprint: string;
   source: string;
   severity: string;
+  version: string;
   message: string;
   stackPreview: string;
   route: string;
@@ -13,6 +14,8 @@ export type TrackedErrorEvent = {
   lastSeenAt: string | null;
 };
 
+export function resolveAppVersion(): string;
+export function resetErrorTrackerForTest(): void;
 export function scrubErrorText(value: unknown, maxLength?: number): string;
 export function buildErrorFingerprint(params: {
   source?: string;
@@ -27,6 +30,7 @@ export function trackErrorEvent(params: {
   route?: string;
   uid?: string | null;
   statusCode?: number;
+  version?: string;
   meta?: Record<string, unknown> | null;
 }): Promise<string | null>;
 export function listErrorEvents(limit?: number): Promise<TrackedErrorEvent[]>;

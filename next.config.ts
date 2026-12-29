@@ -1,7 +1,36 @@
-import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
+
+function resolveBuildVersion() {
+  const fromEnv =
+    process.env.APP_VERSION ||
+    process.env.NEXT_PUBLIC_APP_VERSION ||
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.GITHUB_SHA ||
+    "";
+  if (fromEnv.trim()) return fromEnv.trim().slice(0, 32);
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim() || "0.1.0";
+  } catch {
+    try {
+      const pkg = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")) as { version?: string };
+      return pkg.version || "0.1.0";
+    } catch {
+      return "0.1.0";
+    }
+  }
+}
+
+function isStagingEnvironment() {
+  if (process.env.IS_STAGING === "1" || process.env.MONGODB_DB === "leadglut_staging") {
+    return true;
+  }
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.APP_BASE_URL || "";
+  return /staging\./i.test(siteUrl);
+}
 
 export default function nextConfig(phase: string): NextConfig {
   const parentEnvPath = resolve(process.cwd(), "../.env");
@@ -17,6 +46,9 @@ export default function nextConfig(phase: string): NextConfig {
       // Optional parent .env fallback for local `next dev` / `next start` runs.
     }
   }
+  const appVersion = resolveBuildVersion();
+  const staging = isStagingEnvironment();
+
   return {
     // Isolate dev artifacts so running `next build` never corrupts a running `next dev` manifest
     // (`react-server-dom-webpack` "Cannot read properties of undefined (reading 'id')").
@@ -24,6 +56,11 @@ export default function nextConfig(phase: string): NextConfig {
     reactStrictMode: true,
     compress: true,
     poweredByHeader: false,
+    env: {
+      APP_VERSION: appVersion,
+      NEXT_PUBLIC_APP_VERSION: appVersion,
+      NEXT_PUBLIC_IS_STAGING: staging ? "1" : "0",
+    },
     outputFileTracingRoot: process.cwd(),
     outputFileTracingIncludes: {
       "/api/leads/discover": ["./node_modules/@sparticuz/chromium/bin/**"],
@@ -55,6 +92,9 @@ export default function nextConfig(phase: string): NextConfig {
             { key: "X-Content-Type-Options", value: "nosniff" },
             { key: "X-Frame-Options", value: "SAMEORIGIN" },
             { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+            ...(staging
+              ? [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }]
+              : []),
           ],
         },
       ];

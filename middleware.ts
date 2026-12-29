@@ -8,6 +8,14 @@ function resolveEdgeRequestId(rawValue: string | null) {
   return crypto.randomUUID();
 }
 
+function isStagingRequest(request: NextRequest) {
+  if (process.env.IS_STAGING === "1" || process.env.MONGODB_DB === "leadglut_staging") {
+    return true;
+  }
+  const host = (request.headers.get("host") || "").trim().toLowerCase();
+  return /^staging\./.test(host);
+}
+
 export function middleware(request: NextRequest) {
   const requestId = resolveEdgeRequestId(request.headers.get("x-request-id"));
   const requestHeaders = new Headers(request.headers);
@@ -17,6 +25,9 @@ export function middleware(request: NextRequest) {
     request: { headers: requestHeaders },
   });
   response.headers.set("x-request-id", requestId);
+  if (isStagingRequest(request)) {
+    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  }
   return response;
 }
 

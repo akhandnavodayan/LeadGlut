@@ -15,6 +15,7 @@ function sendErrorBeacon(payload: {
       stack: (payload.stack || "").slice(0, 1200),
       route: payload.route || window.location.pathname,
       severity: payload.severity || "error",
+      version: process.env.NEXT_PUBLIC_APP_VERSION || "0.1.0",
     });
     if (navigator.sendBeacon) {
       const blob = new Blob([body], { type: "application/json" });
