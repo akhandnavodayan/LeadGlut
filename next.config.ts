@@ -50,6 +50,7 @@ export default function nextConfig(phase: string): NextConfig {
   const appVersion = resolveBuildVersion();
   const staging = isStagingEnvironment();
   const csp = resolveCspHeaderConfig(process.env);
+  const hstsMaxAge = Math.max(60, Number(process.env.HSTS_MAX_AGE || 300));
 
   return {
     // Isolate dev artifacts so running `next build` never corrupts a running `next dev` manifest
@@ -114,6 +115,9 @@ export default function nextConfig(phase: string): NextConfig {
             { key: "X-Frame-Options", value: "SAMEORIGIN" },
             { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
             { key: csp.headerName, value: csp.headerValue },
+            ...(process.env.NODE_ENV === "production"
+              ? [{ key: "Strict-Transport-Security", value: `max-age=${hstsMaxAge}; includeSubDomains` }]
+              : []),
             ...(staging
               ? [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }]
               : []),

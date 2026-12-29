@@ -9,13 +9,15 @@ export const metadata: Metadata = {
   description: "Intent-led leads for ambitious teams.",
 };
 
+const themeInitScript = THEME_INIT_SCRIPT;
+
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body>
         <GlobalErrorReporter />
