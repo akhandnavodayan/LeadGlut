@@ -5,6 +5,7 @@ import { isQuotaExceededError } from "../../../../lib/api-errors";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { isTimeoutError, runWithTimeout } from "../../../../lib/timeout";
+import { escapeHtml, safeHttpUrl } from "../../../../lib/html-escape";
 import { logger } from "../../../../lib/structured-logger";
 import { withApiRoute } from "../../../../lib/api-route";
 
@@ -14,19 +15,6 @@ const sender =
   process.env.AUTH_EMAIL_FROM || process.env.ZOHO_SMTP_USER || "contact@webglut.in";
 const genericMessage =
   "If an account exists for that email, the requested message is on its way. Check your inbox and spam folder.";
-
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => {
-    const entities: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-    return entities[character];
-  });
-}
 
 async function handlePost(request: NextRequest) {
   const ip =
@@ -112,7 +100,7 @@ async function handlePost(request: NextRequest) {
           )
         : firebaseLink;
 
-    const safeActionLink = escapeHtml(actionLink);
+    const safeActionLink = escapeHtml(safeHttpUrl(actionLink, { fallback: "https://www.webglut.me" }));
     const isReset = type === "reset";
     const subject = isReset
       ? "🔐 Reset your LeadGlut password"

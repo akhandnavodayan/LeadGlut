@@ -146,6 +146,7 @@ import {
   readApiJson,
   sanitizeUiError,
 } from "../lib/safe-fetch";
+import { safeHttpUrl } from "../lib/html-escape";
 
 export type DashboardMaintenanceSettings = {
   fullWebsite: boolean;
@@ -3004,9 +3005,11 @@ export default function DashboardClient({
 
   const openLeadInstagramProfile = (instagram?: string | null) => {
     if (!instagram) return;
-    const profileUrl = /^https?:\/\//i.test(instagram)
+    const rawProfileUrl = /^https?:\/\//i.test(instagram)
       ? instagram
       : `https://www.instagram.com/${instagram.replace(/^@/, "").replace(/\/$/, "")}/`;
+    const profileUrl = safeHttpUrl(rawProfileUrl, { fallback: "" });
+    if (!profileUrl) return;
     window.open(
       profileUrl,
       "leadglut-instagram-profile",
@@ -7872,13 +7875,13 @@ export default function DashboardClient({
                                       role="menuitem"
                                       onClick={() => {
                                         setOpenLeadMenuId(null);
-                                        window.open(
-                                          /^https?:\/\//i.test(lead.website || "")
-                                            ? lead.website || ""
-                                            : `https://${lead.website}`,
-                                          "_blank",
-                                          "noopener,noreferrer",
-                                        );
+                                        const websiteUrl = safeHttpUrl(lead.website, {
+                                          fallback: "",
+                                          allowBareDomain: true,
+                                        });
+                                        if (websiteUrl) {
+                                          window.open(websiteUrl, "_blank", "noopener,noreferrer");
+                                        }
                                       }}
                                     >
                                       <Globe size={13} strokeWidth={1.8} /> Visit website
@@ -9964,17 +9967,24 @@ export default function DashboardClient({
                   <h2>{popup.title}</h2>
                   <p>{popup.body}</p>
                   {popup.footer && <small>{popup.footer}</small>}
-                  {popup.buttonText && (
-                    <a
-                      className="primary-button popup-button"
-                      style={{ backgroundColor: popup.accentColor || "#bbef75" }}
-                      href={popup.buttonUrl || "#"}
-                      target={popup.buttonUrl ? "_blank" : undefined}
-                      rel="noreferrer"
-                    >
-                      {popup.buttonText} <span>→</span>
-                    </a>
-                  )}
+                  {popup.buttonText && (() => {
+                    const safeButtonUrl = safeHttpUrl(popup.buttonUrl, {
+                      fallback: "#",
+                      allowRelativePath: true,
+                    });
+                    const opensExternal = safeButtonUrl !== "#" && !safeButtonUrl.startsWith("/");
+                    return (
+                      <a
+                        className="primary-button popup-button"
+                        style={{ backgroundColor: popup.accentColor || "#bbef75" }}
+                        href={safeButtonUrl}
+                        target={opensExternal ? "_blank" : undefined}
+                        rel={opensExternal ? "noopener noreferrer" : undefined}
+                      >
+                        {popup.buttonText} <span>→</span>
+                      </a>
+                    );
+                  })()}
                 </article>
               </div>
             )}

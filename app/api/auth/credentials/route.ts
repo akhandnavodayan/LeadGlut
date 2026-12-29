@@ -8,6 +8,7 @@ import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-cli
 import { enforceCompositeRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import { logger } from "../../../../lib/structured-logger";
 import { runWithTimeout } from "../../../../lib/timeout";
+import { escapeHtml, safeHttpUrl } from "../../../../lib/html-escape";
 import {
   createTwoFactorCookieValue,
   isRecentAuthTime,
@@ -24,19 +25,6 @@ import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
 
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => {
-    const entities: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-    return entities[character];
-  });
-}
-
 async function sendVerificationEmailBestEffort(auth: ReturnType<typeof adminServices>["auth"], newEmail: string) {
   const smtpPassword = process.env.ZOHO_APP_PASSWORD?.trim();
   if (!smtpPassword) return false;
@@ -47,7 +35,7 @@ async function sendVerificationEmailBestEffort(auth: ReturnType<typeof adminServ
       8_000,
       "Verification link generation timed out.",
     );
-    const safeLink = escapeHtml(verifyLink);
+    const safeLink = escapeHtml(safeHttpUrl(verifyLink, { fallback: "https://www.webglut.me" }));
     const transporter = nodemailer.createTransport({
       host: "smtp.zoho.in",
       port: 465,
