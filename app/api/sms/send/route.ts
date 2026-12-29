@@ -19,6 +19,7 @@ import {
 } from "../../../../lib/outreach-store";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { assertFeatureEnabled } from "../../../../lib/feature-flags";
 import {
   cleanSmsBody,
   normalizeSmsPhone,
@@ -367,6 +368,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    await assertFeatureEnabled("googleMessagesSms");
     const rate = enforceRateLimit(`sms-send:${user.uid}`, 120, 60 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(

@@ -7,6 +7,7 @@ import {
   sendEmailWithClientIntegration,
 } from "../../../../lib/client-email";
 import { resolveApiError } from "../../../../lib/api-errors";
+import { assertFeatureEnabled } from "../../../../lib/feature-flags";
 import { loadUserIntegrations } from "../../../../lib/integrations-store";
 import {
   MAX_EMAIL_BATCH_SIZE,
@@ -122,6 +123,7 @@ async function sendSingleEmailLead(params: {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    await assertFeatureEnabled("emailOutreach");
     const rate = enforceRateLimit(`email-send:${user.uid}`, 120, 60 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { resolveApiError } from "../../../../lib/api-errors";
+import { assertFeatureEnabled } from "../../../../lib/feature-flags";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { applyReferralCodeForUser, getReferralSummary } from "../../../../lib/referral-store";
 
@@ -23,6 +24,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    await assertFeatureEnabled("referralRewards");
     const rate = enforceRateLimit(`referral-apply:${user.uid}`, 15, 60 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(

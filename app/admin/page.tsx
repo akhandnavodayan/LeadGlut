@@ -10,6 +10,15 @@ import {
 } from "firebase/auth";
 import { auth } from "../../lib/firebase";
 import { ActionFeedback } from "../../components/ActionFeedback";
+import { ThemeToggleButton } from "../../components/ThemeToggle";
+import { pushAppToast } from "../../components/ToastViewport";
+import {
+  DEFAULT_FEATURE_FLAGS,
+  FEATURE_FLAG_LABELS,
+  type FeatureFlagKey,
+  type FeatureFlagsMap,
+} from "../../lib/feature-flags-shared";
+import type { TrackedErrorEvent } from "../../lib/error-tracker";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
 
 function getTimeGreeting(hour = new Date().getHours()) {
@@ -103,6 +112,8 @@ type AdminData = {
       createdAt?: { seconds?: number; _seconds?: number };
     }>;
   }>;
+  featureFlags?: FeatureFlagsMap;
+  trackedErrors?: TrackedErrorEvent[];
 };
 
 const emptyData: AdminData = {
@@ -111,6 +122,8 @@ const emptyData: AdminData = {
   leads: [],
   popups: [],
   users: [],
+  featureFlags: { ...DEFAULT_FEATURE_FLAGS },
+  trackedErrors: [],
   stats: {
     leads: 0,
     users: 0,
@@ -127,6 +140,9 @@ const emptyData: AdminData = {
 
 export default function AdminPage() {
   const [data, setData] = useState<AdminData>(emptyData);
+  const [flagSavingKey, setFlagSavingKey] = useState<string | null>(null);
+  const [errorBusyId, setErrorBusyId] = useState<string | null>(null);
+  const [errorFilter, setErrorFilter] = useState<"open" | "resolved" | "all">("open");
   const [loginError, setLoginError] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
@@ -279,7 +295,7 @@ export default function AdminPage() {
     const section = new URLSearchParams(window.location.search).get("section");
     if (
       section &&
-      ["users", "reports", "messages", "maintenance", "wallet", "coupons", "popups", "leads"].includes(
+      ["users", "reports", "messages", "maintenance", "flags", "errors", "wallet", "coupons", "popups", "leads"].includes(
         section,
       )
     )
@@ -709,9 +725,12 @@ export default function AdminPage() {
             leadglut <small>admin</small>
           </span>
         </div>
-        <button className="text-button" onClick={() => signOut(auth)}>
-          Sign out
-        </button>
+        <div className="admin-header-actions">
+          <ThemeToggleButton className="icon-button" />
+          <button className="text-button" onClick={() => signOut(auth)}>
+            Sign out
+          </button>
+        </div>
       </header>
       <div className="admin-content">
         <div className="admin-heading">
@@ -728,17 +747,22 @@ export default function AdminPage() {
           </span>
         </div>
         <nav className="admin-section-menu" aria-label="Admin sections">
-          {[
-            ["users", "Users"],
-            ["reports", "Reports"],
-            ["messages", "Messages"],
-            ["maintenance", "Maintenance"],
-            ["wallet", "Wallet & pricing"],
-            ["coupons", "Coupons"],
-            ["push", "Push notifications"],
-            ["popups", "Popups"],
-            ["leads", "Lead library"],
-          ].map(([section, label]) => (
+          {(() => {
+            const openErrorCount = (data.trackedErrors || []).filter((item) => !item.resolved).length;
+            return [
+              ["users", "Users"],
+              ["reports", "Reports"],
+              ["messages", "Messages"],
+              ["maintenance", "Maintenance"],
+              ["flags", "Feature flags"],
+              ["errors", openErrorCount > 0 ? `Error tracker (${openErrorCount})` : "Error tracker"],
+              ["wallet", "Wallet & pricing"],
+              ["coupons", "Coupons"],
+              ["push", "Push notifications"],
+              ["popups", "Popups"],
+              ["leads", "Lead library"],
+            ] as Array<[string, string]>;
+          })().map(([section, label]) => (
             <button
               type="button"
               className={activeSection === section ? "active" : ""}
@@ -1632,6 +1656,183 @@ export default function AdminPage() {
               Save maintenance settings <span>→</span>
             </button>
           </form>
+        </section>
+        <section
+          className={
+            activeSection === "flags"
+              ? "admin-card admin-wide flags-admin-card"
+              : "admin-card admin-wide flags-admin-card admin-screen-hidden"
+          }
+          id="flags"
+        >
+          <span className="panel-kicker">Kill switches &amp; Rollouts</span>
+          <h2>Feature flags</h2>
+          <p className="admin-help">
+            Turn individual product capabilities on or off immediately without restarting servers or redeploying code.
+          </p>
+          <div className="admin-flags-list">
+            {(Object.keys(FEATURE_FLAG_LABELS) as FeatureFlagKey[]).map((flagKey) => {
+              const meta = FEATURE_FLAG_LABELS[flagKey];
+              const flagsObj = data.featureFlags || DEFAULT_FEATURE_FLAGS;
+              const isOn = flagsObj[flagKey] !== false;
+              const busy = flagSavingKey === flagKey;
+              return (
+                <label className="toggle-row admin-flag-row" key={flagKey}>
+                  <span>
+                    <strong>{meta.label}</strong>
+                    <small>{meta.description}</small>
+                  </span>
+                  <div className="admin-flag-control">
+                    <span className={`admin-flag-badge ${isOn ? "on" : "off"}`}>
+                      {busy ? "Saving…" : isOn ? "Enabled" : "Disabled"}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={isOn}
+                      disabled={Boolean(flagSavingKey)}
+                      onChange={async (event) => {
+                        const nextVal = event.target.checked;
+                        setFlagSavingKey(flagKey);
+                        try {
+                          const res = await request({
+                            action: "updateFlags",
+                            flags: { [flagKey]: nextVal },
+                          });
+                          setData((prev) => ({
+                            ...prev,
+                            featureFlags: res.featureFlags || {
+                              ...(prev.featureFlags || DEFAULT_FEATURE_FLAGS),
+                              [flagKey]: nextVal,
+                            },
+                          }));
+                          pushAppToast({
+                            type: "success",
+                            message: `${meta.label} ${nextVal ? "enabled" : "disabled"}.`,
+                          });
+                        } catch (error) {
+                          pushAppToast({
+                            type: "error",
+                            message: sanitizeUiError(error, "Could not update feature flag."),
+                          });
+                        } finally {
+                          setFlagSavingKey(null);
+                        }
+                      }}
+                    />
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </section>
+        <section
+          className={
+            activeSection === "errors"
+              ? "admin-card admin-wide errors-admin-card"
+              : "admin-card admin-wide errors-admin-card admin-screen-hidden"
+          }
+          id="errors"
+        >
+          <div className="admin-errors-header">
+            <div>
+              <span className="panel-kicker">Observability &amp; Incidents</span>
+              <h2>Error tracker</h2>
+              <p className="admin-help">
+                Deduplicated server and client runtime errors stored safely with secrets redacted (auto-expires in 30 days).
+              </p>
+            </div>
+            <div className="admin-errors-filter">
+              {(["open", "resolved", "all"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className={errorFilter === tab ? "active" : ""}
+                  onClick={() => setErrorFilter(tab)}
+                >
+                  {tab === "open" ? "Open" : tab === "resolved" ? "Resolved" : "All"}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="admin-errors-list">
+            {(() => {
+              const items = (data.trackedErrors || []).filter((item) => {
+                if (errorFilter === "open") return !item.resolved;
+                if (errorFilter === "resolved") return item.resolved;
+                return true;
+              });
+              if (!items.length) {
+                return (
+                  <p className="admin-help">
+                    {errorFilter === "open"
+                      ? "Zero open runtime errors recorded. Everything looks healthy."
+                      : "No error events match this filter."}
+                  </p>
+                );
+              }
+              return items.map((item) => {
+                const busy = errorBusyId === item.fingerprint;
+                return (
+                  <article className={`admin-error-item ${item.resolved ? "resolved" : ""}`} key={item.id || item.fingerprint}>
+                    <div className="admin-error-meta">
+                      <span className={`severity-pill severity-${item.severity || "error"}`}>
+                        {(item.severity || "error").toUpperCase()}
+                      </span>
+                      <span className="source-pill">{item.source || "server"}</span>
+                      <code>{item.route || "/"}</code>
+                      <span className="count-pill">×{item.count || 1}</span>
+                      <small>
+                        Last seen{" "}
+                        {item.lastSeenAt
+                          ? new Date(item.lastSeenAt).toLocaleString("en-IN")
+                          : "recently"}
+                      </small>
+                    </div>
+                    <strong className="admin-error-title">{item.message}</strong>
+                    {item.stackPreview && (
+                      <pre className="admin-error-stack">{item.stackPreview}</pre>
+                    )}
+                    <div className="admin-error-actions">
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setErrorBusyId(item.fingerprint);
+                          try {
+                            const res = await request({
+                              action: "resolveError",
+                              fingerprint: item.fingerprint,
+                              resolved: !item.resolved,
+                            });
+                            if (res.trackedErrors) {
+                              setData((prev) => ({
+                                ...prev,
+                                trackedErrors: res.trackedErrors,
+                              }));
+                            }
+                            pushAppToast({
+                              type: "success",
+                              message: item.resolved ? "Error reopened." : "Error marked resolved.",
+                            });
+                          } catch (error) {
+                            pushAppToast({
+                              type: "error",
+                              message: sanitizeUiError(error, "Could not update error status."),
+                            });
+                          } finally {
+                            setErrorBusyId(null);
+                          }
+                        }}
+                      >
+                        {busy ? "Updating…" : item.resolved ? "Reopen" : "Mark resolved"}
+                      </button>
+                    </div>
+                  </article>
+                );
+              });
+            })()}
+          </div>
         </section>{" "}
         <section
           className={

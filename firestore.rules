@@ -1,0 +1,260 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model & Security Architecture (LeadGlut)
+// ===============================================================
+//
+// Architecture Note:
+// All client mutations, privileged queries, payment processing, and admin
+// operations execute through Next.js API routes and background workers using
+// Firebase Admin SDK (which bypasses Security Rules) and MongoDB.
+// Consequently, ALL client writes are unconditionally denied (`allow write: if false;`),
+// and client reads are strictly restricted to owner-scoped non-secret documents.
+//
+// Collection: users/{userId}
+// Document ID: Firebase Auth UID (`request.auth.uid`)
+// Fields (all server-managed):
+//   - uid: string
+//   - email: string | null (PII)
+//   - canonicalEmail: string | null (PII)
+//   - emailVerified: bool
+//   - phoneVerified: bool
+//   - phoneE164: string | null (PII)
+//   - phoneVerifiedAt: timestamp
+//   - walletBalance: number (rupees)
+//   - walletBalancePaise: int (paise)
+//   - blockedUntil: timestamp | null (anti-abuse/security flag)
+//   - permanentlyBlocked: bool (anti-abuse/security flag)
+//   - securityScore, securityStrikes: number/int (anti-abuse telemetry)
+//   - securityWindowStartedAt, lastSecurityEvent, lastSecurityEventAt
+//   - bonusGranted, firstRechargeBonusClaimed, firstRechargeBonusClaimedAt
+//   - displayName, businessName, photoUrl, billingCompany, gstin, billingAddress
+//   - autoLeadEnabled, autoLeadAutoContact, autoLeadRandom, autoLeadDailyLimit,
+//     autoLeadCategory, autoLeadCity, autoLeadDay, autoLeadCount
+//   - instagramFollowDay, instagramFollowCount, nextInstagramFollowAt
+//   - createdAt, updatedAt: timestamp
+//
+// Subcollection: users/{userId}/savedLeads/{leadId}
+// Fields (server-managed):
+//   - id, name, phone, work, location, website, email, instagram, category, status
+//   - purchasedAt, soldAt, contactedAt, emailedAt, smsSentAt, instagramFollowedAt
+//   - contactJobId, contactStatus, smsJobId, smsStatus, instagramJobId, instagramStatus
+//   - crmStage, crmNotes, followUpAt, lastCallOutcome, lastCallAt, callCount, whatsappReplied
+//
+// Subcollection: users/{userId}/transactions/{txId}
+// Subcollection: users/{userId}/ledger/{entryId}
+// Fields (server-managed financial ledger):
+//   - type, amount, amountPaise, balanceAfterPaise, note, leadId, leadName,
+//     orderId, paymentId, createdAt, createdBy
+//
+// Restricted Subcollections under users/{userId} (no client read or write):
+//   - privateIntegrations/{docId}: encrypted SMTP/SMS/Instagram credentials
+//   - integrations/{docId}: integration summaries & outreach automation settings
+//   - dismissedPopups/{popupId}: dismissed popup tracking
+//   - pushTokens/{tokenId}: FCM web push registration tokens
+//   - outreachTemplates/{templateId}: user outreach templates
+//
+// Server-Managed Top-Level Collections (no client read or write):
+//   - leads/{leadId}
+//   - discoveryJobs/{jobId} (and subcollection results/{resultId})
+//   - settings/{settingId}
+//   - coupons/{couponId} (and subcollections userRedemptions, canonicalRedemptions, reservations)
+//   - popups/{popupId}
+//   - contactMessages/{messageId}
+//   - phone_bonus_claims/{claimId}
+//   - email_bonus_claims/{claimId}
+//   - instagram_follow_jobs/{jobId}
+//   - whatsapp_send_jobs/{jobId}
+//   - outreachTemplates/{templateId}
+//   - teamMembers/{memberId}
+//   - outreachSequences/{sequenceId}
+//   - user_outreach_automation/{userId}
+//   - rateLimits/{limitId} & apiRateLimits/{limitId}
+//   - securityActivity/{activityId}
+//   - wallet_orders/{orderId}, wallet_payment_claims/{claimId}, wallet_payments/{paymentId}
+//   - sessions/{sessionId}
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request comes from a signed-in Firebase Auth user.
+    // Supports email/password, OAuth (Google/Facebook), and phone-only accounts.
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Strict tenant isolation: caller UID must match the document's {userId}.
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // ===============================================================
+    // User Tenant Documents & Subcollections
+    // ===============================================================
+
+    match /users/{userId} {
+      // Owner may read their own account document; all client writes are denied
+      // so walletBalance, blockedUntil, permanentlyBlocked, and verification flags
+      // cannot be tampered with client-side.
+      allow read: if isOwner(userId);
+      allow write: if false;
+
+      // Owner's purchased/saved leads (server-written only)
+      match /savedLeads/{leadId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+
+      // Owner's financial wallet transactions & ledger (server-written only)
+      match /transactions/{txId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+
+      match /ledger/{entryId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+
+      // Encrypted integration credentials MUST never be exposed to client SDKs
+      match /privateIntegrations/{docId} {
+        allow read, write: if false;
+      }
+
+      // Server-managed user system subcollections (accessed via Admin SDK API routes)
+      match /integrations/{docId} {
+        allow read, write: if false;
+      }
+
+      match /dismissedPopups/{popupId} {
+        allow read, write: if false;
+      }
+
+      match /pushTokens/{tokenId} {
+        allow read, write: if false;
+      }
+
+      match /outreachTemplates/{templateId} {
+        allow read, write: if false;
+      }
+    }
+
+    // ===============================================================
+    // Top-Level Server-Managed Collections (Deny All Client Access)
+    // ===============================================================
+
+    match /leads/{leadId} {
+      allow read, write: if false;
+    }
+
+    match /discoveryJobs/{jobId} {
+      allow read, write: if false;
+
+      match /results/{resultId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /settings/{settingId} {
+      allow read, write: if false;
+    }
+
+    match /coupons/{couponId} {
+      allow read, write: if false;
+
+      match /userRedemptions/{redemptionId} {
+        allow read, write: if false;
+      }
+
+      match /canonicalRedemptions/{redemptionId} {
+        allow read, write: if false;
+      }
+
+      match /reservations/{reservationId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /popups/{popupId} {
+      allow read, write: if false;
+    }
+
+    match /contactMessages/{messageId} {
+      allow read, write: if false;
+    }
+
+    match /phone_bonus_claims/{claimId} {
+      allow read, write: if false;
+    }
+
+    match /email_bonus_claims/{claimId} {
+      allow read, write: if false;
+    }
+
+    match /instagram_follow_jobs/{jobId} {
+      allow read, write: if false;
+    }
+
+    match /whatsapp_send_jobs/{jobId} {
+      allow read, write: if false;
+    }
+
+    match /outreachTemplates/{templateId} {
+      allow read, write: if false;
+    }
+
+    match /teamMembers/{memberId} {
+      allow read, write: if false;
+    }
+
+    match /outreachSequences/{sequenceId} {
+      allow read, write: if false;
+    }
+
+    match /user_outreach_automation/{userId} {
+      allow read, write: if false;
+    }
+
+    match /rateLimits/{limitId} {
+      allow read, write: if false;
+    }
+
+    match /apiRateLimits/{limitId} {
+      allow read, write: if false;
+    }
+
+    match /securityActivity/{activityId} {
+      allow read, write: if false;
+    }
+
+    match /wallet_orders/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /wallet_payment_claims/{claimId} {
+      allow read, write: if false;
+    }
+
+    match /wallet_payments/{paymentId} {
+      allow read, write: if false;
+    }
+
+    match /sessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Default Deny-All Rule
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../lib/api-auth";
 import { resolveApiError } from "../../../lib/api-errors";
+import { assertFeatureEnabled } from "../../../lib/feature-flags";
 import { ClientIntegrationError, sendEmailWithClientIntegration } from "../../../lib/client-email";
 import { adminServices } from "../../../lib/firebase-admin";
 import { loadUserIntegrations } from "../../../lib/integrations-store";
@@ -28,6 +29,7 @@ function hasValidWorkerApiKey(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    await assertFeatureEnabled("autoFollowupSequences");
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
     const settings = await loadUserOutreachAutomation(db, workspace.workspaceOwnerUid);
@@ -83,6 +85,7 @@ export async function POST(request: NextRequest) {
       if (!hasValidWorkerApiKey(request)) {
         return NextResponse.json({ error: "Unauthorized worker dispatch request." }, { status: 401 });
       }
+      await assertFeatureEnabled("autoFollowupSequences");
       const userId = typeof body.userId === "string" ? body.userId.trim() : "";
       const leadId = typeof body.leadId === "string" ? body.leadId.trim() : "";
       if (!userId || !leadId) {
@@ -145,6 +148,7 @@ export async function POST(request: NextRequest) {
     }
 
     const user = await requireUser(request, { allowQuotaFallback: true });
+    await assertFeatureEnabled("autoFollowupSequences");
     const rate = enforceRateLimit(`sequences-write:${user.uid}`, 60, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(

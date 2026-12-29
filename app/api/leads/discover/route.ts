@@ -4,6 +4,7 @@ import { requireUser } from "../../../../lib/api-auth";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { isFirestoreQuotaOpen, isQuotaExceededError, resolveApiError, runFirestoreWithGuard } from "../../../../lib/api-errors";
+import { assertFeatureEnabled } from "../../../../lib/feature-flags";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { getOrLoadCached, invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
@@ -204,6 +205,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "A valid discovery idempotency key is required." }, { status: 400 });
     }
     const mode: Mode = body.mode === "auto" || body.mode === "configured" ? body.mode : "manual";
+    await assertFeatureEnabled(
+      mode === "auto" ? "discoveryAutoIndia" : "discoveryManual",
+    );
     let target = Number(body.limit);
     const max = mode === "manual" ? 50 : 1000;
     if (!Number.isInteger(target) || target < 1 || target > max) {

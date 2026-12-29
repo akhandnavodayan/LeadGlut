@@ -5056,3 +5056,504 @@ input[type=radio]{
     width:100%;
   }
 }
+
+/* ===========================
+   Toast Stack, Undo & Form Validation
+   =========================== */
+.toast-stack{
+  position:fixed;
+  right:20px;
+  bottom:20px;
+  z-index:90;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  width:min(390px,calc(100vw - 32px));
+  pointer-events:none;
+}
+.toast-card{
+  pointer-events:auto;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:12px 14px;
+  border-radius:12px;
+  background:#17211d;
+  color:#f5faf6;
+  border:1px solid #2b3c34;
+  box-shadow:0 16px 36px rgba(10,18,14,.28);
+  font-size:12.5px;
+  line-height:1.4;
+  animation:toast-in .22s ease-out;
+}
+.toast-card.toast-success{border-color:#356544;background:#14281d}
+.toast-card.toast-error{border-color:#783333;background:#2b1517}
+.toast-card.toast-warning{border-color:#7a5c24;background:#272013}
+.toast-icon{display:grid;place-items:center;flex-shrink:0}
+.toast-success .toast-icon{color:#86df7b}
+.toast-error .toast-icon{color:#f68b8b}
+.toast-warning .toast-icon{color:#f5cb6e}
+.toast-info .toast-icon{color:#bbef75}
+.toast-message{flex:1;font-weight:500}
+.toast-undo-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:5px 10px;
+  border-radius:8px;
+  background:#bbef75;
+  color:#15201a;
+  font-size:11.5px;
+  font-weight:700;
+  flex-shrink:0;
+}
+.toast-undo-btn:hover{filter:brightness(1.06)}
+.toast-close-btn{
+  display:grid;
+  place-items:center;
+  width:24px;
+  height:24px;
+  border-radius:6px;
+  color:#a8b8af;
+  flex-shrink:0;
+}
+.toast-close-btn:hover{background:rgba(255,255,255,.08);color:#fff}
+
+.input-invalid{
+  border-color:#dc5c5c !important;
+  box-shadow:0 0 0 3px rgba(220,92,92,.14) !important;
+}
+.field-error-text{
+  display:block;
+  margin:6px 0 0 !important;
+  color:#c83e3e !important;
+  font-size:11.5px !important;
+  font-weight:500;
+}
+
+/* ===========================
+   Theme Toggle & Selector
+   =========================== */
+.theme-toggle-btn{
+  display:inline-grid;
+  place-items:center;
+  width:32px;
+  height:32px;
+  border-radius:9px;
+  border:1px solid var(--line);
+  background:rgba(255,255,255,.8);
+  color:var(--ink);
+  transition:background .18s ease,border-color .18s ease,transform .15s ease;
+}
+.theme-toggle-btn:hover{
+  transform:translateY(-1px);
+  border-color:#b9d4bd;
+}
+.theme-selector-group{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.theme-mode-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  padding:8px 13px;
+  border-radius:9px;
+  border:1px solid var(--line);
+  background:#f8fbf8;
+  color:#516258;
+  font-size:12px;
+  font-weight:600;
+}
+.theme-mode-pill.active{
+  background:#17211d;
+  border-color:#17211d;
+  color:#bbef75;
+}
+
+/* ===========================
+   Two-Factor Auth UI
+   =========================== */
+.twofa-settings-card{grid-column:1 / -1}
+.twofa-card-head{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:16px;
+  margin-bottom:16px;
+}
+.twofa-card-head h3{margin:6px 0 !important}
+.twofa-card-head p{margin:0;color:var(--muted);font-size:12.5px;line-height:1.5;max-width:600px}
+.twofa-status-pill{
+  padding:5px 11px;
+  border-radius:999px;
+  font:700 10.5px "DM Mono",monospace;
+  background:#f0f3f1;
+  color:#607067;
+  white-space:nowrap;
+}
+.twofa-status-pill.active{
+  background:#e7f7dd;
+  color:#2d6e35;
+}
+.twofa-setup-grid{
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  gap:20px;
+  align-items:center;
+  padding:16px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:#f9fbf9;
+}
+.twofa-qr-wrap{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:8px;
+  text-align:center;
+}
+.twofa-qr-wrap img{
+  border-radius:10px;
+  border:1px solid var(--line);
+  background:#fff;
+  padding:6px;
+}
+.twofa-qr-wrap small{font-size:10.5px;color:var(--muted);max-width:190px}
+.twofa-secret-code{
+  font:600 11px "DM Mono",monospace;
+  padding:5px 8px;
+  border-radius:6px;
+  background:#eef4ec;
+  color:#254a2b;
+  letter-spacing:.06em;
+  word-break:break-all;
+}
+.twofa-actions-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:12px;
+  align-items:center;
+  margin-top:8px;
+}
+.twofa-recovery-box{
+  margin-top:16px;
+  padding:14px;
+  border:1px solid #cce3c2;
+  border-radius:11px;
+  background:#f4faef;
+}
+.twofa-recovery-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  margin-bottom:10px;
+  font-size:12.5px;
+}
+.twofa-codes-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(120px,1fr));
+  gap:8px;
+}
+.twofa-codes-grid code{
+  padding:6px 8px;
+  border-radius:6px;
+  background:#fff;
+  border:1px solid #d5e6cf;
+  text-align:center;
+  font:600 11.5px "DM Mono",monospace;
+  color:#1c2d23;
+}
+.twofa-disable-row{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  padding:14px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:#fafcfa;
+}
+.twofa-enabled-meta{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  font-size:12px;
+  color:#3c6943;
+  font-weight:600;
+}
+.twofa-disable-controls{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  align-items:center;
+}
+.twofa-disable-controls input{max-width:260px;margin-top:0 !important}
+.modal-brand-badge{
+  width:44px;
+  height:44px;
+  border-radius:12px;
+  display:grid;
+  place-items:center;
+  margin:0 auto 12px;
+  background:#edf8e8;
+  color:#376b3d;
+}
+.modal-subtitle{max-width:340px;margin:0 auto 18px}
+.modal-secondary-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  margin-top:14px;
+  font-size:12px;
+}
+.modal-secondary-row .text-button{display:inline-flex;align-items:center;gap:6px}
+.modal-danger-link{color:#c24b4b !important}
+@media(max-width:640px){
+  .twofa-setup-grid{grid-template-columns:1fr}
+}
+
+/* ===========================
+   Admin Feature Flags & Error Tracker
+   =========================== */
+.admin-header-actions{display:flex;align-items:center;gap:12px}
+.admin-flags-list{display:grid;gap:6px;margin-top:14px}
+.admin-flag-control{display:flex;align-items:center;gap:12px}
+.admin-flag-badge{
+  padding:4px 9px;
+  border-radius:999px;
+  font:700 10px "DM Mono",monospace;
+  text-transform:uppercase;
+}
+.admin-flag-badge.on{background:#e7f7dd;color:#2f6d37}
+.admin-flag-badge.off{background:#fdeceb;color:#b24343}
+.admin-errors-header{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px;
+  margin-bottom:14px;
+}
+.admin-errors-filter{
+  display:flex;
+  gap:6px;
+  padding:4px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:#f5f8f5;
+}
+.admin-errors-filter button{
+  padding:6px 12px;
+  border-radius:7px;
+  font-size:11.5px;
+  font-weight:600;
+  color:var(--muted);
+}
+.admin-errors-filter button.active{
+  background:#fff;
+  color:var(--ink);
+  box-shadow:0 1px 4px rgba(0,0,0,.07);
+}
+.admin-errors-list{display:grid;gap:12px}
+.admin-error-item{
+  padding:15px;
+  border:1px solid #ead8d8;
+  border-radius:11px;
+  background:#fffafa;
+}
+.admin-error-item.resolved{
+  border-color:var(--line);
+  background:#f8fbf8;
+  opacity:.82;
+}
+.admin-error-meta{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  margin-bottom:8px;
+  font-size:11px;
+  color:var(--muted);
+}
+.admin-error-meta code{
+  padding:2px 6px;
+  border-radius:5px;
+  background:#eef2ee;
+  color:var(--ink);
+  font:10.5px "DM Mono",monospace;
+}
+.severity-pill,.source-pill,.count-pill{
+  padding:2px 7px;
+  border-radius:5px;
+  font:700 9.5px "DM Mono",monospace;
+}
+.severity-critical,.severity-error{background:#fde5e5;color:#a83333}
+.severity-warn{background:#fdf4dc;color:#8a6419}
+.severity-info{background:#e7f3fb;color:#28688c}
+.source-pill{background:#eef1ee;color:#516258}
+.count-pill{background:#17211d;color:#bbef75}
+.admin-error-title{display:block;font-size:13px;line-height:1.45;word-break:break-word}
+.admin-error-stack{
+  margin:9px 0 0;
+  padding:10px;
+  border-radius:7px;
+  background:#f3f5f3;
+  color:#4c5952;
+  font:10.5px "DM Mono",monospace;
+  overflow:auto;
+  max-height:140px;
+  white-space:pre-wrap;
+  word-break:break-word;
+}
+.admin-error-actions{margin-top:10px;display:flex;justify-content:flex-end}
+
+/* ===========================
+   Dark Mode Theme
+   =========================== */
+[data-theme="dark"]{
+  --ink:#e8f0ea;
+  --muted:#95a69b;
+  --line:#25322b;
+  --green:#bbef75;
+  --dark:#bbef75;
+  --soft:#121916;
+  color-scheme:dark;
+}
+[data-theme="dark"] body{
+  background:#0d1310;
+  color:var(--ink);
+}
+[data-theme="dark"] .landing-page,
+[data-theme="dark"] .dashboard-page,
+[data-theme="dark"] .admin-page,
+[data-theme="dark"] .auth-loading-screen,
+[data-theme="dark"] .account-blocked-screen{
+  background:#0d1310;
+  color:var(--ink);
+}
+[data-theme="dark"] .sidebar,
+[data-theme="dark"] .sidebar-bottom,
+[data-theme="dark"] .stat-card,
+[data-theme="dark"] .panel,
+[data-theme="dark"] .wallet-card,
+[data-theme="dark"] .settings-card,
+[data-theme="dark"] .saved-lead,
+[data-theme="dark"] .saved-lead-card,
+[data-theme="dark"] .lead-result,
+[data-theme="dark"] .lead-discovery,
+[data-theme="dark"] .empty-state,
+[data-theme="dark"] .auth-modal,
+[data-theme="dark"] .whatsapp-modal,
+[data-theme="dark"] .maintenance-notice,
+[data-theme="dark"] .account-blocked-card,
+[data-theme="dark"] .admin-card,
+[data-theme="dark"] .admin-header,
+[data-theme="dark"] .admin-stats>div,
+[data-theme="dark"] .admin-user-row,
+[data-theme="dark"] .admin-user-detail,
+[data-theme="dark"] .admin-modal-form,
+[data-theme="dark"] .personal-popup-composer,
+[data-theme="dark"] .broadcast-popup-composer,
+[data-theme="dark"] .outreach-subnav,
+[data-theme="dark"] .outreach-preview-box,
+[data-theme="dark"] .finder-mode-bar,
+[data-theme="dark"] .float-card,
+[data-theme="dark"] .story-card,
+[data-theme="dark"] .price-card,
+[data-theme="dark"] .faq-list details{
+  background:#151d19 !important;
+  border-color:#26342c !important;
+  color:var(--ink);
+}
+[data-theme="dark"] .macos-card,
+[data-theme="dark"] .macos-sidebar{
+  background:#141c18 !important;
+  border-color:#26342c !important;
+}
+[data-theme="dark"] .page-hero,
+[data-theme="dark"] .insight-panel,
+[data-theme="dark"] .connect-reminder,
+[data-theme="dark"] .finder-auto-overview,
+[data-theme="dark"] .twofa-setup-grid,
+[data-theme="dark"] .twofa-disable-row,
+[data-theme="dark"] .twofa-recovery-box,
+[data-theme="dark"] .admin-error-item.resolved,
+[data-theme="dark"] .admin-user-tabs,
+[data-theme="dark"] .admin-errors-filter{
+  background:#1a241f !important;
+  border-color:#2a3a31 !important;
+}
+[data-theme="dark"] .feature-strip{
+  background:#121916;
+  border-color:#222e27;
+}
+[data-theme="dark"] .landing-banner{
+  background:#1b2c20;
+  color:#eaf4ec;
+}
+[data-theme="dark"] .landing-banner .panel-kicker{color:#9fd886}
+[data-theme="dark"] .nav-cta,
+[data-theme="dark"] .primary-button{
+  background:#bbef75;
+  color:#121c16;
+}
+[data-theme="dark"] .nav-cta span,
+[data-theme="dark"] .primary-button span{
+  color:#121c16;
+}
+[data-theme="dark"] .nav-item:hover,
+[data-theme="dark"] .nav-item.active{
+  background:#1f2b24;
+  color:#f0f7f1;
+}
+[data-theme="dark"] .macos-input,
+[data-theme="dark"] input:not([type=checkbox]):not([type=radio]):not([type=color]),
+[data-theme="dark"] select,
+[data-theme="dark"] textarea{
+  background:#0f1612 !important;
+  border-color:#2c3c33 !important;
+  color:#eaf2ec !important;
+}
+[data-theme="dark"] .icon-button,
+[data-theme="dark"] .theme-toggle-btn,
+[data-theme="dark"] .theme-mode-pill,
+[data-theme="dark"] .finder-chip-btn,
+[data-theme="dark"] .chip,
+[data-theme="dark"] .saved-segment-btn,
+[data-theme="dark"] .outreach-subtab,
+[data-theme="dark"] .google-button,
+[data-theme="dark"] .facebook-button,
+[data-theme="dark"] .queue-pill-btn{
+  background:#1a241e;
+  border-color:#2c3c33;
+  color:#d9e5dc;
+}
+[data-theme="dark"] .theme-mode-pill.active,
+[data-theme="dark"] .finder-chip-btn.active,
+[data-theme="dark"] .saved-segment-btn.active,
+[data-theme="dark"] .outreach-subtab.active,
+[data-theme="dark"] .admin-section-menu button.active,
+[data-theme="dark"] .admin-errors-filter button.active{
+  background:#bbef75;
+  border-color:#bbef75;
+  color:#121c16;
+}
+[data-theme="dark"] .donut-chart:after{background:#151d19}
+[data-theme="dark"] .logo-mark{background:#bbef75;color:#121c16}
+[data-theme="dark"] .preloader-core{background:#bbef75;color:#121c16}
+[data-theme="dark"] .preloader-brand{color:#eef5ef}
+[data-theme="dark"] .finder-pool-head h3,
+[data-theme="dark"] .chart-legend strong{color:#eaf2ec}
+[data-theme="dark"] .pill{background:#18241d;border-color:#2a3c30;color:#b8cabd}
+[data-theme="dark"] .admin-error-item{background:#231618;border-color:#4c292b}
+[data-theme="dark"] .admin-error-meta code,
+[data-theme="dark"] .admin-error-stack,
+[data-theme="dark"] .twofa-codes-grid code,
+[data-theme="dark"] .twofa-secret-code{
+  background:#0f1612;
+  color:#d4e5d8;
+  border-color:#2a3a31;
+}

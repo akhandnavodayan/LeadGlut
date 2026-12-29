@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  hasValidTwoFactorSession,
   isAdminEmail,
   verifyAndResolveUserAccess,
 } from "../../../../lib/api-auth";
+import { isTwoFactorEnabledForUser } from "../../../../lib/two-factor";
 import { resolveApiError } from "../../../../lib/api-errors";
 import { canonicalEmail, isDisposableEmail } from "../../../../lib/email-identity";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
@@ -29,14 +31,18 @@ export async function GET(request: NextRequest) {
     }
 
     const { db } = adminServices();
-    const workspace = await resolveWorkspaceForUser(db, user).catch(() => ({
-      actorUid: user.uid,
-      workspaceOwnerUid: user.uid,
-      role: "owner" as const,
-      isSubAccount: false,
-      ownerBusinessName: null,
-      actorName: user.name || null,
-    }));
+    const [workspace, twoFactorEnabled] = await Promise.all([
+      resolveWorkspaceForUser(db, user).catch(() => ({
+        actorUid: user.uid,
+        workspaceOwnerUid: user.uid,
+        role: "owner" as const,
+        isSubAccount: false,
+        ownerBusinessName: null,
+        actorName: user.name || null,
+      })),
+      isTwoFactorEnabledForUser(user.uid).catch(() => false),
+    ]);
+    const twoFactorRequired = Boolean(twoFactorEnabled && !hasValidTwoFactorSession(request, user));
 
     return NextResponse.json(
       {
@@ -44,6 +50,8 @@ export async function GET(request: NextRequest) {
         permanentlyBlocked: access.permanentlyBlocked,
         blockedUntil: access.blockedUntilIso,
         isAdmin: isAdminEmail(user.email),
+        twoFactorEnabled,
+        twoFactorRequired,
         workspace,
         ...(access.quotaDegraded ? { quotaDegraded: true } : {}),
       },

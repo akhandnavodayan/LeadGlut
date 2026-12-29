@@ -13,6 +13,7 @@ import {
   deleteSavedLeadsWithFallback,
   listAvailableLeadsWithFallback,
   listSavedLeadsWithFallback,
+  restoreSavedLeadsWithFallback,
   updateSavedLeadsCrmWithFallback,
 } from "../../../lib/leads-store";
 import { MAX_DELETE_BATCH_SIZE, isValidLeadId } from "../../../lib/outreach-batch";
@@ -238,6 +239,49 @@ export async function DELETE(request: NextRequest) {
     );
   } catch (error) {
     const resolved = resolveApiError(error, "Selected leads could not be deleted.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    if (workspace.isSubAccount && workspace.role === "telecaller") {
+      return NextResponse.json(
+        { error: "Telecaller accounts cannot restore workspace leads." },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      action?: unknown;
+      leadIds?: unknown;
+    };
+    if (body.action !== "restore") {
+      return NextResponse.json({ error: "Unsupported leads action." }, { status: 400 });
+    }
+    const rawIds: unknown[] = Array.isArray(body.leadIds) ? body.leadIds : [];
+    const validIds = [...new Set(rawIds.filter(isValidLeadId).map((id) => id.trim()))];
+    if (!validIds.length || validIds.length > MAX_DELETE_BATCH_SIZE) {
+      return NextResponse.json({ error: "Provide valid leadIds to restore." }, { status: 400 });
+    }
+
+    const result = await restoreSavedLeadsWithFallback(db, workspace.workspaceOwnerUid, validIds);
+    return NextResponse.json(
+      {
+        restoredCount: result.restoredCount,
+        restoredIds: result.restoredIds,
+        leads: result.leads,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    const resolved = resolveApiError(error, "Deleted leads could not be restored.");
     return NextResponse.json(
       { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
       { status: resolved.status, headers: { "Cache-Control": "no-store" } },

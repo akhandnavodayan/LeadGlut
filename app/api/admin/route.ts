@@ -8,6 +8,8 @@ import {
   runFirestoreWithGuard,
 } from "../../../lib/api-errors";
 import { adminServices } from "../../../lib/firebase-admin";
+import { listErrorEvents, resolveErrorEvent } from "../../../lib/error-tracker";
+import { getFeatureFlags, updateFeatureFlags, type FeatureFlagsMap } from "../../../lib/feature-flags";
 import { importAdminLeadsToStores } from "../../../lib/leads-store";
 import { isMongoConfigured, tryMongoCollection } from "../../../lib/mongo-client";
 import { enforceRateLimit, resetUserRateLimits } from "../../../lib/rate-limit";
@@ -97,7 +99,9 @@ type AdminAction =
       imageUrl?: string;
       buttonUrl?: string;
     }
-  | { action: "importLeads"; leads?: Array<Record<string, unknown>> };
+  | { action: "importLeads"; leads?: Array<Record<string, unknown>> }
+  | { action: "updateFlags"; flags?: Partial<FeatureFlagsMap> }
+  | { action: "resolveError"; fingerprint?: string; resolved?: boolean };
 
 function numberValue(value: unknown, fallback = 0) {
   const parsed = Number(value);
@@ -469,7 +473,16 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return NextResponse.json(payload);
+    const [featureFlags, trackedErrors] = await Promise.all([
+      getFeatureFlags({ fresh: true }).catch(() => null),
+      listErrorEvents(50).catch(() => []),
+    ]);
+
+    return NextResponse.json({
+      ...payload,
+      ...(featureFlags ? { featureFlags } : {}),
+      trackedErrors,
+    });
   } catch (error) {
     const resolved = resolveApiError(error, "Admin data could not be loaded.");
     return NextResponse.json(
@@ -1006,6 +1019,26 @@ export async function POST(request: NextRequest) {
         message: `${result.imported} available lead${result.imported === 1 ? "" : "s"} imported.${result.skipped ? ` ${result.skipped} skipped (invalid phone or name).` : ""}${result.quotaDegraded ? " (Saved in MongoDB; Firestore sync deferred due to quota)" : ""}`,
         imported: result.imported,
         skipped: result.skipped,
+      });
+    }
+
+    if (body.action === "updateFlags") {
+      const updated = await updateFeatureFlags(body.flags || {}, admin.email || admin.uid);
+      invalidateCachePrefix("admin:");
+      return NextResponse.json({
+        message: "Feature flags updated.",
+        featureFlags: updated,
+      });
+    }
+
+    if (body.action === "resolveError") {
+      const fingerprint = typeof body.fingerprint === "string" ? body.fingerprint.trim() : "";
+      if (!fingerprint) throw new Error("Error fingerprint is required.");
+      await resolveErrorEvent(fingerprint, body.resolved !== false);
+      const trackedErrors = await listErrorEvents(50);
+      return NextResponse.json({
+        message: body.resolved !== false ? "Error marked resolved." : "Error reopened.",
+        trackedErrors,
       });
     }
 

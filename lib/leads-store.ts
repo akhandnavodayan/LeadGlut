@@ -938,14 +938,42 @@ export async function deleteSavedLeadsWithFallback(
   }
 
   if (isMongoConfigured()) {
-    const [savedCol, leadsCol, waJobsCol, gmJobsCol, igJobsCol, seqCol] = await Promise.all([
+    const [savedCol, trashCol, leadsCol, waJobsCol, gmJobsCol, igJobsCol, seqCol] = await Promise.all([
       tryMongoCollection("saved_leads"),
+      tryMongoCollection("saved_leads_trash"),
       tryMongoCollection("leads"),
       tryMongoCollection("whatsapp_send_jobs"),
       tryMongoCollection("google_messages_jobs"),
       tryMongoCollection("instagram_follow_jobs"),
       tryMongoCollection("outreach_sequences"),
     ]);
+    if (savedCol && trashCol) {
+      const existingDocs = await savedCol
+        .find({ _id: { $in: deletedIds.map((id) => `${uid}:${id}`) } as never })
+        .toArray()
+        .catch(() => []);
+      if (existingDocs.length > 0) {
+        const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+        await trashCol.bulkWrite(
+          existingDocs.map((doc) => ({
+            updateOne: {
+              filter: { _id: doc._id } as never,
+              update: {
+                $set: {
+                  ...doc,
+                  userId: uid,
+                  leadId: String(doc.leadId || doc.id || ""),
+                  deletedAt: now,
+                  expiresAt,
+                },
+              },
+              upsert: true,
+            },
+          })),
+          { ordered: false },
+        ).catch(() => undefined);
+      }
+    }
     await Promise.all([
       savedCol
         ? savedCol.deleteMany({ _id: { $in: deletedIds.map((id) => `${uid}:${id}`) } as never }).catch(() => undefined)
@@ -1159,4 +1187,95 @@ export async function updateSavedLeadsCrmWithFallback(
 
   invalidateCachePrefix(`leads:saved:${uid}`);
   return { updatedIds: targetIds, updatedCount: targetIds.length, quotaDegraded };
+}
+
+export async function restoreSavedLeadsWithFallback(
+  db: FirestoreDb,
+  uid: string,
+  leadIds: string[],
+  now = new Date(),
+) {
+  const uniqueIds = [...new Set(leadIds.map((id) => id.trim()).filter(Boolean))].slice(0, 200);
+  if (!uniqueIds.length) {
+    return { restoredIds: [] as string[], restoredCount: 0, leads: [] as Array<Record<string, unknown>> };
+  }
+
+  let restoredIds: string[] = [];
+  if (isMongoConfigured()) {
+    const [trashCol, savedCol, leadsCol] = await Promise.all([
+      tryMongoCollection("saved_leads_trash"),
+      tryMongoCollection("saved_leads"),
+      tryMongoCollection("leads"),
+    ]);
+    if (trashCol && savedCol) {
+      const trashed = await trashCol
+        .find({ _id: { $in: uniqueIds.map((id) => `${uid}:${id}`) } as never, userId: uid })
+        .toArray()
+        .catch(() => []);
+      if (trashed.length > 0) {
+        const docsToRestore: Array<Record<string, unknown>> = trashed.map((doc) => {
+          const rest = { ...(doc as Record<string, unknown>) };
+          delete rest.deletedAt;
+          delete rest.expiresAt;
+          return {
+            ...rest,
+            updatedAt: now,
+          };
+        });
+        await savedCol.bulkWrite(
+          docsToRestore.map((doc) => ({
+            updateOne: {
+              filter: { _id: doc._id } as never,
+              update: { $set: doc },
+              upsert: true,
+            },
+          })),
+          { ordered: false },
+        );
+        restoredIds = docsToRestore.map((doc) => String(doc.leadId || doc.id || "")).filter(Boolean);
+        await trashCol.deleteMany({ _id: { $in: trashed.map((d) => d._id) } as never }).catch(() => undefined);
+      }
+    }
+    if (leadsCol && restoredIds.length > 0) {
+      await leadsCol
+        .updateMany(
+          {
+            _id: { $in: restoredIds } as never,
+            $or: [{ buyerUid: uid }, { purchasedBy: uid }, { buyerId: uid }],
+          },
+          { $unset: { savedDeletedAt: "", archivedFromSavedBy: "" }, $set: { updatedAt: now } },
+        )
+        .catch(() => undefined);
+    }
+  }
+
+  if (restoredIds.length > 0 && !isFirestoreQuotaOpen()) {
+    try {
+      const leadsColRef = db.collection("leads");
+      for (let i = 0; i < restoredIds.length; i += 200) {
+        const chunk = restoredIds.slice(i, i + 200);
+        const batch = db.batch();
+        for (const id of chunk) {
+          batch.set(
+            leadsColRef.doc(id),
+            { savedDeletedAt: null, archivedFromSavedBy: null, updatedAt: now },
+            { merge: true },
+          );
+        }
+        await runFirestoreWithGuard(() => batch.commit(), 3000);
+      }
+    } catch {
+      // MongoDB remains authoritative if Firestore quota is tight.
+    }
+  }
+
+  invalidateCachePrefix(`leads:saved:${uid}`);
+  const refreshed = await listSavedLeadsWithFallback(db, uid, { fresh: true });
+  const restoredSet = new Set(restoredIds);
+  const restoredLeads = refreshed.leads.filter((item) => restoredSet.has(String(item.id)));
+  return {
+    restoredIds,
+    restoredCount: restoredIds.length,
+    leads: restoredLeads,
+  };
 }

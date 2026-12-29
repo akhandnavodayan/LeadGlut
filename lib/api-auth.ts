@@ -16,6 +16,12 @@ import {
 } from "./api-errors";
 import { loadMongoWalletAccount, syncWalletAccountToMongo } from "./wallet-mongo";
 
+import {
+  isTwoFactorEnabledForUser,
+  TWO_FACTOR_COOKIE_NAME,
+  verifyTwoFactorCookieValue,
+} from "./two-factor";
+
 export { isAdminEmail } from "./admin-access";
 
 const USER_CACHE_TTL_MS = 120_000;
@@ -36,6 +42,7 @@ export type CachedUserAccess = {
 type RequireUserOptions = {
   allowQuotaFallback?: boolean;
   syncProfile?: boolean;
+  skipTwoFactorCheck?: boolean;
 };
 
 const userAccessCache = new Map<string, CachedUserAccess>();
@@ -373,10 +380,30 @@ export async function verifyAndResolveUserAccess(
   return { user, access };
 }
 
+export function hasValidTwoFactorSession(
+  request: NextRequest,
+  user: Pick<DecodedIdToken, "uid" | "auth_time">,
+) {
+  const cookieVal = request.cookies?.get?.(TWO_FACTOR_COOKIE_NAME)?.value;
+  return verifyTwoFactorCookieValue(cookieVal, user.uid, Number(user.auth_time || 0));
+}
+
 export async function requireUser(request: NextRequest, options: RequireUserOptions = {}) {
   const { user, access } = await verifyAndResolveUserAccess(request, options);
   if (isEntryBlocked(access)) {
     throw new Error("This account is currently blocked.");
+  }
+  if (!options.skipTwoFactorCheck) {
+    const enabled = await isTwoFactorEnabledForUser(user.uid).catch(() => false);
+    if (enabled && !hasValidTwoFactorSession(request, user)) {
+      const err = new Error("Two-factor authentication verification is required.") as Error & {
+        status?: number;
+        code?: string;
+      };
+      err.status = 403;
+      err.code = "TWO_FACTOR_REQUIRED";
+      throw err;
+    }
   }
   return user;
 }

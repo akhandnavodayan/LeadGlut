@@ -1,0 +1,82 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "../../../lib/api-auth";
+import { resolveApiError } from "../../../lib/api-errors";
+import { listErrorEvents, resolveErrorEvent, trackErrorEvent } from "../../../lib/error-tracker";
+import { enforceRateLimit } from "../../../lib/rate-limit";
+
+export const runtime = "nodejs";
+
+export async function GET(request: NextRequest) {
+  try {
+    await requireAdmin(request);
+    const errors = await listErrorEvents(60);
+    return NextResponse.json({ errors }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    const resolved = resolveApiError(error, "Error tracker events could not be loaded.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const ip =
+    request.headers.get("x-real-ip") ||
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "unknown";
+  const rate = enforceRateLimit(`client-error:${ip}`, 25, 5 * 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json({ ok: false }, { status: 429 });
+  }
+
+  const body = (await request.json().catch(() => null)) as {
+    message?: unknown;
+    stack?: unknown;
+    route?: unknown;
+    severity?: unknown;
+    uid?: unknown;
+  } | null;
+
+  const message = typeof body?.message === "string" ? body.message.trim() : "";
+  if (!message) {
+    return NextResponse.json({ ok: false }, { status: 400 });
+  }
+
+  const fingerprint = await trackErrorEvent({
+    source: "client",
+    severity: body?.severity === "critical" || body?.severity === "warn" ? body.severity : "error",
+    message,
+    stack: typeof body?.stack === "string" ? body.stack : "",
+    route: typeof body?.route === "string" ? body.route : "/",
+    uid: typeof body?.uid === "string" ? body.uid : null,
+    statusCode: 500,
+  });
+
+  return NextResponse.json({ ok: true, fingerprint });
+}
+
+export async function PATCH(request: NextRequest) {
+  try {
+    await requireAdmin(request);
+    const body = (await request.json().catch(() => null)) as {
+      fingerprint?: unknown;
+      resolved?: unknown;
+    } | null;
+    const fingerprint = typeof body?.fingerprint === "string" ? body.fingerprint.trim() : "";
+    if (!fingerprint) {
+      return NextResponse.json({ error: "Fingerprint is required." }, { status: 400 });
+    }
+    const updated = await resolveErrorEvent(fingerprint, body?.resolved !== false);
+    if (!updated) {
+      return NextResponse.json({ error: "Error event not found." }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    const resolved = resolveApiError(error, "Could not update error status.");
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status },
+    );
+  }
+}

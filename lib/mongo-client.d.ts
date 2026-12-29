@@ -13,3 +13,10 @@ export function ensureMongoIndexes(db: Db): Promise<void>;
 export function mongoDb(): Promise<Db>;
 export function mongoCollection<T extends Document = Document>(name: string): Promise<Collection<T>>;
 export function tryMongoCollection<T extends Document = Document>(name: string): Promise<Collection<T> | null>;
+export function pingMongoHealth(): Promise<{
+  ok: boolean;
+  configured: boolean;
+  latencyMs: number | null;
+  maxPoolSize?: number;
+  error?: string;
+}>;

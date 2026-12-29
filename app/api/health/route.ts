@@ -1,0 +1,52 @@
+import { NextResponse } from "next/server";
+import { pingMongoHealth } from "../../../lib/mongo-client";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  const startedAt = Date.now();
+  const mongo = await pingMongoHealth();
+  const whatsappUrl = process.env.WHATSAPP_SERVER_URL?.trim();
+  let whatsapp: { ok: boolean; status?: number; latencyMs?: number } | null = null;
+
+  if (whatsappUrl) {
+    const waStart = Date.now();
+    try {
+      const res = await fetch(`${whatsappUrl.replace(/\/$/, "")}/health`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(3000),
+      });
+      whatsapp = {
+        ok: res.ok,
+        status: res.status,
+        latencyMs: Date.now() - waStart,
+      };
+    } catch {
+      whatsapp = { ok: false, latencyMs: Date.now() - waStart };
+    }
+  }
+
+  const ok = mongo.configured ? mongo.ok : true;
+  const memMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+  return NextResponse.json(
+    {
+      ok,
+      service: "leadglut-web",
+      uptimeSec: Math.round(process.uptime()),
+      memoryMb: memMb,
+      latencyMs: Date.now() - startedAt,
+      mongo: {
+        ok: mongo.ok,
+        configured: mongo.configured,
+        latencyMs: mongo.latencyMs,
+        maxPoolSize: mongo.maxPoolSize ?? null,
+      },
+      ...(whatsapp ? { whatsapp } : {}),
+    },
+    {
+      status: ok ? 200 : 503,
+      headers: { "Cache-Control": "no-store" },
+    },
+  );
+}

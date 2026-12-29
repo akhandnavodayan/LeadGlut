@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
+import { assertFeatureEnabled } from "../../../../lib/feature-flags";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import {
   MAX_WHATSAPP_BATCH_SIZE,
@@ -137,6 +138,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    await assertFeatureEnabled("whatsappOutreach");
     const { db } = adminServices();
     let durableRate: { allowed: boolean; retryAfter: number };
     try {

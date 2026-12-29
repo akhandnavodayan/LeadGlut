@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../lib/api-auth";
 import { resolveApiError } from "../../../lib/api-errors";
+import { assertFeatureEnabled } from "../../../lib/feature-flags";
 import { canonicalEmail } from "../../../lib/email-identity";
 import { adminServices } from "../../../lib/firebase-admin";
 import { listSavedLeadsWithFallback, updateSavedLeadsCrmWithFallback } from "../../../lib/leads-store";
@@ -42,6 +43,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    await assertFeatureEnabled("teamSeats");
     const rate = enforceRateLimit(`team-write:${user.uid}`, 40, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(

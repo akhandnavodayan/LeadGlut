@@ -22,10 +22,42 @@ export default function nextConfig(phase: string): NextConfig {
     // (`react-server-dom-webpack` "Cannot read properties of undefined (reading 'id')").
     distDir: phase === PHASE_DEVELOPMENT_SERVER ? ".next-dev" : ".next",
     reactStrictMode: true,
+    compress: true,
+    poweredByHeader: false,
     outputFileTracingRoot: process.cwd(),
     outputFileTracingIncludes: {
       "/api/leads/discover": ["./node_modules/@sparticuz/chromium/bin/**"],
     },
     serverExternalPackages: ["firebase-admin", "@sparticuz/chromium", "puppeteer-core"],
+    async headers() {
+      return [
+        {
+          source: "/_next/static/:path*",
+          headers: [
+            {
+              key: "Cache-Control",
+              value: "public, max-age=31536000, immutable",
+            },
+          ],
+        },
+        {
+          source: "/(our-story|privacy|contact)",
+          headers: [
+            {
+              key: "Cache-Control",
+              value: "public, s-maxage=3600, stale-while-revalidate=86400",
+            },
+          ],
+        },
+        {
+          source: "/:path*",
+          headers: [
+            { key: "X-Content-Type-Options", value: "nosniff" },
+            { key: "X-Frame-Options", value: "SAMEORIGIN" },
+            { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          ],
+        },
+      ];
+    },
   };
 }

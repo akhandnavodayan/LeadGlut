@@ -841,8 +841,29 @@ app.use("/api/google-messages", rateLimit({
   message: { error: "Google Messages SMS service rate limit reached." },
 }));
 
-app.get("/health", (_request, response) => {
-  response.json({ ok: true });
+app.get("/health", async (_request, response) => {
+  const readyState = mongoose.connection?.readyState ?? 0;
+  let mongoOk = readyState === 1;
+  if (mongoOk) {
+    try {
+      await mongoose.connection.db.admin().ping();
+    } catch {
+      mongoOk = false;
+    }
+  }
+  const activeWhatsApp = [...clients.values()].filter(
+    (runtime) => runtime && runtime.state !== "disconnected",
+  ).length;
+  const memMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+  response.setHeader("Cache-Control", "no-store");
+  return response.status(mongoOk ? 200 : 503).json({
+    ok: mongoOk,
+    service: "leadglut-whatsapp",
+    uptimeSec: Math.round(process.uptime()),
+    mongoState: readyState,
+    activeWhatsAppSessions: activeWhatsApp,
+    memoryMb: memMb,
+  });
 });
 
 app.get("/api/whatsapp/status", async (request, response) => {
@@ -1632,7 +1653,16 @@ function startWhatsAppWatchdog() {
 }
 
 async function startServer() {
-  await mongoose.connect(mongoUri, { dbName: mongoDb });
+  const maxPoolSize = Math.max(5, Math.min(50, Number(process.env.WHATSAPP_MONGO_MAX_POOL || 15)));
+  const minPoolSize = Math.max(1, Math.min(maxPoolSize, Number(process.env.WHATSAPP_MONGO_MIN_POOL || 2)));
+  await mongoose.connect(mongoUri, {
+    dbName: mongoDb,
+    maxPoolSize,
+    minPoolSize,
+    maxIdleTimeMS: 30_000,
+    serverSelectionTimeoutMS: 5_000,
+    socketTimeoutMS: 15_000,
+  });
   console.info("WhatsApp session store connected to MongoDB.");
   try {
     const browserConfig = await resolveWhatsAppPuppeteerConfig();
