@@ -4,6 +4,7 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { isQuotaExceededError } from "../../../../lib/api-errors";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { isTimeoutError, runWithTimeout } from "../../../../lib/timeout";
 
 export const runtime = "nodejs";
 
@@ -93,10 +94,14 @@ export async function POST(request: NextRequest) {
 
   try {
     const auth = adminServices().auth;
-    const firebaseLink =
-      type === "reset"
-        ? await auth.generatePasswordResetLink(email)
-        : await auth.generateEmailVerificationLink(email);
+    const firebaseLink = await runWithTimeout(
+      () =>
+        type === "reset"
+          ? auth.generatePasswordResetLink(email)
+          : auth.generateEmailVerificationLink(email),
+      8000,
+      "Authentication link generation timed out. Please try again later.",
+    );
     const actionLink =
       type === "reset"
         ? firebaseLink.replace(
@@ -127,20 +132,32 @@ export async function POST(request: NextRequest) {
       port: smtpPort,
       secure: smtpSecure,
       auth: { user: sender, pass: password },
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
     });
 
-    await transporter.sendMail({
-      from: `"LeadGlut" <${sender}>`,
-      to: email,
-      subject,
-      text: `Hello,\n\n${actionDescription}\n\nIf the button isn't available, open this email in an HTML-capable email client. ${ignoreDescription}`,
-      html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 30px; border: 1px solid #eaeaea; border-radius: 12px; background-color: #ffffff;">
+    try {
+      await runWithTimeout(
+        () =>
+          transporter.sendMail({
+            from: `"LeadGlut" <${sender}>`,
+            to: email,
+            subject,
+            text: `Hello,\n\n${actionDescription}\n\nIf the button isn't available, open this email in an HTML-capable email client. ${ignoreDescription}`,
+            html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 30px; border: 1px solid #eaeaea; border-radius: 12px; background-color: #ffffff;">
   <h2 style="color: #000000; font-size: 24px; font-weight: 800; margin: 0 0 20px; letter-spacing: -0.5px;">LeadGlut</h2>
   <p style="color: #333333; font-size: 16px; line-height: 1.6; margin: 0 0 24px;">Hello,<br><br>${actionDescription}</p>
   <a href="${safeActionLink}" style="display: inline-block; background-color: #1a1a1a; color: #ffffff; padding: 14px 28px; text-decoration: none; font-size: 15px; font-weight: 600; border-radius: 8px; margin-bottom: 24px;">${buttonLabel}</a>
   <p style="color: #666666; font-size: 14px; line-height: 1.5; margin: 0;">${ignoreDescription}</p>
 </div>`,
-    });
+          }),
+        18_000,
+        "Email delivery timed out. Please try again later.",
+      );
+    } finally {
+      transporter.close?.();
+    }
 
     return NextResponse.json({ message: genericMessage });
   } catch (error) {
@@ -151,6 +168,13 @@ export async function POST(request: NextRequest) {
       (error.code === "auth/user-not-found" || error.code === "auth/invalid-email")
     ) {
       return NextResponse.json({ message: genericMessage });
+    }
+
+    if (isTimeoutError(error)) {
+      return NextResponse.json(
+        { error: "Email delivery timed out. Please try again later.", code: "GATEWAY_TIMEOUT" },
+        { status: 504 },
+      );
     }
 
     console.error("Custom auth email failed:", error);

@@ -197,7 +197,11 @@ async function authenticatedUid(request) {
     throw error;
   }
   try {
-    const decoded = await firebaseAuth.verifyIdToken(token);
+    const decoded = await runWithBoundedTimeout(
+      firebaseAuth.verifyIdToken(token),
+      8000,
+      "Authentication service timed out. Please try again.",
+    );
     return decoded.uid;
   } catch (error) {
     const code = error?.code;
@@ -205,13 +209,19 @@ async function authenticatedUid(request) {
       "WhatsApp Firebase token verification failed:",
       code || error?.name || "unknown error",
     );
+    const isTimeout = code === "WA_INIT_TIMEOUT" || /timed out/i.test(String(error?.message || ""));
     const verificationError = new Error(
-      typeof code === "string" && code.startsWith("auth/")
-        ? "Authentication failed."
-        : "Firebase token verification is temporarily unavailable.",
+      isTimeout
+        ? "Authentication service timed out. Please try again."
+        : typeof code === "string" && code.startsWith("auth/")
+          ? "Authentication failed."
+          : "Firebase token verification is temporarily unavailable.",
     );
-    verificationError.status =
-      typeof code === "string" && code.startsWith("auth/") ? 401 : 503;
+    verificationError.status = isTimeout
+      ? 504
+      : typeof code === "string" && code.startsWith("auth/")
+        ? 401
+        : 503;
     throw verificationError;
   }
 }

@@ -12,6 +12,7 @@ import {
 } from "../../../../../lib/api-errors";
 import { normalizePhoneToE164 } from "../../../../../lib/phone-identity";
 import { loadMongoWalletAccount, syncWalletAccountToMongo } from "../../../../../lib/wallet-mongo";
+import { runWithTimeout } from "../../../../../lib/timeout";
 
 export async function POST(request: NextRequest) {
   try {
@@ -27,7 +28,11 @@ export async function POST(request: NextRequest) {
     }
 
     const { auth, db } = adminServices();
-    const firebaseUser = await auth.getUser(user.uid);
+    const firebaseUser = await runWithTimeout(
+      () => auth.getUser(user.uid),
+      8000,
+      "Authentication lookup timed out. Please try again.",
+    );
     const linkedPhoneE164 = normalizePhoneToE164(firebaseUser.phoneNumber);
 
     let profile: { phoneVerified?: unknown; phoneE164?: unknown } =
@@ -103,7 +108,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ phoneE164, alreadyLinked: true });
     }
 
-    const existingOwner = await auth.getUserByPhoneNumber(phoneE164).catch(() => null);
+    const existingOwner = await runWithTimeout(
+      () => auth.getUserByPhoneNumber(phoneE164),
+      8000,
+      "Authentication lookup timed out.",
+    ).catch(() => null);
     if (existingOwner && existingOwner.uid !== user.uid) {
       return NextResponse.json(
         { error: "This phone number is already linked to another account." },

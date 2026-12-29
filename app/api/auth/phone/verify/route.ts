@@ -13,6 +13,7 @@ import {
 import { WalletOperationError } from "../../../../../lib/wallet-ledger";
 import { normalizePhoneToE164 } from "../../../../../lib/phone-identity";
 import { loadMongoWalletAccount, syncWalletAccountToMongo } from "../../../../../lib/wallet-mongo";
+import { runWithTimeout } from "../../../../../lib/timeout";
 
 export async function POST(request: NextRequest) {
   try {
@@ -36,7 +37,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const firebaseUser = await auth.getUser(user.uid);
+    const firebaseUser = await runWithTimeout(
+      () => auth.getUser(user.uid),
+      8000,
+      "Authentication lookup timed out. Please try again.",
+    );
     const phoneE164 = normalizePhoneToE164(firebaseUser.phoneNumber);
     if (!phoneE164) {
       return NextResponse.json({ error: "No verified Indian phone number is linked to this account." }, { status: 403 });

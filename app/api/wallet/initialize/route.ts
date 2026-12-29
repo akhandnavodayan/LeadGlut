@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { runWithTimeout } from "../../../../lib/timeout";
 import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import {
@@ -19,7 +20,11 @@ async function recoverLinkedPhoneFromAuth(uid: string, tokenPhone: unknown): Pro
   if (fromToken) return fromToken;
   try {
     const { auth } = adminServices();
-    const firebaseUser = await auth.getUser(uid);
+    const firebaseUser = await runWithTimeout(
+      () => auth.getUser(uid),
+      6000,
+      "Authentication lookup timed out.",
+    );
     return normalizePhoneToE164(firebaseUser.phoneNumber);
   } catch {
     return null;

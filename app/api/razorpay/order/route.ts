@@ -16,6 +16,7 @@ import {
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 import { reserveWalletOrder } from "../../../../lib/wallet-ledger";
+import { runWithTimeout } from "../../../../lib/timeout";
 
 export async function POST(request: NextRequest) {
   try {
@@ -135,18 +136,23 @@ export async function POST(request: NextRequest) {
     }
 
     const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
-    const order = await razorpay.orders.create({
-      amount: payableAmountPaise,
-      currency: "INR",
-      receipt: `leadglut_${user.uid.slice(0, 12)}_${Date.now()}`,
-      notes: {
-        firebaseUid: user.uid,
-        topUpPaise: String(topUpPaise),
-        discountPaise: String(discountPaise),
-        bonusPaise: String(bonusPaise),
-        coupon: normalizedCoupon,
-      },
-    });
+    const order = await runWithTimeout(
+      () =>
+        razorpay.orders.create({
+          amount: payableAmountPaise,
+          currency: "INR",
+          receipt: `leadglut_${user.uid.slice(0, 12)}_${Date.now()}`,
+          notes: {
+            firebaseUid: user.uid,
+            topUpPaise: String(topUpPaise),
+            discountPaise: String(discountPaise),
+            bonusPaise: String(bonusPaise),
+            coupon: normalizedCoupon,
+          },
+        }),
+      12_000,
+      "Payment gateway timed out while creating your order. Please try again.",
+    );
     if (order.amount !== payableAmountPaise || order.currency !== "INR") {
       throw new Error("Razorpay returned an order with an unexpected amount or currency.");
     }

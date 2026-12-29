@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { invalidateUserAccessCache, requireAdmin } from "../../../lib/api-auth";
+import { runWithTimeout } from "../../../lib/timeout";
 import {
   isFirestoreQuotaOpen,
   isQuotaExceededError,
@@ -777,8 +778,13 @@ export async function POST(request: NextRequest) {
 
     if (body.action === "blockUser") {
       if (!body.uid) throw new Error("User id is required.");
-      protectAdminTarget(body.uid, admin.uid);
-      const target = await adminServices().auth.getUser(body.uid);
+      const targetUid = body.uid;
+      protectAdminTarget(targetUid, admin.uid);
+      const target = await runWithTimeout(
+        () => adminServices().auth.getUser(targetUid),
+        8000,
+        "Authentication lookup timed out. Please try again.",
+      );
       const allowedEmails = (process.env.ADMIN_EMAILS || "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean);
       if (target.email && allowedEmails.includes(target.email.toLowerCase())) throw new Error("Admin accounts cannot be blocked here.");
       const update =
@@ -819,8 +825,13 @@ export async function POST(request: NextRequest) {
 
     if (body.action === "deleteUser") {
       if (!body.uid) throw new Error("User id is required.");
-      protectAdminTarget(body.uid, admin.uid);
-      const target = await adminServices().auth.getUser(body.uid);
+      const targetUid = body.uid;
+      protectAdminTarget(targetUid, admin.uid);
+      const target = await runWithTimeout(
+        () => adminServices().auth.getUser(targetUid),
+        8000,
+        "Authentication lookup timed out. Please try again.",
+      );
       const allowedEmails = (process.env.ADMIN_EMAILS || "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean);
       if (target.email && allowedEmails.includes(target.email.toLowerCase())) throw new Error("Admin accounts cannot be deleted here.");
       await db.recursiveDelete(db.collection("users").doc(body.uid)).catch((error) => {

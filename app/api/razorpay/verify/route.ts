@@ -10,6 +10,7 @@ import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-error
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
+import { runWithTimeout } from "../../../../lib/timeout";
 
 export async function POST(request: NextRequest) {
   try {
@@ -71,10 +72,15 @@ export async function POST(request: NextRequest) {
     }
 
     const razorpay = new Razorpay({ key_id: keyId, key_secret: secret });
-    const [order, payment] = await Promise.all([
-      razorpay.orders.fetch(orderId),
-      razorpay.payments.fetch(paymentId),
-    ]);
+    const [order, payment] = await runWithTimeout(
+      () =>
+        Promise.all([
+          razorpay.orders.fetch(orderId),
+          razorpay.payments.fetch(paymentId),
+        ]),
+      12_000,
+      "Payment gateway timed out while verifying your payment. Please try again.",
+    );
     const orderAmountPaise = Number(order.amount);
     const paymentAmountPaise = Number(payment.amount);
     if (order.notes?.firebaseUid !== user.uid) {

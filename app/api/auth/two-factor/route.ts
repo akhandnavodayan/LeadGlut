@@ -6,6 +6,7 @@ import { hasValidTwoFactorSession, requireUser } from "../../../../lib/api-auth"
 import { resolveApiError } from "../../../../lib/api-errors";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { enforceCompositeRateLimit, extractClientIp } from "../../../../lib/rate-limit";
+import { runWithTimeout } from "../../../../lib/timeout";
 import {
   buildOtpAuthUri,
   createTwoFactorCookieValue,
@@ -202,13 +203,25 @@ export async function POST(request: NextRequest) {
         port: Number(process.env.ZOHO_SMTP_PORT || 465),
         secure: true,
         auth: { user: process.env.ZOHO_SMTP_USER || sender, pass: password },
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 15_000,
       });
-      await transporter.sendMail({
-        from: `"LeadGlut Security" <${sender}>`,
-        to: email,
-        subject: `Your LeadGlut 2FA verification code: ${otp}`,
-        text: `Your one-time LeadGlut verification code is ${otp}. It expires in 10 minutes. If you did not attempt to sign in, reset your password immediately.`,
-      });
+      try {
+        await runWithTimeout(
+          () =>
+            transporter.sendMail({
+              from: `"LeadGlut Security" <${sender}>`,
+              to: email,
+              subject: `Your LeadGlut 2FA verification code: ${otp}`,
+              text: `Your one-time LeadGlut verification code is ${otp}. It expires in 10 minutes. If you did not attempt to sign in, reset your password immediately.`,
+            }),
+          18_000,
+          "Email delivery timed out while sending the 2FA verification code.",
+        );
+      } finally {
+        transporter.close?.();
+      }
       return NextResponse.json(
         { sent: true, message: `6-digit backup code sent to ${email}.` },
         { headers: { "Cache-Control": "no-store" } },

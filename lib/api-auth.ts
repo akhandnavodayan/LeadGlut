@@ -15,6 +15,7 @@ import {
   runFirestoreWithGuard,
 } from "./api-errors";
 import { loadMongoWalletAccount, syncWalletAccountToMongo } from "./wallet-mongo";
+import { runWithTimeout } from "./timeout";
 
 import {
   isTwoFactorEnabledForUser,
@@ -309,7 +310,11 @@ async function resolveUserAccess(
         if (cached && !isEntryBlocked(cached, now) && now - cached.checkedAt < STALE_QUOTA_FALLBACK_MS) {
           return { ...cached, quotaDegraded: true };
         }
-        const authUser = await auth.getUser(user.uid).catch(() => null);
+        const authUser = await runWithTimeout(
+          () => auth.getUser(user.uid),
+          6000,
+          "Authentication lookup timed out.",
+        ).catch(() => null);
         if (authUser?.disabled) {
           const blockedEntry: CachedUserAccess = {
             blocked: true,
@@ -360,7 +365,11 @@ export async function verifyAndResolveUserAccess(
   }
   const token = authorization.slice("Bearer ".length);
   const { auth, db } = adminServices();
-  const user = await auth.verifyIdToken(token);
+  const user = await runWithTimeout(
+    () => auth.verifyIdToken(token),
+    8000,
+    "Authentication service timed out. Please try again.",
+  );
   const identity = canonicalEmail(user.email);
   if (!identity || isDisposableEmail(user.email)) {
     if (isDisposableEmail(user.email)) {
