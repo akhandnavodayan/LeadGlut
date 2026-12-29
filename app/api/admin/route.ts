@@ -28,6 +28,7 @@ import {
   walletBalanceFields,
 } from "../../../lib/wallet-ledger";
 import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
+import { validateUploadedImagePayload, MAX_POPUP_UPLOAD_BYTES } from "../../../lib/media-validation";
 import { withApiRoute } from "../../../lib/api-route";
 import { AdminActionSchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 
@@ -117,11 +118,14 @@ function popupImage(value: unknown) {
   const image = String(value || "").trim();
   if (!image) return "";
   if (image.startsWith("data:image/")) {
-    if (!/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(image)) {
-      throw new Error("Popup image must be PNG, JPEG, WebP, or GIF.");
-    }
-    if (image.length > 600_000) {
-      throw new Error("Image file is too large after WebP compression. Choose a smaller image.");
+    try {
+      validateUploadedImagePayload(image, { maxBytes: MAX_POPUP_UPLOAD_BYTES });
+    } catch (err) {
+      throw new Error(
+        err instanceof Error
+          ? err.message
+          : "Popup image file contents must be PNG, JPEG, WebP, or GIF under 700 KB.",
+      );
     }
     return image;
   }

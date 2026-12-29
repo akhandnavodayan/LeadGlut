@@ -103,7 +103,7 @@ async function handlePost(request: NextRequest) {
       {
         displayName: displayName ?? user.name ?? null,
         ...(businessName !== undefined ? { businessName } : {}),
-        ...(photoUrl !== undefined ? { photoUrl } : {}),
+        ...(photoUrl !== undefined ? { photoUrl: saveResult.photoUrl !== undefined ? saveResult.photoUrl : photoUrl } : {}),
         ...(billingCompany !== undefined ? { billingCompany } : {}),
         ...(gstin !== undefined ? { gstin } : {}),
         ...(billingAddress !== undefined ? { billingAddress } : {}),
