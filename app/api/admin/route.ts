@@ -16,7 +16,8 @@ import { listDeadLetterJobs, replayDeadLetterJob } from "../../../lib/dead-lette
 import { getFeatureFlags, updateFeatureFlags, type FeatureFlagsMap } from "../../../lib/feature-flags";
 import { importAdminLeadsToStores } from "../../../lib/leads-store";
 import { isMongoConfigured, tryMongoCollection } from "../../../lib/mongo-client";
-import { enforceRateLimit, resetUserRateLimits } from "../../../lib/rate-limit";
+import { enforceRateLimit, extractClientIp, resetUserRateLimits } from "../../../lib/rate-limit";
+import { listAuditLogs, recordAuditEvent } from "../../../lib/audit-log";
 import { clearSecurityActivity } from "../../../lib/security-activity";
 import { getOrLoadCached, invalidateCachePrefix } from "../../../lib/ttl-cache";
 import {
@@ -570,10 +571,14 @@ async function handleGet(request: NextRequest) {
     const pagedUsers = paginateItems(filteredUsers, paging);
     const pagedLeads = paginateItems(payload.leads, paging);
 
-    const [featureFlags, trackedErrors, deadLetterJobs] = await Promise.all([
+    const [featureFlags, trackedErrors, deadLetterJobs, auditFeed] = await Promise.all([
       getFeatureFlags({ fresh: true }).catch(() => null),
       listErrorEvents(50).catch(() => []),
       listDeadLetterJobs({ status: "all", limit: 50 }).catch(() => []),
+      listAuditLogs({ limit: 50 }).catch(() => ({
+        entries: [],
+        integrity: { valid: true, count: 0, brokenIndex: null, reason: null },
+      })),
     ]);
 
     return NextResponse.json({
@@ -590,6 +595,8 @@ async function handleGet(request: NextRequest) {
       ...(featureFlags ? { featureFlags } : {}),
       trackedErrors: trackedErrors.slice(0, 100),
       deadLetterJobs,
+      auditLogs: auditFeed.entries,
+      auditIntegrity: auditFeed.integrity,
       telemetry: getTelemetrySnapshot(15),
       latency: getLatencySummary(),
     });
@@ -658,6 +665,17 @@ async function handlePost(request: NextRequest) {
           if (!savedMongo || !isQuotaExceededError(error)) throw error;
         });
       }
+      const clientIp = extractClientIp(request.headers);
+      await recordAuditEvent({
+        actorUid: admin.uid,
+        actorRole: "admin",
+        action: "admin.settings_updated",
+        targetType: "settings",
+        targetId: "app",
+        ip: clientIp,
+        details: { welcomeBonus, leadPrice },
+        now,
+      });
       invalidateCachePrefix("admin:");
       return NextResponse.json({
         message: "Settings saved.",
@@ -729,6 +747,15 @@ async function handlePost(request: NextRequest) {
           if (!couponsCol || !isQuotaExceededError(err)) throw err;
         });
       }
+      await recordAuditEvent({
+        actorUid: admin.uid,
+        actorRole: "admin",
+        action: "admin.coupon_created",
+        targetType: "coupon",
+        targetId: code,
+        ip: extractClientIp(request.headers),
+        now,
+      });
       invalidateCachePrefix("admin:");
       return NextResponse.json({ message: "Coupon created.", id: code });
     }
@@ -751,6 +778,16 @@ async function handlePost(request: NextRequest) {
           if (!couponsCol || !isQuotaExceededError(err)) throw err;
         });
       }
+      await recordAuditEvent({
+        actorUid: admin.uid,
+        actorRole: "admin",
+        action: "admin.coupon_toggled",
+        targetType: "coupon",
+        targetId: body.id,
+        ip: extractClientIp(request.headers),
+        details: { active: Boolean(body.active) },
+        now,
+      });
       invalidateCachePrefix("admin:");
       return NextResponse.json({ message: "Coupon updated." });
     }
@@ -918,6 +955,15 @@ async function handlePost(request: NextRequest) {
       if (body.mode === "unblock") {
         await clearSecurityActivity(db, body.uid);
         resetUserRateLimits(body.uid);
+        await recordAuditEvent({
+          actorUid: admin.uid,
+          actorRole: "admin",
+          action: "admin.user_unblocked",
+          targetType: "user",
+          targetId: body.uid,
+          ip: extractClientIp(request.headers),
+          now,
+        });
         invalidateUserAccessCache(body.uid);
         invalidateCachePrefix("admin:");
         return NextResponse.json({ message: "User unblocked." });
@@ -931,6 +977,16 @@ async function handlePost(request: NextRequest) {
         });
       await syncWalletAccountToMongo(body.uid, update, now);
       resetUserRateLimits(body.uid);
+      await recordAuditEvent({
+        actorUid: admin.uid,
+        actorRole: "admin",
+        action: "admin.user_blocked",
+        targetType: "user",
+        targetId: body.uid,
+        ip: extractClientIp(request.headers),
+        details: { mode: body.mode || "permanent", until: body.until || null },
+        now,
+      });
       invalidateUserAccessCache(body.uid);
       invalidateCachePrefix("admin:");
       return NextResponse.json({
@@ -985,6 +1041,15 @@ async function handlePost(request: NextRequest) {
               : "";
           if (code !== "auth/user-not-found") throw error;
         });
+      await recordAuditEvent({
+        actorUid: admin.uid,
+        actorRole: "admin",
+        action: "admin.user_deleted",
+        targetType: "user",
+        targetId: body.uid,
+        ip: extractClientIp(request.headers),
+        now,
+      });
       invalidateCachePrefix("admin:");
       return NextResponse.json({ message: "User deleted." });
     }
@@ -1056,6 +1121,16 @@ async function handlePost(request: NextRequest) {
           recordWalletTransactionToMongo(body.uid, entryId, promoEntry, now),
         ]);
       }
+      await recordAuditEvent({
+        actorUid: admin.uid,
+        actorRole: "admin",
+        action: "admin.promo_credited",
+        targetType: "wallet",
+        targetId: body.uid,
+        ip: extractClientIp(request.headers),
+        details: { amountPaise },
+        now,
+      });
       invalidateCachePrefix("admin:");
       return NextResponse.json({ message: "Promo cash added." });
     }
@@ -1158,6 +1233,16 @@ async function handlePost(request: NextRequest) {
 
     if (body.action === "updateFlags") {
       const updated = await updateFeatureFlags(body.flags || {}, admin.email || admin.uid);
+      await recordAuditEvent({
+        actorUid: admin.uid,
+        actorRole: "admin",
+        action: "admin.feature_flags_updated",
+        targetType: "feature_flags",
+        targetId: "global",
+        ip: extractClientIp(request.headers),
+        details: { keys: Object.keys(body.flags || {}) },
+        now,
+      });
       invalidateCachePrefix("admin:");
       return NextResponse.json({
         message: "Feature flags updated.",
@@ -1180,6 +1265,16 @@ async function handlePost(request: NextRequest) {
       const dlqId = typeof body.id === "string" ? body.id.trim() : "";
       if (!dlqId) throw new Error("Dead-letter job ID is required.");
       const replayed = await replayDeadLetterJob({ dlqId, now });
+      await recordAuditEvent({
+        actorUid: admin.uid,
+        actorRole: "admin",
+        action: "admin.dlq_replayed",
+        targetType: "dead_letter_job",
+        targetId: dlqId,
+        ip: extractClientIp(request.headers),
+        details: { sourceQueue: replayed.sourceQueue, sourceJobId: replayed.sourceJobId },
+        now,
+      });
       const deadLetterJobs = await listDeadLetterJobs({ status: "all", limit: 50 });
       return NextResponse.json({
         message: `Job ${replayed.sourceJobId} re-queued on ${replayed.sourceQueue}.`,

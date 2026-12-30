@@ -137,6 +137,25 @@ type AdminData = {
     updatedAt: string | null;
     replayedAt: string | null;
   }>;
+  auditLogs?: Array<{
+    id: string;
+    seq: number;
+    ts: string;
+    actorUid: string;
+    actorRole: string;
+    action: string;
+    targetType: string;
+    targetId: string;
+    ip: string;
+    status: string;
+    entryHash: string;
+  }>;
+  auditIntegrity?: {
+    valid: boolean;
+    count: number;
+    brokenIndex: number | null;
+    reason: string | null;
+  };
 };
 
 const emptyData: AdminData = {
@@ -148,6 +167,8 @@ const emptyData: AdminData = {
   featureFlags: { ...DEFAULT_FEATURE_FLAGS },
   trackedErrors: [],
   deadLetterJobs: [],
+  auditLogs: [],
+  auditIntegrity: { valid: true, count: 0, brokenIndex: null, reason: null },
   stats: {
     leads: 0,
     users: 0,
@@ -2030,6 +2051,39 @@ export default function AdminPage() {
                 );
               });
             })()}
+          </div>
+          <div style={{ marginTop: 22, paddingTop: 18, borderTop: "1px solid var(--border-subtle, #e2e8f0)" }}>
+            <div className="section-heading" style={{ marginBottom: 10 }}>
+              <div>
+                <h2>Security Audit Log (Append-Only Hash Chain)</h2>
+                <p>
+                  Tamper-evident SHA-256 hash chain for sensitive admin, billing, and auth actions.{" "}
+                  {data.auditIntegrity?.valid !== false
+                    ? `Verified (${data.auditIntegrity?.count ?? 0} checked).`
+                    : `Integrity warning: ${data.auditIntegrity?.reason || "chain mismatch"}.`}
+                </p>
+              </div>
+            </div>
+            {(data.auditLogs || []).length === 0 ? (
+              <div className="admin-empty-state">No audit log events recorded yet.</div>
+            ) : (
+              (data.auditLogs || []).slice(0, 20).map((entry) => (
+                <article key={entry.id} className="admin-error-row">
+                  <div className="admin-error-meta">
+                    <span className="count-pill">#{entry.seq}</span>
+                    <code>{entry.action}</code>
+                    <span className="source-pill">
+                      {entry.targetType}:{entry.targetId || "-"}
+                    </span>
+                    <span className="source-pill">{entry.actorRole}</span>
+                  </div>
+                  <div style={{ fontSize: 12, opacity: 0.78 }}>
+                    Actor <code>{entry.actorUid}</code> at {entry.ts} (hash{" "}
+                    <code>{entry.entryHash.slice(0, 12)}…</code>)
+                  </div>
+                </article>
+              ))
+            )}
           </div>
         </section>{" "}
         <section

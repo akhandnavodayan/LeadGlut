@@ -4,7 +4,8 @@ import { requireUser } from "../../../../lib/api-auth";
 import Razorpay from "razorpay";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
-import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
+import { recordAuditEvent } from "../../../../lib/audit-log";
 import { recordSuspiciousActivity } from "../../../../lib/security-activity";
 import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
@@ -102,6 +103,20 @@ async function handlePost(request: NextRequest) {
     });
     if (result.credited) {
       await settleReferralOnFirstTopup(db, user.uid).catch(() => undefined);
+      await recordAuditEvent({
+        actorUid: user.uid,
+        actorRole: "user",
+        action: "wallet.topup_verified",
+        targetType: "wallet",
+        targetId: user.uid,
+        ip: extractClientIp(request.headers),
+        details: {
+          orderId,
+          paymentId,
+          amountPaise: paymentAmountPaise,
+          firstRechargeBonusGranted: result.firstRechargeBonusGranted === true,
+        },
+      });
     }
     invalidateCachePrefix("admin:");
     return NextResponse.json({

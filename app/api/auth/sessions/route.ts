@@ -6,6 +6,7 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { paginateItems, parsePaginationParams } from "../../../../lib/pagination";
 import { enforceCompositeRateLimit, enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
+import { recordAuditEvent } from "../../../../lib/audit-log";
 import {
   listActiveSessionsForUser,
   revokeAllUserSessions,
@@ -118,6 +119,15 @@ async function handleRevoke(request: NextRequest) {
         sessionsCol,
         auth: adminServices().auth,
       });
+      await recordAuditEvent({
+        actorUid: user.uid,
+        actorRole: "user",
+        action: "auth.sessions_revoked_all",
+        targetType: "user",
+        targetId: user.uid,
+        ip,
+        details: { revokedCount: result.revokedCount },
+      });
       invalidateUserAccessCache(user.uid);
       const res = NextResponse.json(
         {
@@ -145,6 +155,15 @@ async function handleRevoke(request: NextRequest) {
       );
     }
 
+    await recordAuditEvent({
+      actorUid: user.uid,
+      actorRole: "user",
+      action: "auth.session_revoked",
+      targetType: "session",
+      targetId: sessionId,
+      ip,
+      details: { revokedCurrent: single.isCurrent },
+    });
     const res = NextResponse.json(
       {
         revoked: true,

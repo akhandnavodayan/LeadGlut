@@ -8,6 +8,7 @@ import { verifySameOriginCsrf } from "../../../../lib/csrf";
 import { resolveApiError } from "../../../../lib/api-errors";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { enforceCompositeRateLimit, extractClientIp } from "../../../../lib/rate-limit";
+import { recordAuditEvent } from "../../../../lib/audit-log";
 import { runWithTimeout } from "../../../../lib/timeout";
 import {
   buildOtpAuthUri,
@@ -206,6 +207,15 @@ async function handlePost(request: NextRequest) {
         },
         { upsert: true },
       );
+      await recordAuditEvent({
+        actorUid: user.uid,
+        actorRole: "user",
+        action: "auth.two_factor_enabled",
+        targetType: "user",
+        targetId: user.uid,
+        ip: extractClientIp(request.headers),
+        now,
+      });
       const response = NextResponse.json(
         {
           enabled: true,
@@ -372,6 +382,15 @@ async function handlePost(request: NextRequest) {
           $unset: { encryptedSecret: "", pendingEncryptedSecret: "" },
         },
       );
+      await recordAuditEvent({
+        actorUid: user.uid,
+        actorRole: "user",
+        action: "auth.two_factor_disabled",
+        targetType: "user",
+        targetId: user.uid,
+        ip: extractClientIp(request.headers),
+        now,
+      });
       const res = NextResponse.json(
         { enabled: false, verified: true, message: "Two-factor authentication disabled." },
         { headers: { "Cache-Control": "no-store" } },

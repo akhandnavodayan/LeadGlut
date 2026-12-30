@@ -7,6 +7,7 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { enforceCompositeRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import { logger } from "../../../../lib/structured-logger";
+import { recordAuditEvent } from "../../../../lib/audit-log";
 import { runWithTimeout } from "../../../../lib/timeout";
 import { escapeHtml, safeHttpUrl } from "../../../../lib/html-escape";
 import {
@@ -164,6 +165,15 @@ async function handlePost(request: NextRequest) {
         twoFactorVerified: stepUp.required,
         twoFactorMethod: stepUp.method,
       });
+      await recordAuditEvent({
+        actorUid: user.uid,
+        actorRole: "user",
+        action: "auth.password_updated",
+        targetType: "user",
+        targetId: user.uid,
+        ip: extractClientIp(request.headers),
+        details: { twoFactorVerified: stepUp.required, twoFactorMethod: stepUp.method },
+      });
 
       const res = NextResponse.json(
         {
@@ -253,6 +263,15 @@ async function handlePost(request: NextRequest) {
       twoFactorVerified: stepUp.required,
       twoFactorMethod: stepUp.method,
       verificationSent,
+    });
+    await recordAuditEvent({
+      actorUid: user.uid,
+      actorRole: "user",
+      action: "auth.email_updated",
+      targetType: "user",
+      targetId: user.uid,
+      ip: extractClientIp(request.headers),
+      details: { twoFactorVerified: stepUp.required, verificationSent },
     });
 
     const res = NextResponse.json(
