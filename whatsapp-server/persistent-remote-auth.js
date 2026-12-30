@@ -4,6 +4,23 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { RemoteAuth } = require("whatsapp-web.js");
 const { cleanStaleBrowserLocks } = require("./browser-config");
+const {
+  DEFAULT_MAX_FILES,
+  DEFAULT_MAX_UNCOMPRESSED_BYTES,
+  safeExtractZip,
+} = require("./safe-unzip");
+
+function resolveSessionZipLimits(env = process.env) {
+  const maxMb = Number(env.WHATSAPP_SESSION_ZIP_MAX_MB || 0);
+  const maxBytes =
+    Number.isFinite(maxMb) && maxMb > 0
+      ? Math.round(maxMb * 1024 * 1024)
+      : DEFAULT_MAX_UNCOMPRESSED_BYTES;
+  const rawFiles = Number(env.WHATSAPP_SESSION_ZIP_MAX_FILES || 0);
+  const maxFiles =
+    Number.isFinite(rawFiles) && rawFiles > 0 ? Math.round(rawFiles) : DEFAULT_MAX_FILES;
+  return { maxBytes, maxFiles };
+}
 
 function hasUsableLocalProfile(userDataDir, fsModule = fs) {
   if (!userDataDir || !fsModule.existsSync(userDataDir)) return false;
@@ -112,6 +129,18 @@ class PersistentRemoteAuth extends RemoteAuth {
       cleanStaleBrowserLocks(this.userDataDir);
     } else {
       fs.mkdirSync(this.userDataDir, { recursive: true });
+    }
+  }
+
+  async unCompressSession(compressedSessionPath) {
+    const { maxBytes, maxFiles } = resolveSessionZipLimits();
+    try {
+      await safeExtractZip(compressedSessionPath, this.userDataDir, {
+        maxBytes,
+        maxFiles,
+      });
+    } finally {
+      await fs.promises.unlink(compressedSessionPath).catch(() => undefined);
     }
   }
 
