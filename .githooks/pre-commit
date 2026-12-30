@@ -1,0 +1,9 @@
+#!/usr/bin/env sh
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+if [ -f "$REPO_ROOT/scripts/secret-scan.mjs" ]; then
+  node "$REPO_ROOT/scripts/secret-scan.mjs" --staged
+elif [ -f "$REPO_ROOT/webglut-site/scripts/secret-scan.mjs" ]; then
+  node "$REPO_ROOT/webglut-site/scripts/secret-scan.mjs" --staged
+fi

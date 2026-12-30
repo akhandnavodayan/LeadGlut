@@ -17,6 +17,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -39,6 +41,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Secret scan (code & history)
+        run: npm run secret:scan
+
       - name: Run web tests
         run: npm test
 
@@ -50,3 +55,6 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
           NEXT_PUBLIC_SITE_URL: "https://www.webglut.me"
         run: npm run build
+
+      - name: Secret scan (built bundles)
+        run: node scripts/secret-scan.mjs --no-history

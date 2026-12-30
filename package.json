@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "secret:scan": "node scripts/secret-scan.mjs",
+    "hooks:install": "git config core.hooksPath .githooks",
     "test": "node --test test/*.test.cjs test/*.test.mjs",
     "worker:discover": "node workers/discovery-worker.mjs",
     "migrate:firestore": "node --env-file=.env.local scripts/migrate-firestore-to-mongodb.mjs",
