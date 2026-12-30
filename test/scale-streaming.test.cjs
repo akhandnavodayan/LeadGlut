@@ -73,7 +73,9 @@ test("#20 NDJSON streaming backup & gunzip restore preserve EJSON types without 
 
   const backupScript = fs.readFileSync(path.join(SITE_DIR, "scripts/backup-mongodb.mjs"), "utf8");
   const restoreScript = fs.readFileSync(path.join(SITE_DIR, "scripts/restore-backup-test.mjs"), "utf8");
-  assert.match(backupScript, /batchSize\(250\)/);
+  assert.match(backupScript, /batchSize\(/);
+  assert.match(backupScript, /colName\.endsWith\("\.chunks"\)/);
+  assert.match(restoreScript, /parsed\.c\.endsWith\("\.chunks"\)/);
   assert.match(restoreScript, /restoreStreamingNdjsonArchive/);
 });
 

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { pipeline } from "node:stream/promises";
-import { PassThrough, Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { createRequire } from "node:module";
 import { MongoClient } from "mongodb";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
@@ -95,7 +95,8 @@ async function writeStreamingBackup(db, outFile) {
     yield serializeNdjsonHeader({ dbName });
     for (const colName of collectionNames) {
       let count = 0;
-      const cursor = db.collection(colName).find({}).batchSize(250).maxTimeMS(60_000);
+      const colBatchSize = colName.endsWith(".chunks") ? 15 : 250;
+      const cursor = db.collection(colName).find({}).batchSize(colBatchSize).maxTimeMS(180_000);
       for await (const doc of cursor) {
         count += 1;
         totalDocs += 1;
@@ -105,12 +106,16 @@ async function writeStreamingBackup(db, outFile) {
     }
   }
 
-  const hashStream = new PassThrough();
-  hashStream.on("data", (chunk) => hash.update(chunk));
+  const hashStream = new Transform({
+    transform(chunk, _encoding, callback) {
+      hash.update(chunk);
+      callback(null, chunk);
+    },
+  });
 
   await pipeline(
     Readable.from(generateNdjsonLines()),
-    zlib.createGzip({ level: 9 }),
+    zlib.createGzip({ level: 6 }),
     hashStream,
     fs.createWriteStream(outFile, { mode: 0o600 }),
   );
@@ -145,6 +150,7 @@ async function main() {
   const client = new MongoClient(uri, {
     maxPoolSize: 4,
     serverSelectionTimeoutMS: 8000,
+    socketTimeoutMS: 120_000,
   });
 
   await client.connect();

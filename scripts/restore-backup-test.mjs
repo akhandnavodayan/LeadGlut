@@ -76,7 +76,8 @@ async function restoreStreamingNdjsonArchive(archivePath, client, targetDbName, 
       list.push(parsed.d);
       totalDocs += 1;
       batchByCollection.set(parsed.c, list);
-      if (list.length >= 250) {
+      const flushLimit = parsed.c.endsWith(".chunks") ? 15 : 250;
+      if (list.length >= flushLimit) {
         await flushBatch(targetDb, parsed.c);
       }
     }
@@ -114,6 +115,7 @@ async function main() {
   const client = new MongoClient(uri, {
     maxPoolSize: 4,
     serverSelectionTimeoutMS: 8000,
+    socketTimeoutMS: 120_000,
   });
   await client.connect();
 
