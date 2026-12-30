@@ -66,11 +66,13 @@ import {
   updatePhoneNumber,
   signInWithPhoneNumber,
   signInWithPopup,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
   updateProfile,
 } from "firebase/auth";
 import { auth } from "../lib/firebase";
+import { performPasskeySignIn } from "../lib/webauthn-client";
 import { canonicalEmail, isDisposableEmail } from "../lib/email-identity";
 import {
   mapSignInAuthError,
@@ -5438,6 +5440,23 @@ export default function DashboardClient({
           ? mapSignInAuthError(code)
           : sanitizeUiError(error, "Sign in failed. Please check your details."),
       );
+    } finally {
+      setPhonePopupLoginLoading(false);
+    }
+  };
+
+  const loginFromPhonePopupWithPasskey = async () => {
+    if (phonePopupLoginLoading) return;
+    setPhonePopupLoginLoading(true);
+    setPhonePopupLoginError("");
+    setPhonePopupLoginMessage("");
+    try {
+      const customToken = await performPasskeySignIn();
+      await signInWithCustomToken(auth, customToken);
+      setPhonePopupOpen(false);
+      showToast("Signed in with Passkey.");
+    } catch (error) {
+      setPhonePopupLoginError(sanitizeUiError(error, "Passkey sign-in failed."));
     } finally {
       setPhonePopupLoginLoading(false);
     }
@@ -11139,6 +11158,14 @@ export default function DashboardClient({
                             }}
                           >
                             <span className="facebook-mark">f</span>Continue with Facebook
+                          </button>
+                          <button
+                            type="button"
+                            className="google-button"
+                            disabled={phonePopupLoginLoading}
+                            onClick={() => void loginFromPhonePopupWithPasskey()}
+                          >
+                            Sign in with Passkey
                           </button>
                           <button
                             type="button"

@@ -30,6 +30,21 @@ export declare const SessionRevokeSchema: z.ZodType<{
   action?: "revoke_one" | "revoke_all";
   sessionId?: string;
 }>;
+export declare const PasskeyActionSchema: z.ZodType<{
+  action: "register_options" | "register_verify" | "login_options" | "login_verify";
+  label?: string;
+  email?: string;
+  challenge?: string;
+  credentialId?: string;
+  clientDataJSON?: string;
+  attestationObject?: string;
+  authenticatorData?: string;
+  signature?: string;
+  transports?: string[];
+}>;
+export declare const PasskeyDeleteSchema: z.ZodType<{
+  credentialId: string;
+}>;
 export declare const TwoFactorPostSchema: z.ZodType<{
   action: string;
   code?: string;

@@ -10,6 +10,7 @@ import {
   onAuthStateChanged,
   reload,
   setPersistence,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
@@ -18,6 +19,7 @@ import {
 import { auth } from "../lib/firebase";
 import { canonicalEmail, isDisposableEmail } from "../lib/email-identity";
 import { sendCustomAuthEmail } from "../lib/custom-auth-email";
+import { performPasskeySignIn } from "../lib/webauthn-client";
 import {
   mapSignInAuthError,
   SIGN_IN_AUTH_MESSAGES,
@@ -638,6 +640,29 @@ export default function Home() {
     const provider = new FacebookAuthProvider();
     provider.addScope("email");
     return signInWithSocialProvider(provider, "Facebook");
+  };
+
+  const signInWithPasskey = async () => {
+    if (authLoading) return;
+    setAuthLoading(true);
+    setAuthError("");
+    setAuthMessage("");
+    setAuthFieldErrors({});
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+      const customToken = await performPasskeySignIn(authEmail);
+      const credential = await signInWithCustomToken(auth, customToken);
+      pendingVerificationRef.current = false;
+      setAuthUid(credential.user.uid);
+      setUserEmail(credential.user.email || null);
+      setUserName(credential.user.displayName || credential.user.email?.split("@")[0] || "there");
+      setAuthOpen(false);
+      setAuthReady(true);
+    } catch (error) {
+      setAuthError(sanitizeUiError(error, "Passkey sign-in failed. Use your password or Google login as backup."));
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
   const resendVerificationEmail = async () => {
@@ -1559,6 +1584,16 @@ export default function Home() {
                           <span className="facebook-mark">f</span>Continue with
                           Facebook
                         </button>
+                        {authMode === "signin" && (
+                          <button
+                            type="button"
+                            disabled={authLoading}
+                            className="google-button"
+                            onClick={() => void signInWithPasskey()}
+                          >
+                            Sign in with Passkey (Touch ID / Device)
+                          </button>
+                        )}
                       </>
                     )}
                     <div className="auth-switch">

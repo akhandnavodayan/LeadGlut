@@ -8,7 +8,7 @@ import {
   reauthenticateWithPopup,
   signInWithEmailAndPassword,
 } from "firebase/auth";
-import { Copy, Eye, EyeOff, KeyRound, Laptop, Lock, LogOut, Mail, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react";
+import { Copy, Eye, EyeOff, Fingerprint, KeyRound, Laptop, Lock, LogOut, Mail, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react";
 
 type ActiveDeviceSession = {
   sessionId: string;
@@ -18,8 +18,17 @@ type ActiveDeviceSession = {
   expiresAt: string | null;
   isCurrent: boolean;
 };
+
+type SavedPasskeySummary = {
+  credentialId: string;
+  label: string;
+  createdAt: string | null;
+  lastUsedAt: string | null;
+};
+
 import { auth } from "../../lib/firebase";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
+import { createBrowserPasskeyCredential, isPasskeySupported } from "../../lib/webauthn-client";
 import { pushAppToast } from "../ToastViewport";
 
 export function TwoFactorGateModal({
@@ -176,6 +185,36 @@ export function TwoFactorSettingsCard() {
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [sessionsError, setSessionsError] = useState("");
+  const [passkeys, setPasskeys] = useState<SavedPasskeySummary[]>([]);
+  const [passkeysLoading, setPasskeysLoading] = useState(true);
+  const [passkeyLabel, setPasskeyLabel] = useState("");
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyError, setPasskeyError] = useState("");
+
+  const fetchPasskeys = async (activeCheck?: () => boolean) => {
+    try {
+      const user = auth.currentUser;
+      if (!user) return;
+      const token = await user.getIdToken();
+      const res = await fetchWithTimeout(
+        "/api/auth/passkey",
+        { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
+        10_000,
+      );
+      const parsed = await readApiJson<{ passkeys?: SavedPasskeySummary[]; error?: string }>(res);
+      if (activeCheck && !activeCheck()) return;
+      if (parsed.ok) {
+        setPasskeys(Array.isArray(parsed.data.passkeys) ? parsed.data.passkeys : []);
+        setPasskeyError("");
+      }
+    } catch {
+      if (!activeCheck || activeCheck()) {
+        setPasskeyError("Could not load saved passkeys.");
+      }
+    } finally {
+      if (!activeCheck || activeCheck()) setPasskeysLoading(false);
+    }
+  };
 
   const fetchSessions = async (activeCheck?: () => boolean) => {
     try {
@@ -227,6 +266,7 @@ export function TwoFactorSettingsCard() {
     };
     void loadStatus();
     void fetchSessions(() => active);
+    void fetchPasskeys(() => active);
     return () => {
       active = false;
     };
@@ -610,6 +650,158 @@ export function TwoFactorSettingsCard() {
                   style={{ minHeight: 44 }}
                 >
                   {revokingId === item.sessionId ? "Signing out…" : "Sign out"}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid var(--border-subtle, #e2e8f0)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Fingerprint size={15} />
+            <span style={{ fontWeight: 700, fontSize: 13.5 }}>Passkeys (Touch ID / Face ID / Windows Hello)</span>
+          </div>
+        </div>
+        <p style={{ fontSize: 12.5, opacity: 0.78, marginBottom: 10 }}>
+          Sign in faster without typing your password. Lost your device? You can still sign in with your password, Google account, or 2FA recovery codes.
+        </p>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+          <input
+            type="text"
+            value={passkeyLabel}
+            onChange={(e) => setPasskeyLabel(e.target.value)}
+            placeholder="Device name (e.g. MacBook Touch ID)"
+            maxLength={60}
+            className="text-input"
+            style={{ minWidth: 210, minHeight: 44 }}
+          />
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={passkeyBusy || !isPasskeySupported()}
+            onClick={async () => {
+              const user = auth.currentUser;
+              if (!user) return;
+              setPasskeyBusy(true);
+              setPasskeyError("");
+              try {
+                const token = await user.getIdToken();
+                const optRes = await fetchWithTimeout(
+                  "/api/auth/passkey",
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({ action: "register_options" }),
+                  },
+                  12_000,
+                );
+                const optJson = await readApiJson<{ options?: Parameters<typeof createBrowserPasskeyCredential>[0]; error?: string }>(optRes);
+                if (!optJson.ok || !optJson.data.options) {
+                  throw new Error(optJson.data.error || "Could not start passkey setup.");
+                }
+                const attested = await createBrowserPasskeyCredential(optJson.data.options);
+                const verifyRes = await fetchWithTimeout(
+                  "/api/auth/passkey",
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({
+                      action: "register_verify",
+                      challenge: optJson.data.options.challenge,
+                      label: passkeyLabel.trim() || "Device passkey",
+                      ...attested,
+                    }),
+                  },
+                  12_000,
+                );
+                const verifyJson = await readApiJson<{ registered?: boolean; passkey?: SavedPasskeySummary; error?: string }>(verifyRes);
+                if (!verifyJson.ok || !verifyJson.data.registered || !verifyJson.data.passkey) {
+                  throw new Error(verifyJson.data.error || "Could not register passkey.");
+                }
+                setPasskeys((prev) => [verifyJson.data.passkey!, ...prev]);
+                setPasskeyLabel("");
+                pushAppToast({ type: "success", message: "Passkey saved to your account." });
+              } catch (err) {
+                setPasskeyError(sanitizeUiError(err, "Could not add passkey."));
+              } finally {
+                setPasskeyBusy(false);
+              }
+            }}
+            style={{ minHeight: 44 }}
+          >
+            <Fingerprint size={14} /> {passkeyBusy ? "Adding passkey…" : "Add passkey"}
+          </button>
+        </div>
+        {!isPasskeySupported() && (
+          <p style={{ fontSize: 12, opacity: 0.72, marginBottom: 8 }}>
+            Your current browser does not expose WebAuthn passkeys.
+          </p>
+        )}
+        {passkeyError && <p className="field-error-text">{passkeyError}</p>}
+        {passkeysLoading ? (
+          <p style={{ fontSize: 12.5, opacity: 0.72 }}>Loading passkeys…</p>
+        ) : passkeys.length === 0 ? (
+          <p style={{ fontSize: 12.5, opacity: 0.72 }}>No passkeys added yet.</p>
+        ) : (
+          <div style={{ display: "grid", gap: 8 }}>
+            {passkeys.map((pk) => (
+              <div
+                key={pk.credentialId}
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  border: "1px solid var(--border-subtle, #e2e8f0)",
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{pk.label}</div>
+                  <div style={{ fontSize: 11.5, opacity: 0.7 }}>
+                    Added {pk.createdAt ? new Date(pk.createdAt).toLocaleDateString() : "recently"}
+                    {pk.lastUsedAt ? ` · Last used ${new Date(pk.lastUsedAt).toLocaleString()}` : ""}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={passkeyBusy}
+                  onClick={async () => {
+                    const user = auth.currentUser;
+                    if (!user) return;
+                    setPasskeyBusy(true);
+                    setPasskeyError("");
+                    try {
+                      const token = await user.getIdToken();
+                      const res = await fetchWithTimeout(
+                        "/api/auth/passkey",
+                        {
+                          method: "DELETE",
+                          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                          body: JSON.stringify({ credentialId: pk.credentialId }),
+                        },
+                        10_000,
+                      );
+                      const parsed = await readApiJson<{ deleted?: boolean; error?: string }>(res);
+                      if (!parsed.ok || !parsed.data.deleted) {
+                        throw new Error(parsed.data.error || "Could not remove passkey.");
+                      }
+                      setPasskeys((prev) => prev.filter((item) => item.credentialId !== pk.credentialId));
+                      pushAppToast({ type: "success", message: `${pk.label} removed.` });
+                    } catch (err) {
+                      setPasskeyError(sanitizeUiError(err, "Could not remove passkey."));
+                    } finally {
+                      setPasskeyBusy(false);
+                    }
+                  }}
+                  style={{ minHeight: 44 }}
+                >
+                  Remove
                 </button>
               </div>
             ))}
