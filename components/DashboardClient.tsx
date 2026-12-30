@@ -104,6 +104,8 @@ import {
   restoreWindowScroll,
   saveScrollPosition,
 } from "../lib/scroll-memory";
+import { createLatestRequestGuard } from "../lib/debounced-search";
+import { scheduleIdleTask } from "../lib/idle-tasks";
 import {
   ContactGlyph,
   HeartGlyph,
@@ -834,6 +836,7 @@ export default function DashboardClient({
   const lastAutomationSyncRef = useRef<number>(0);
   const lastPopupSyncRef = useRef<number>(0);
   const leadsSyncPromiseRef = useRef<Promise<void> | null>(null);
+  const leadsGuardRef = useRef(createLatestRequestGuard());
   const walletSyncPromiseRef = useRef<Promise<void> | null>(null);
   const accountStatusPromiseRef = useRef<Promise<Response> | null>(null);
   const quotaPausedUntilRef = useRef<number>(0);
@@ -899,27 +902,31 @@ export default function DashboardClient({
     }
     const user = auth.currentUser;
     if (!user) return;
+    const reqGuard = leadsGuardRef.current.begin();
     const run = (async () => {
+      try {
       const token = tokenOverride || (await user.getIdToken());
+      if (!reqGuard.isCurrent()) return;
       const leadHeaders = { Authorization: `Bearer ${token}` };
       const freshSuffix = fresh ? "&fresh=1" : "";
       if (fresh) {
         invalidateDedupedRequests(`ws:${user.uid}:`);
       }
       const [leadsOutcome, savedOutcome, analyticsOutcome, alertsOutcome] = await Promise.allSettled([
-        fetchWithTimeout(`/api/leads${fresh ? "?fresh=1" : ""}`, { headers: leadHeaders, cache: "no-store" }, 10_000),
-        fetchWithTimeout(`/api/leads?saved=1${freshSuffix}`, { headers: leadHeaders, cache: "no-store" }, 10_000),
+        fetchWithTimeout(`/api/leads${fresh ? "?fresh=1" : ""}`, { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000),
+        fetchWithTimeout(`/api/leads?saved=1${freshSuffix}`, { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000),
         dedupeRequest(
           `ws:${user.uid}:analytics`,
-          () => fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store" }, 10_000).then((res) => readApiJson<{ analytics?: OutreachAnalyticsResult }>(res)),
+          () => fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000).then((res) => readApiJson<{ analytics?: OutreachAnalyticsResult }>(res)),
           { ttlMs: 1500, bypass: fresh },
         ),
         dedupeRequest(
           `ws:${user.uid}:alerts`,
-          () => fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store" }, 10_000).then((res) => readApiJson<{ alerts?: WorkspaceAlertItem[] }>(res)),
+          () => fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000).then((res) => readApiJson<{ alerts?: WorkspaceAlertItem[] }>(res)),
           { ttlMs: 1500, bypass: fresh },
         ),
       ]);
+      if (!reqGuard.isCurrent()) return;
 
       let availableOk = false;
       let savedOk = false;
@@ -928,6 +935,7 @@ export default function DashboardClient({
           leads?: Lead[];
           quotaDegraded?: boolean;
         }>(leadsOutcome.value);
+        if (!reqGuard.isCurrent()) return;
         const leadsResult = parsedLeads.data;
         if (leadsResult.quotaDegraded) {
           noteQuotaBackoff(30_000);
@@ -945,7 +953,7 @@ export default function DashboardClient({
               initialAvailable,
               (leadsResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination,
             ).then((full) => {
-              if (full.length > initialAvailable.length) setLeads(full);
+              if (reqGuard.isCurrent() && full.length > initialAvailable.length) setLeads(full);
             });
           }
         }
@@ -957,6 +965,7 @@ export default function DashboardClient({
           workspace?: typeof workspaceContext;
           quotaDegraded?: boolean;
         }>(savedOutcome.value);
+        if (!reqGuard.isCurrent()) return;
         const savedResult = parsedSaved.data;
         if (savedResult.quotaDegraded) {
           noteQuotaBackoff(30_000);
@@ -974,7 +983,7 @@ export default function DashboardClient({
               initialSaved,
               (savedResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination,
             ).then((full) => {
-              if (full.length > initialSaved.length) setSavedLeads(full);
+              if (reqGuard.isCurrent() && full.length > initialSaved.length) setSavedLeads(full);
             });
           }
           if (savedResult.instagramQuota) {
@@ -993,6 +1002,9 @@ export default function DashboardClient({
       }
       if (availableOk && savedOk) {
         lastLeadsSyncRef.current = Date.now();
+      }
+      } finally {
+        reqGuard.done();
       }
     })();
     leadsSyncPromiseRef.current = run;
@@ -4092,7 +4104,7 @@ export default function DashboardClient({
         throw new Error(parsed.data.error || "Lead CRM details could not be updated.");
       }
       showToast("Lead CRM details saved.", { type: "success" });
-      void refreshAnalyticsAndAlerts(token);
+      scheduleIdleTask(() => void refreshAnalyticsAndAlerts(token));
     } catch (error) {
       setSavedLeads(previousSavedLeads);
       setCrmModalLead(previousModalLead);

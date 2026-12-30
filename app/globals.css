@@ -5991,8 +5991,14 @@ summary:focus-visible,
 
 .saved-lead-row.menu-open,
 .saved-lead-row:focus-within,
-.lead-result:focus-within {
+.lead-result:focus-within,
+.below-fold-section:focus-within {
   content-visibility: visible;
+}
+
+.below-fold-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 480px;
 }
 
 .inline-retry-text {

@@ -13,3 +13,14 @@ export function createDebouncedAbortSearch<TResult = unknown>(options: {
   isPending: () => boolean;
   hasInFlight: () => boolean;
 };
+
+export function createLatestRequestGuard(): {
+  begin: () => {
+    seq: number;
+    signal: AbortSignal;
+    isCurrent: () => boolean;
+    done: () => void;
+  };
+  abort: () => void;
+  currentSeq: () => number;
+};

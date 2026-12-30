@@ -1208,7 +1208,7 @@ export default function Home() {
               </div>
             </div>
           </section>
-          <section className="landing-details" aria-label="How LeadGlut works">
+          <section className="landing-details below-fold-section" aria-label="How LeadGlut works">
             <div className="detail-intro">
               <span className="panel-kicker">Built for momentum</span>
               <h2>
@@ -1247,7 +1247,7 @@ export default function Home() {
               </div>
             </div>
           </section>
-          <section className="landing-banner pricing-section" id="pricing">
+          <section className="landing-banner pricing-section below-fold-section" id="pricing">
             <div className="pricing-copy">
               <span className="panel-kicker">Simple, transparent pricing</span>
               <h2>
@@ -1313,7 +1313,7 @@ export default function Home() {
               </blockquote>
             </div>
           </section>
-          <section className="faq-section reveal" id="faq" data-reveal>
+          <section className="faq-section reveal below-fold-section" id="faq" data-reveal>
             <div className="section-heading">
               <span className="panel-kicker">Frequently asked questions</span>
               <h2>Questions, answered clearly.</h2>
@@ -1349,7 +1349,7 @@ export default function Home() {
               </details>
             </div>
           </section>
-          <footer className="landing-footer" id="about">
+          <footer className="landing-footer below-fold-section" id="about">
             <div className="footer-brand">
               <Logo />
               <p>
