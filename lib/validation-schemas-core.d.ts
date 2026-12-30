@@ -162,6 +162,21 @@ export declare const OutreachQueuePostSchema: z.ZodType<{
   sendWindowEndHour?: number;
   [key: string]: unknown;
 }>;
+export declare const OutreachPitchSchema: z.ZodType<{
+  leadId?: string;
+  channel?: "whatsapp" | "sms" | "email";
+  tone?: "hinglish" | "english" | "hindi";
+  lead?: {
+    id?: string;
+    name?: string;
+    location?: string;
+    category?: string;
+    work?: string;
+    website?: string;
+    instagram?: string;
+    rating?: number | null;
+  };
+}>;
 export declare const AdminActionSchema: z.ZodType<{
   action: string;
   [key: string]: unknown;

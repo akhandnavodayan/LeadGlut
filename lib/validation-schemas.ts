@@ -31,6 +31,7 @@ import {
   InstagramFollowSchema,
   GoogleMessagesAuthSchema,
   OutreachQueuePostSchema,
+  OutreachPitchSchema,
   AdminActionSchema,
   GenericObjectBodySchema,
 } from "./validation-schemas-core";
@@ -66,6 +67,7 @@ export {
   InstagramFollowSchema,
   GoogleMessagesAuthSchema,
   OutreachQueuePostSchema,
+  OutreachPitchSchema,
   AdminActionSchema,
   GenericObjectBodySchema,
 };

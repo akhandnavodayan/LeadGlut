@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Trash2, X } from "lucide-react";
+import { Plus, Sparkles, Trash2, X } from "lucide-react";
 import type { OutreachTemplate, OutreachTemplateChannel } from "../../lib/outreach-templates";
+import { buildPersonalizedPitch, type PitchTone } from "../../lib/pitch-personalizer";
 import type { OutreachAutomationSettings } from "../../lib/sequence-config";
 
 type Props = {
@@ -46,6 +47,7 @@ export function OutreachTemplatesPanel({
     "Namaste <B_Name> ji,\n\nAapke <Location> business ke liye ek clean mobile website + QR code ready kar sakte hain. Demo dekhne ke liye reply karein.",
   );
   const [tplDefault, setTplDefault] = useState(false);
+  const [tplTone, setTplTone] = useState<PitchTone>("hinglish");
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [autoDraft, setAutoDraft] = useState<OutreachAutomationSettings>(automation);
@@ -145,8 +147,52 @@ export function OutreachTemplatesPanel({
                 />
               </label>
             )}
+            <div className="template-actions-row">
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <span style={{ fontSize: "0.8rem", opacity: 0.8 }}>AI Tone:</span>
+                <select
+                  className="macos-input"
+                  value={tplTone}
+                  onChange={(e) => setTplTone(e.target.value as PitchTone)}
+                  aria-label="AI pitch tone"
+                >
+                  <option value="hinglish">Hinglish</option>
+                  <option value="english">English</option>
+                  <option value="hindi">Hindi</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                className="text-button macos-control"
+                onClick={() => {
+                  const generated = buildPersonalizedPitch({
+                    lead: {
+                      name: "{{B_Name}}",
+                      location: "{{Location}}",
+                      category: tplCategory.trim() || "business",
+                    },
+                    channel: tplChannel,
+                    tone: tplTone,
+                  });
+                  setTplBody(
+                    generated.spintaxTemplate
+                      .replace(/\{\{B_Name\}\}/g, "<B_Name>")
+                      .replace(/\{\{Location\}\}/g, "<Location>"),
+                  );
+                  if (tplChannel === "email" && generated.subject) {
+                    setTplSubject(
+                      generated.subject
+                        .replace(/\{\{B_Name\}\}/g, "<B_Name>")
+                        .replace(/\{\{Location\}\}/g, "<Location>"),
+                    );
+                  }
+                }}
+              >
+                <Sparkles size={14} /> Generate AI Spintax Pitch
+              </button>
+            </div>
             <label>
-              Message Body (variables: &lt;B_Name&gt;, &lt;Location&gt;, &lt;Number&gt;)
+              Message Body (tags: &lt;B_Name&gt;, &lt;Location&gt;, <code>&#123;Hi|Namaste&#125;</code> Spintax, <code>&#123;&#123;name || &quot;Sir/Ma&#39;am&quot;&#125;&#125;</code>)
               <textarea
                 className="macos-input"
                 rows={4}

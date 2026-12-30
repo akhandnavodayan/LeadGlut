@@ -23,6 +23,8 @@ import {
   X,
 } from "lucide-react";
 import { selectPriorityWhatsAppLeads } from "../lib/lead-priority";
+import { computeLeadProspectScore, matchesPoolIntentFilter, type PoolIntentFilterKey } from "../lib/prospect-score";
+import type { PitchTone } from "../lib/pitch-personalizer";
 import { SEARCH_DEBOUNCE_MS, createDebouncedAbortSearch } from "../lib/debounced-search";
 import { compressImageToWebp } from "../lib/image-compression";
 import {
@@ -792,6 +794,9 @@ export default function DashboardClient({
   const [debouncedLeadSearch, setDebouncedLeadSearch] = useState("");
   const [leadCategory, setLeadCategory] = useState("All industries");
   const [leadLocation, setLeadLocation] = useState("All locations");
+  const [leadIntentFilter, setLeadIntentFilter] = useState<PoolIntentFilterKey>("all");
+  const [pitchTone, setPitchTone] = useState<PitchTone>("hinglish");
+  const [pitchGenerating, setPitchGenerating] = useState(false);
   const phoneConfirmationRef = useRef<
     | ConfirmationResult
     | { confirm: (verificationCode: string) => Promise<unknown> }
@@ -6357,7 +6362,8 @@ export default function DashboardClient({
     return (
       (!normalizedSearch || searchable.includes(normalizedSearch)) &&
       (leadCategory === "All industries" || normalizeLeadCategoryLabel(lead) === leadCategory) &&
-      (leadLocation === "All locations" || lead.location === leadLocation)
+      (leadLocation === "All locations" || lead.location === leadLocation) &&
+      matchesPoolIntentFilter(lead, leadIntentFilter)
     );
   });
 
@@ -7239,7 +7245,8 @@ export default function DashboardClient({
               const hasPoolFilters =
                 Boolean(leadSearch.trim()) ||
                 leadCategory !== "All industries" ||
-                leadLocation !== "All locations";
+                leadLocation !== "All locations" ||
+                leadIntentFilter !== "all";
               return (
               <FindLeadsPage>
                 <section className="page-panel finder-workspace">
@@ -7602,6 +7609,7 @@ export default function DashboardClient({
                             setLeadSearch("");
                             setLeadCategory("All industries");
                             setLeadLocation("All locations");
+                            setLeadIntentFilter("all");
                           }}
                         >
                           Reset filters
@@ -7655,6 +7663,29 @@ export default function DashboardClient({
                               <option key={location}>{location}</option>
                             ))}
                           </select>
+                        </div>
+                        <div className="saved-segment-track" role="tablist" aria-label="High-intent prospect filters">
+                          {(
+                            [
+                              ["all", `All (${availableLeads.length})`],
+                              ["hot", `Hot 70+ (${availableLeads.filter((l) => matchesPoolIntentFilter(l, "hot")).length})`],
+                              ["no_website", `No Website / HTTP (${availableLeads.filter((l) => matchesPoolIntentFilter(l, "no_website")).length})`],
+                              ["mobile_ready", `Mobile Ready (${availableLeads.filter((l) => matchesPoolIntentFilter(l, "mobile_ready")).length})`],
+                              ["has_instagram", `Has IG (${availableLeads.filter((l) => matchesPoolIntentFilter(l, "has_instagram")).length})`],
+                              ["low_rating", `Low Rating <4★ (${availableLeads.filter((l) => matchesPoolIntentFilter(l, "low_rating")).length})`],
+                            ] as const
+                          ).map(([intentKey, label]) => (
+                            <button
+                              key={intentKey}
+                              type="button"
+                              role="tab"
+                              aria-selected={leadIntentFilter === intentKey}
+                              className={`saved-segment-btn${leadIntentFilter === intentKey ? " active" : ""}`}
+                              onClick={() => setLeadIntentFilter(intentKey)}
+                            >
+                              {label}
+                            </button>
+                          ))}
                         </div>
                       </div>
                     )}
@@ -7712,6 +7743,7 @@ export default function DashboardClient({
                               setLeadSearch("");
                               setLeadCategory("All industries");
                               setLeadLocation("All locations");
+                              setLeadIntentFilter("all");
                             }}
                           >
                             Reset search &amp; filters <span>→</span>
@@ -7725,6 +7757,7 @@ export default function DashboardClient({
                               .split("?")[0]
                               .replace(/\/$/, "")
                           : null;
+                        const prospectScore = computeLeadProspectScore(lead);
                         return (
                         <div className="saved-lead saved-lead-row macos-card" key={lead.id}>
                           <div className="saved-lead-left">
@@ -7734,7 +7767,23 @@ export default function DashboardClient({
                             <div className="saved-lead-details">
                               <div className="saved-lead-headline">
                                 <strong>{lead.name}</strong>
-                                <span className="crm-stage-pill stage-won">Verified</span>
+                                <span
+                                  className={
+                                    prospectScore.tier === "hot"
+                                      ? "due-badge overdue"
+                                      : prospectScore.tier === "warm"
+                                        ? "due-badge today"
+                                        : "crm-stage-pill"
+                                  }
+                                  title={`Prospect intent score: ${prospectScore.score}/100`}
+                                >
+                                  {prospectScore.tier === "hot" ? "Hot" : prospectScore.tier === "warm" ? "Warm" : "Std"} · {prospectScore.score}
+                                </span>
+                                {prospectScore.badges.slice(0, 2).map((badge) => (
+                                  <span key={badge} className="audit-pill">
+                                    {badge}
+                                  </span>
+                                ))}
                               </div>
                               <div className="saved-lead-meta-row">
                                 {(lead.work || lead.location) && (
@@ -8051,6 +8100,74 @@ export default function DashboardClient({
                                       + {tag}
                                     </button>
                                   ))}
+                                  <button
+                                    type="button"
+                                    className="variable-chip-btn"
+                                    onClick={() => insertPlaceholder(savedTemplateTab, "{Namaste|Hi|Hello}")}
+                                  >
+                                    + &#123;Spintax&#125;
+                                  </button>
+                                  <select
+                                    className="macos-input"
+                                    value={pitchTone}
+                                    onChange={(event) => setPitchTone(event.target.value as PitchTone)}
+                                    aria-label="AI pitch tone"
+                                  >
+                                    <option value="hinglish">Hinglish</option>
+                                    <option value="english">English</option>
+                                    <option value="hindi">Hindi</option>
+                                  </select>
+                                  <button
+                                    type="button"
+                                    className="variable-chip-btn"
+                                    disabled={pitchGenerating}
+                                    onClick={async () => {
+                                      const user = auth.currentUser;
+                                      if (!user) return;
+                                      setPitchGenerating(true);
+                                      try {
+                                        const token = await user.getIdToken();
+                                        const response = await fetchWithTimeout(
+                                          "/api/outreach/pitch",
+                                          {
+                                            method: "POST",
+                                            headers: {
+                                              "Content-Type": "application/json",
+                                              Authorization: `Bearer ${token}`,
+                                            },
+                                            body: JSON.stringify({
+                                              leadId: sampleLead.id,
+                                              channel: savedTemplateTab,
+                                              tone: pitchTone,
+                                            }),
+                                          },
+                                          8000,
+                                        );
+                                        const parsed = await readApiJson<{
+                                          pitch?: { spintaxTemplate?: string; subject?: string };
+                                        }>(response);
+                                        if (parsed.ok && parsed.data.pitch?.spintaxTemplate) {
+                                          if (savedTemplateTab === "whatsapp") {
+                                            setWhatsappTemplate(parsed.data.pitch.spintaxTemplate);
+                                          } else if (savedTemplateTab === "sms") {
+                                            setSmsTemplateBody(parsed.data.pitch.spintaxTemplate);
+                                          } else {
+                                            setEmailTemplateBody(parsed.data.pitch.spintaxTemplate);
+                                            if (parsed.data.pitch.subject) {
+                                              setEmailTemplateSubject(parsed.data.pitch.subject);
+                                            }
+                                          }
+                                          showToast(`Generated ${pitchTone} Spintax pitch for ${sampleLead.name}.`);
+                                        }
+                                      } catch {
+                                        setPaymentError("Could not generate personalized pitch.");
+                                      } finally {
+                                        setPitchGenerating(false);
+                                      }
+                                    }}
+                                  >
+                                    <Sparkles size={12} /> {pitchGenerating ? "Generating…" : "AI Personalize"}
+                                  </button>
                                 </div>
                                 {savedTemplateTab === "email" && (
                                   <label className="saved-template-field">
