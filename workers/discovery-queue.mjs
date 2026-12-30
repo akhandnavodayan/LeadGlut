@@ -4,9 +4,11 @@ import mongoClientModule from "../lib/mongo-client.js";
 import walletLedger from "../lib/wallet-ledger.js";
 import dlqModule from "../lib/dead-letter-queue.js";
 import retryModule from "../lib/retry.js";
+import ttlCacheModule from "../lib/ttl-cache.js";
 
 const { enqueueDeadLetterJob } = dlqModule;
 const { computeBackoffWithJitter } = retryModule;
+const { invalidateCachePrefix } = ttlCacheModule;
 
 const {
   isFirestoreQuotaOpen,
@@ -101,6 +103,10 @@ async function claimNextMongoDiscoveryJob(workerId, now = new Date(), leaseMs = 
       { returnDocument: "after" },
     );
     if (claimed) {
+      if (claimed.userId) {
+        invalidateCachePrefix(`discover:job:${claimed.userId}`);
+        invalidateCachePrefix(`discover:latest:${claimed.userId}`);
+      }
       return {
         ...claimed,
         id: String(claimed.id || claimed._id || jobId),
@@ -260,6 +266,13 @@ export async function finishDiscoveryJob(db, jobId, leaseId, result, now = new D
         },
         { returnDocument: "after" },
       );
+      if (updated && mongoJob.userId) {
+        invalidateCachePrefix(`discover:job:${mongoJob.userId}`);
+        invalidateCachePrefix(`discover:latest:${mongoJob.userId}`);
+        if (saved > 0 && mongoJob.autoSave) {
+          invalidateCachePrefix(`leads:saved:${mongoJob.userId}`);
+        }
+      }
       return Boolean(updated);
     }
   }
@@ -346,6 +359,10 @@ export async function retryDiscoveryJob(db, job, leaseId, error, now = new Date(
         },
         { returnDocument: "after" },
       );
+      if (updated && mongoJob.userId) {
+        invalidateCachePrefix(`discover:job:${mongoJob.userId}`);
+        invalidateCachePrefix(`discover:latest:${mongoJob.userId}`);
+      }
       if (terminal && updated) {
         await enqueueDeadLetterJob({
           sourceQueue: "discovery_jobs",

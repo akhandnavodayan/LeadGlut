@@ -14,6 +14,7 @@ import {
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 import { normalizeInstagramHandle } from "../../../../lib/client-email";
+import { getOrLoadCached, invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { withApiRoute } from "../../../../lib/api-route";
 import { InstagramFollowSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 import { traceFetch } from "../../../../lib/telemetry";
@@ -95,9 +96,14 @@ async function handleGet(request: NextRequest) {
           loadMongoWalletAccount(user.uid).catch(() => null),
           tryMongoCollection("instagram_follow_jobs"),
         ]);
-        const queuedCount = jobsCol
-          ? await jobsCol.countDocuments({ userId: user.uid, status: { $in: [...ACTIVE_FOLLOW_STATUSES] } }).catch(() => 0)
-          : 0;
+        const queuedCount = await getOrLoadCached(
+          `ig-count:${user.uid}`,
+          4_000,
+          () =>
+            jobsCol
+              ? jobsCol.countDocuments({ userId: user.uid, status: { $in: [...ACTIVE_FOLLOW_STATUSES] } }).catch(() => 0)
+              : Promise.resolve(0),
+        );
         if (mongoAccount) {
           const usedToday = mongoAccount.instagramFollowDay === day ? Number(mongoAccount.instagramFollowCount ?? 0) : 0;
           const rawNext = mongoAccount.nextInstagramFollowAt;
@@ -328,6 +334,8 @@ async function handlePost(request: NextRequest) {
         instagramInProgress: result.status !== "complete",
       },
     }).catch(() => undefined);
+    invalidateCachePrefix(`ig-count:${user.uid}`);
+    invalidateCachePrefix(`outreach:queue:${user.uid}`);
 
     return NextResponse.json(result, { status: 202, headers: { "Cache-Control": "no-store" } });
   } catch (error) {

@@ -28,6 +28,7 @@ import {
   type SmsIntegrationConfig,
 } from "../../../../lib/sms-integration";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
+import { getOrLoadCached, invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { withApiRoute } from "../../../../lib/api-route";
 import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 
@@ -298,10 +299,19 @@ async function handleGet(request: NextRequest) {
           tryMongoCollection("google_messages_jobs"),
         ]);
         const [gmSession, queuedCount] = await Promise.all([
-          sessionCol ? sessionCol.findOne({ _id: user.uid } as never).catch(() => null) : Promise.resolve(null),
-          jobsCol
-            ? jobsCol.countDocuments({ userId: user.uid, status: { $in: ["queued", "running", "retrying", "sending"] } }).catch(() => 0)
-            : Promise.resolve(0),
+          getOrLoadCached(
+            `sms-session:${user.uid}`,
+            4_000,
+            () => (sessionCol ? sessionCol.findOne({ _id: user.uid } as never).catch(() => null) : Promise.resolve(null)),
+          ),
+          getOrLoadCached(
+            `sms-count:${user.uid}`,
+            4_000,
+            () =>
+              jobsCol
+                ? jobsCol.countDocuments({ userId: user.uid, status: { $in: ["queued", "running", "retrying", "sending"] } }).catch(() => 0)
+                : Promise.resolve(0),
+          ),
         ]);
         const usedToday = mongoAccount?.smsDay === day ? Number(mongoAccount.smsCount ?? 0) : 0;
         const rawNext = mongoAccount?.nextGoogleMessagesAt;
@@ -528,6 +538,11 @@ async function handlePost(request: NextRequest) {
       const lastQuotaItem = [...succeeded].reverse().find((item) => typeof item.usedToday === "number");
       const firstFailure = results.find((item) => !item.ok);
       const httpStatus = queuedCount > 0 ? 202 : sentCount > 0 ? 200 : (firstFailure?.status || 400);
+      if (queuedCount + sentCount > 0) {
+        invalidateCachePrefix(`sms-count:${ownerUid}`);
+        invalidateCachePrefix(`sms-session:${ownerUid}`);
+        invalidateCachePrefix(`outreach:queue:${ownerUid}`);
+      }
 
       return NextResponse.json(
         {
@@ -579,6 +594,9 @@ async function handlePost(request: NextRequest) {
       encryptedSecret,
       useGoogleMessages,
     });
+    invalidateCachePrefix(`sms-count:${ownerUid}`);
+    invalidateCachePrefix(`sms-session:${ownerUid}`);
+    invalidateCachePrefix(`outreach:queue:${ownerUid}`);
 
     return NextResponse.json(
       outcome,

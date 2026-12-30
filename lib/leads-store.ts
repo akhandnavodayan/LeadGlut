@@ -143,6 +143,38 @@ function isAdminProvidedLead(lead: StoreRecord) {
   return !lead.discoveredByJob || Boolean(lead.importedBy);
 }
 
+export async function countAvailableLeadsCached(db: FirestoreDb, options: { fresh?: boolean } = {}) {
+  if (options.fresh) {
+    invalidateCachePrefix("leads:available:count");
+  }
+  return getOrLoadCached("leads:available:count", 20_000, async () => {
+    if (isMongoConfigured()) {
+      const leadsCol = await tryMongoCollection("leads");
+      if (leadsCol) {
+        const total = await leadsCol
+          .countDocuments({
+            isSold: { $ne: true },
+            buyerUid: null,
+            purchasedBy: null,
+            buyerId: null,
+            status: { $in: ["available", "imported", "scraped"] },
+            $or: [
+              { discoveredByJob: { $exists: false } },
+              { discoveredByJob: null },
+              { importedBy: { $exists: true, $ne: null } },
+            ],
+          })
+          .catch(() => null);
+        if (typeof total === "number") {
+          return { total, source: "mongodb" as const };
+        }
+      }
+    }
+    const fallback = await listAvailableLeadsWithFallback(db, options);
+    return { total: fallback.leads.length, source: fallback.source };
+  });
+}
+
 export async function listAvailableLeadsWithFallback(db: FirestoreDb, options: { fresh?: boolean } = {}) {
   if (options.fresh) {
     invalidateCachePrefix("leads:available");

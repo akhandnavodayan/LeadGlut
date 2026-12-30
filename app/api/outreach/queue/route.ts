@@ -10,7 +10,7 @@ import {
   loadUserOutreachAutomation,
   saveUserOutreachAutomation,
 } from "../../../../lib/templates-store";
-import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { getOrLoadCached, invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { withApiRoute } from "../../../../lib/api-route";
 import { OutreachQueuePostSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 import { paginateItems, parsePaginationParams } from "../../../../lib/pagination";
@@ -19,80 +19,89 @@ export const runtime = "nodejs";
 
 const ACTIVE_STATUSES = ["queued", "running", "retrying", "sending"];
 
-async function summarizeQueue(uid: string, db: ReturnType<typeof adminServices>["db"]) {
-  const settings = await loadUserOutreachAutomation(db, uid);
-  let whatsappQueued = 0;
-  let smsQueued = 0;
-  let instagramQueued = 0;
-  let activeSequences = 0;
-  let recentJobs: Array<{
-    channel: "whatsapp" | "sms" | "instagram";
-    leadId: string;
-    status: string;
-    error?: string | null;
-    updatedAt?: string | null;
-  }> = [];
-
-  if (isMongoConfigured()) {
-    const [waCol, gmCol, igCol, seqCol] = await Promise.all([
-      tryMongoCollection<Record<string, unknown>>("whatsapp_send_jobs"),
-      tryMongoCollection<Record<string, unknown>>("google_messages_jobs"),
-      tryMongoCollection<Record<string, unknown>>("instagram_follow_jobs"),
-      tryMongoCollection<Record<string, unknown>>("outreach_sequences"),
-    ]);
-
-    const [waCnt, gmCnt, igCnt, seqCnt, waDocs, gmDocs, igDocs] = await Promise.all([
-      waCol ? waCol.countDocuments({ userId: uid, status: { $in: ACTIVE_STATUSES } }).catch(() => 0) : Promise.resolve(0),
-      gmCol ? gmCol.countDocuments({ userId: uid, status: { $in: ACTIVE_STATUSES } }).catch(() => 0) : Promise.resolve(0),
-      igCol ? igCol.countDocuments({ userId: uid, status: { $in: ACTIVE_STATUSES } }).catch(() => 0) : Promise.resolve(0),
-      seqCol ? seqCol.countDocuments({ userId: uid, status: "active" }).catch(() => 0) : Promise.resolve(0),
-      waCol ? waCol.find({ userId: uid, status: { $in: ACTIVE_STATUSES } }).sort({ createdAt: 1 }).limit(12).toArray().catch(() => []) : Promise.resolve([]),
-      gmCol ? gmCol.find({ userId: uid, status: { $in: ACTIVE_STATUSES } }).sort({ createdAt: 1 }).limit(12).toArray().catch(() => []) : Promise.resolve([]),
-      igCol ? igCol.find({ userId: uid, status: { $in: ACTIVE_STATUSES } }).sort({ createdAt: 1 }).limit(12).toArray().catch(() => []) : Promise.resolve([]),
-    ]);
-
-    whatsappQueued = waCnt;
-    smsQueued = gmCnt;
-    instagramQueued = igCnt;
-    activeSequences = seqCnt;
-    recentJobs = [
-      ...waDocs.map((d) => ({
-        channel: "whatsapp" as const,
-        leadId: String(d.leadId || ""),
-        status: String(d.status || "queued"),
-        error: typeof d.error === "string" ? d.error : null,
-        updatedAt: d.updatedAt instanceof Date ? d.updatedAt.toISOString() : null,
-      })),
-      ...gmDocs.map((d) => ({
-        channel: "sms" as const,
-        leadId: String(d.leadId || ""),
-        status: String(d.status || "queued"),
-        error: typeof d.error === "string" ? d.error : null,
-        updatedAt: d.updatedAt instanceof Date ? d.updatedAt.toISOString() : null,
-      })),
-      ...igDocs.map((d) => ({
-        channel: "instagram" as const,
-        leadId: String(d.leadId || ""),
-        status: String(d.status || "queued"),
-        error: typeof d.error === "string" ? d.error : null,
-        updatedAt: d.updatedAt instanceof Date ? d.updatedAt.toISOString() : null,
-      })),
-    ].slice(0, 30);
+async function summarizeQueue(
+  uid: string,
+  db: ReturnType<typeof adminServices>["db"],
+  options: { fresh?: boolean } = {},
+) {
+  if (options.fresh) {
+    invalidateCachePrefix(`outreach:queue:${uid}`);
   }
+  return getOrLoadCached(`outreach:queue:${uid}`, 4_000, async () => {
+    const settings = await loadUserOutreachAutomation(db, uid);
+    let whatsappQueued = 0;
+    let smsQueued = 0;
+    let instagramQueued = 0;
+    let activeSequences = 0;
+    let recentJobs: Array<{
+      channel: "whatsapp" | "sms" | "instagram";
+      leadId: string;
+      status: string;
+      error?: string | null;
+      updatedAt?: string | null;
+    }> = [];
 
-  return {
-    whatsappQueued,
-    smsQueued,
-    instagramQueued,
-    totalQueued: whatsappQueued + smsQueued + instagramQueued,
-    activeSequences,
-    paused: settings.pauseAllOutreach,
-    respectSendWindow: settings.respectSendWindow,
-    sendWindowStartHour: settings.sendWindowStartHour,
-    sendWindowEndHour: settings.sendWindowEndHour,
-    withinSendWindow: isWithinSendWindow(settings, new Date()),
-    recentJobs,
-  };
+    if (isMongoConfigured()) {
+      const [waCol, gmCol, igCol, seqCol] = await Promise.all([
+        tryMongoCollection<Record<string, unknown>>("whatsapp_send_jobs"),
+        tryMongoCollection<Record<string, unknown>>("google_messages_jobs"),
+        tryMongoCollection<Record<string, unknown>>("instagram_follow_jobs"),
+        tryMongoCollection<Record<string, unknown>>("outreach_sequences"),
+      ]);
+
+      const [waCnt, gmCnt, igCnt, seqCnt, waDocs, gmDocs, igDocs] = await Promise.all([
+        waCol ? waCol.countDocuments({ userId: uid, status: { $in: ACTIVE_STATUSES } }).catch(() => 0) : Promise.resolve(0),
+        gmCol ? gmCol.countDocuments({ userId: uid, status: { $in: ACTIVE_STATUSES } }).catch(() => 0) : Promise.resolve(0),
+        igCol ? igCol.countDocuments({ userId: uid, status: { $in: ACTIVE_STATUSES } }).catch(() => 0) : Promise.resolve(0),
+        seqCol ? seqCol.countDocuments({ userId: uid, status: "active" }).catch(() => 0) : Promise.resolve(0),
+        waCol ? waCol.find({ userId: uid, status: { $in: ACTIVE_STATUSES } }).sort({ createdAt: 1 }).limit(12).toArray().catch(() => []) : Promise.resolve([]),
+        gmCol ? gmCol.find({ userId: uid, status: { $in: ACTIVE_STATUSES } }).sort({ createdAt: 1 }).limit(12).toArray().catch(() => []) : Promise.resolve([]),
+        igCol ? igCol.find({ userId: uid, status: { $in: ACTIVE_STATUSES } }).sort({ createdAt: 1 }).limit(12).toArray().catch(() => []) : Promise.resolve([]),
+      ]);
+
+      whatsappQueued = waCnt;
+      smsQueued = gmCnt;
+      instagramQueued = igCnt;
+      activeSequences = seqCnt;
+      recentJobs = [
+        ...waDocs.map((d) => ({
+          channel: "whatsapp" as const,
+          leadId: String(d.leadId || ""),
+          status: String(d.status || "queued"),
+          error: typeof d.error === "string" ? d.error : null,
+          updatedAt: d.updatedAt instanceof Date ? d.updatedAt.toISOString() : null,
+        })),
+        ...gmDocs.map((d) => ({
+          channel: "sms" as const,
+          leadId: String(d.leadId || ""),
+          status: String(d.status || "queued"),
+          error: typeof d.error === "string" ? d.error : null,
+          updatedAt: d.updatedAt instanceof Date ? d.updatedAt.toISOString() : null,
+        })),
+        ...igDocs.map((d) => ({
+          channel: "instagram" as const,
+          leadId: String(d.leadId || ""),
+          status: String(d.status || "queued"),
+          error: typeof d.error === "string" ? d.error : null,
+          updatedAt: d.updatedAt instanceof Date ? d.updatedAt.toISOString() : null,
+        })),
+      ].slice(0, 30);
+    }
+
+    return {
+      whatsappQueued,
+      smsQueued,
+      instagramQueued,
+      totalQueued: whatsappQueued + smsQueued + instagramQueued,
+      activeSequences,
+      paused: settings.pauseAllOutreach,
+      respectSendWindow: settings.respectSendWindow,
+      sendWindowStartHour: settings.sendWindowStartHour,
+      sendWindowEndHour: settings.sendWindowEndHour,
+      withinSendWindow: isWithinSendWindow(settings, new Date()),
+      recentJobs,
+    };
+  });
 }
 
 async function handleGet(request: NextRequest) {
@@ -160,7 +169,7 @@ async function handlePost(request: NextRequest) {
         { ...current, pauseAllOutreach: action === "pause" },
         now,
       );
-      const summary = await summarizeQueue(ownerUid, db);
+      const summary = await summarizeQueue(ownerUid, db, { fresh: true });
       return NextResponse.json({
         ...summary,
         message: action === "pause"
@@ -233,7 +242,9 @@ async function handlePost(request: NextRequest) {
         invalidateCachePrefix(`leads:saved:${ownerUid}`);
       }
 
-      const summary = await summarizeQueue(ownerUid, db);
+      invalidateCachePrefix(`sms-count:${ownerUid}`);
+      invalidateCachePrefix(`ig-count:${ownerUid}`);
+      const summary = await summarizeQueue(ownerUid, db, { fresh: true });
       return NextResponse.json({
         ...summary,
         cancelledCount,

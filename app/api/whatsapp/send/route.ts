@@ -16,6 +16,7 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
+import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { withApiRoute } from "../../../../lib/api-route";
 import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 import { traceFetch } from "../../../../lib/telemetry";
@@ -105,6 +106,7 @@ async function enqueueWhatsAppLead(params: {
       contactInProgress: !["sent", "complete", "failed"].includes(result.status || ""),
     },
   }).catch(() => undefined);
+  invalidateCachePrefix(`outreach:queue:${userId}`);
   return result;
 }
 

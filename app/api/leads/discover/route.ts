@@ -90,85 +90,80 @@ async function handleGet(request: NextRequest) {
     const jobId = request.nextUrl.searchParams.get("jobId");
 
     if (jobId) {
-      const jobsCol = isMongoConfigured() ? await tryMongoCollection<Record<string, unknown>>("discovery_jobs") : null;
-      if (jobsCol) {
-        const mongoJob = await jobsCol.findOne({ _id: jobId } as never);
-        if (mongoJob) {
-          if (mongoJob.userId !== user.uid) {
-            return NextResponse.json(
-              { error: "Discovery job was not found." },
-              { status: 404, headers: { "Cache-Control": "no-store" } },
-            );
+      const cached = await getOrLoadCached<{ found: boolean; job?: ReturnType<typeof jobResponse> }>(
+        `discover:job:${user.uid}:${jobId}`,
+        3_000,
+        async () => {
+          const jobsCol = isMongoConfigured() ? await tryMongoCollection<Record<string, unknown>>("discovery_jobs") : null;
+          if (jobsCol) {
+            const mongoJob = await jobsCol.findOne({ _id: jobId } as never);
+            if (mongoJob) {
+              if (mongoJob.userId !== user.uid) {
+                return { found: false };
+              }
+              return { found: true, job: jobResponse(String(mongoJob.id || mongoJob._id || jobId), mongoJob) };
+            }
           }
-          if (mongoJob.status === "complete" || Number(mongoJob.saved ?? 0) > 0) {
-            invalidateCachePrefix("leads:");
+          if (isFirestoreQuotaOpen()) {
+            return { found: false };
           }
-          return NextResponse.json(
-            { job: jobResponse(String(mongoJob.id || mongoJob._id || jobId), mongoJob) },
-            { headers: { "Cache-Control": "no-store" } },
-          );
-        }
-      }
-    } else if (isMongoConfigured()) {
-      const jobsCol = await tryMongoCollection<Record<string, unknown>>("discovery_jobs");
-      if (jobsCol) {
-        const mongoJobs = await jobsCol
-          .find({ userId: user.uid })
-          .sort({ createdAtMs: -1, createdAt: -1 })
-          .limit(1)
-          .toArray();
-        if (mongoJobs.length > 0) {
-          const latest = mongoJobs[0];
-          if (latest.status === "complete" || Number(latest.saved ?? 0) > 0) {
-            invalidateCachePrefix("leads:");
+          const snapshot = await runFirestoreWithGuard(() => db.collection("discoveryJobs").doc(jobId).get(), 2500);
+          if (!snapshot.exists || snapshot.get("userId") !== user.uid) {
+            return { found: false };
           }
-          return NextResponse.json(
-            { job: jobResponse(String(latest.id || latest._id || ""), latest) },
-            { headers: { "Cache-Control": "no-store" } },
-          );
-        }
-      }
-    }
-
-    if (isFirestoreQuotaOpen()) {
-      if (jobId) {
+          return { found: true, job: jobResponse(snapshot.id, snapshot.data() || {}) };
+        },
+      );
+      if (!cached?.found || !cached.job) {
         return NextResponse.json(
           { error: "Discovery job was not found." },
           { status: 404, headers: { "Cache-Control": "no-store" } },
         );
       }
       return NextResponse.json(
-        { job: null, quotaDegraded: true },
-        { headers: { "Cache-Control": "no-store" } },
+        { job: cached.job },
+        { headers: { "Cache-Control": "private, no-store" } },
       );
     }
 
-    if (jobId) {
-      const snapshot = await runFirestoreWithGuard(() => db.collection("discoveryJobs").doc(jobId).get(), 2500);
-      if (!snapshot.exists || snapshot.get("userId") !== user.uid) {
-        return NextResponse.json(
-          { error: "Discovery job was not found." },
-          { status: 404, headers: { "Cache-Control": "no-store" } },
+    const latestCached = await getOrLoadCached<{ job: ReturnType<typeof jobResponse> | null; quotaDegraded?: boolean }>(
+      `discover:latest:${user.uid}`,
+      5_000,
+      async () => {
+        if (isMongoConfigured()) {
+          const jobsCol = await tryMongoCollection<Record<string, unknown>>("discovery_jobs");
+          if (jobsCol) {
+            const mongoJobs = await jobsCol
+              .find({ userId: user.uid })
+              .sort({ createdAtMs: -1, createdAt: -1 })
+              .limit(1)
+              .toArray();
+            if (mongoJobs.length > 0) {
+              const latest = mongoJobs[0];
+              return { job: jobResponse(String(latest.id || latest._id || ""), latest) };
+            }
+          }
+        }
+        if (isFirestoreQuotaOpen()) {
+          return { job: null, quotaDegraded: true };
+        }
+        const jobsSnapshot = await runFirestoreWithGuard(
+          () => db.collection("discoveryJobs").where("userId", "==", user.uid).limit(25).get(),
+          2500,
         );
-      }
-      return NextResponse.json(
-        { job: jobResponse(snapshot.id, snapshot.data() || {}) },
-        { headers: { "Cache-Control": "no-store" } },
-      );
-    }
-
-    const jobsSnapshot = await runFirestoreWithGuard(
-      () => db.collection("discoveryJobs").where("userId", "==", user.uid).limit(25).get(),
-      2500,
+        const latestDoc = jobsSnapshot.docs
+          .slice()
+          .sort((a, b) => toMillis(b.get("createdAt")) - toMillis(a.get("createdAt")))[0];
+        return { job: latestDoc ? jobResponse(latestDoc.id, latestDoc.data()) : null };
+      },
     );
-    const latestDoc = jobsSnapshot.docs
-      .slice()
-      .sort((a, b) => toMillis(b.get("createdAt")) - toMillis(a.get("createdAt")))[0];
+
     return NextResponse.json(
       {
-        job: latestDoc ? jobResponse(latestDoc.id, latestDoc.data()) : null,
+        job: latestCached.job ?? null,
+        ...(latestCached.quotaDegraded ? { quotaDegraded: true } : {}),
       },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
     if (isQuotaExceededError(error) || (error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")) {
@@ -376,7 +371,8 @@ async function handlePost(request: NextRequest) {
     if (reserved.conflict) {
       return NextResponse.json({ error: "Idempotency key was already used for a different discovery request." }, { status: 409 });
     }
-    invalidateCachePrefix("leads:");
+    invalidateCachePrefix(`discover:job:${user.uid}`);
+    invalidateCachePrefix(`discover:latest:${user.uid}`);
     return NextResponse.json(
       {
         job: jobResponse(id, reserved.job || {}),

@@ -15,6 +15,7 @@ import {
   saveUserOutreachAutomation,
 } from "../../../lib/templates-store";
 import { parsePaginationParams } from "../../../lib/pagination";
+import { getOrLoadCached, invalidateCachePrefix } from "../../../lib/ttl-cache";
 import { withApiRoute } from "../../../lib/api-route";
 import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 
@@ -47,25 +48,37 @@ async function handleGet(request: NextRequest) {
     let recentSequences: Array<Record<string, unknown>> = [];
 
     if (isMongoConfigured()) {
-      const [seqCol, followupCol] = await Promise.all([
-        tryMongoCollection<Record<string, unknown>>("outreach_sequences"),
-        tryMongoCollection<Record<string, unknown>>("outreach_followup_jobs"),
-      ]);
-      const [seqCount, totalSeq, fuCount, docs] = await Promise.all([
-        seqCol ? seqCol.countDocuments({ userId: workspace.workspaceOwnerUid, status: "active" }).catch(() => 0) : Promise.resolve(0),
-        seqCol ? seqCol.countDocuments({ userId: workspace.workspaceOwnerUid }).catch(() => 0) : Promise.resolve(0),
-        followupCol ? followupCol.countDocuments({ userId: workspace.workspaceOwnerUid, status: "queued" }).catch(() => 0) : Promise.resolve(0),
-        seqCol ? seqCol.find({ userId: workspace.workspaceOwnerUid }).sort({ updatedAt: -1 }).skip(paging.offset).limit(paging.limit).toArray().catch(() => []) : Promise.resolve([]),
-      ]);
-      activeSequencesCount = seqCount;
-      totalSequencesCount = totalSeq;
-      queuedFollowupEmails = fuCount;
-      recentSequences = docs.map((doc) => ({
-        leadId: String(doc.leadId || ""),
-        currentStep: Number(doc.currentStep || 2),
-        status: String(doc.status || "active"),
-        nextRunAt: doc.nextRunAt instanceof Date ? doc.nextRunAt.toISOString() : null,
-      }));
+      const summary = await getOrLoadCached(
+        `sequences:list:${workspace.workspaceOwnerUid}:${paging.page}:${paging.limit}`,
+        4_000,
+        async () => {
+          const [seqCol, followupCol] = await Promise.all([
+            tryMongoCollection<Record<string, unknown>>("outreach_sequences"),
+            tryMongoCollection<Record<string, unknown>>("outreach_followup_jobs"),
+          ]);
+          const [seqCount, totalSeq, fuCount, docs] = await Promise.all([
+            seqCol ? seqCol.countDocuments({ userId: workspace.workspaceOwnerUid, status: "active" }).catch(() => 0) : Promise.resolve(0),
+            seqCol ? seqCol.countDocuments({ userId: workspace.workspaceOwnerUid }).catch(() => 0) : Promise.resolve(0),
+            followupCol ? followupCol.countDocuments({ userId: workspace.workspaceOwnerUid, status: "queued" }).catch(() => 0) : Promise.resolve(0),
+            seqCol ? seqCol.find({ userId: workspace.workspaceOwnerUid }).sort({ updatedAt: -1 }).skip(paging.offset).limit(paging.limit).toArray().catch(() => []) : Promise.resolve([]),
+          ]);
+          return {
+            seqCount,
+            totalSeq,
+            fuCount,
+            recentSequences: docs.map((doc) => ({
+              leadId: String(doc.leadId || ""),
+              currentStep: Number(doc.currentStep || 2),
+              status: String(doc.status || "active"),
+              nextRunAt: doc.nextRunAt instanceof Date ? doc.nextRunAt.toISOString() : null,
+            })),
+          };
+        },
+      );
+      activeSequencesCount = summary.seqCount;
+      totalSequencesCount = summary.totalSeq;
+      queuedFollowupEmails = summary.fuCount;
+      recentSequences = summary.recentSequences;
     }
 
     const totalPages = Math.max(1, Math.ceil(totalSequencesCount / paging.limit));
@@ -194,6 +207,7 @@ async function handlePost(request: NextRequest) {
       ...current,
       ...body,
     });
+    invalidateCachePrefix(`sequences:list:${workspace.workspaceOwnerUid}`);
     return NextResponse.json(
       { settings: saved, message: "Outreach automation rules saved." },
       { headers: { "Cache-Control": "no-store" } },
