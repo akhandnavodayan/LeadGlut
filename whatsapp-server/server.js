@@ -24,6 +24,9 @@ const {
   isExplicitWhatsAppLogoutReason,
   runWithBoundedTimeout,
 } = require("./whatsapp-recovery");
+const { createWhatsAppLinkCoordinator } = require("./whatsapp-link-queue");
+
+const whatsappLinkCoordinator = createWhatsAppLinkCoordinator();
 const {
   resolveWhatsAppPuppeteerConfig,
   cleanStaleBrowserLocks,
@@ -485,7 +488,12 @@ function createWhatsAppClient(uid, options = {}) {
           runtime.qrDataUrl = null;
           runtime.error = "WhatsApp was logged out on your phone. Click Connect WhatsApp to scan a new QR.";
           void markWhatsAppSessionUnlinked(uid, { needsReauth: true });
-          void destroyClientInstance(runtime);
+          void destroyClientInstance(runtime).finally(() => {
+            const promoted = whatsappLinkCoordinator.releaseLinkSlot(uid);
+            if (promoted && !clients.has(promoted.uid)) {
+              createWhatsAppClient(promoted.uid, { qrRequested: promoted.qrRequested });
+            }
+          });
           return;
         }
         void scheduleWhatsAppAutoReconnect(uid, "WhatsApp connection dropped. Reconnecting automatically.");
@@ -536,10 +544,15 @@ function createWhatsAppClient(uid, options = {}) {
 
 async function resetWhatsAppClient(uid) {
   const runtime = clients.get(uid);
-  if (!runtime) return;
-  clearWhatsAppReconnectTimer(runtime);
-  clients.delete(uid);
-  await destroyClientInstance(runtime);
+  if (runtime) {
+    clearWhatsAppReconnectTimer(runtime);
+    clients.delete(uid);
+    await destroyClientInstance(runtime);
+  }
+  const promoted = whatsappLinkCoordinator.releaseLinkSlot(uid);
+  if (promoted && !clients.has(promoted.uid)) {
+    createWhatsAppClient(promoted.uid, { qrRequested: promoted.qrRequested });
+  }
 }
 
 async function unlinkWhatsAppClient(uid) {
@@ -559,6 +572,10 @@ async function unlinkWhatsAppClient(uid) {
   const sessionDir = path.join(authPath, sessionName);
   fs.rmSync(sessionDir, { recursive: true, force: true });
   fs.rmSync(path.join(authPath, `${sessionName}.zip`), { force: true });
+  const promoted = whatsappLinkCoordinator.releaseLinkSlot(uid);
+  if (promoted && !clients.has(promoted.uid)) {
+    createWhatsAppClient(promoted.uid, { qrRequested: promoted.qrRequested });
+  }
 }
 
 function normalizeNumber(value) {
@@ -991,8 +1008,62 @@ app.get("/api/whatsapp/status", async (request, response) => {
       runtime = undefined;
     }
 
+    whatsappLinkCoordinator.syncActiveUids(clients.entries());
+
     if (wantsStart || shouldRestore) {
-      runtime ||= createWhatsAppClient(uid, { qrRequested: wantsStart });
+      if (!runtime) {
+        const slot = whatsappLinkCoordinator.requestLinkSlot(uid, {
+          qrRequested: wantsStart,
+          activeRuntime: null,
+        });
+        if (slot.rejected) {
+          if (slot.retryAfterSec) {
+            response.setHeader("Retry-After", String(slot.retryAfterSec));
+          }
+          return response.status(slot.status || 429).json({
+            error: slot.error,
+            ...(slot.code ? { code: slot.code } : {}),
+            queued: false,
+          });
+        }
+        if (slot.queued) {
+          response.setHeader("Cache-Control", "no-store");
+          return response.json({
+            status: "connecting",
+            state: "queued",
+            queued: true,
+            queuePosition: slot.queuePosition,
+            queueLength: slot.queueLength,
+            estimatedWaitSec: slot.estimatedWaitSec,
+            message: slot.message,
+            sessionExists: sessionPersisted,
+            linked: Boolean(linkDoc?.linked === true || hasRemoteSession),
+            phoneNumber: linkDoc?.phoneNumber || null,
+            qrDataUrl: null,
+            error: null,
+          });
+        }
+        runtime = createWhatsAppClient(uid, { qrRequested: wantsStart });
+      }
+    } else if (!runtime || runtime.state === "disconnected") {
+      const queuedTicket = whatsappLinkCoordinator.getQueueStatus(uid);
+      if (queuedTicket) {
+        response.setHeader("Cache-Control", "no-store");
+        return response.json({
+          status: "connecting",
+          state: "queued",
+          queued: true,
+          queuePosition: queuedTicket.queuePosition,
+          queueLength: queuedTicket.queueLength,
+          estimatedWaitSec: queuedTicket.estimatedWaitSec,
+          message: queuedTicket.message,
+          sessionExists: sessionPersisted,
+          linked: Boolean(linkDoc?.linked === true || hasRemoteSession),
+          phoneNumber: linkDoc?.phoneNumber || null,
+          qrDataUrl: null,
+          error: null,
+        });
+      }
     }
 
     runtime ||= {
@@ -1188,7 +1259,15 @@ app.post("/api/whatsapp/send", async (request, response) => {
     return response.status(202).json(result);
   } catch (error) {
     const status = Number(error?.status) || 500;
-    return response.status(status).json({ error: error?.message || "WhatsApp job could not be queued." });
+    if (status === 429) {
+      response.setHeader("Retry-After", String(Number(error?.retryAfterSec) || 30));
+    }
+    return response.status(status).json({
+      error: error?.message || "WhatsApp job could not be queued.",
+      ...(error?.code ? { code: error.code } : {}),
+      ...(typeof error?.queueCount === "number" ? { queueCount: error.queueCount } : {}),
+      ...(typeof error?.maxActivePerUser === "number" ? { maxActivePerUser: error.maxActivePerUser } : {}),
+    });
   }
 });
 
@@ -1361,9 +1440,14 @@ app.post("/api/instagram/follow", async (request, response) => {
     return response.status(202).json(result);
   } catch (error) {
     const status = Number(error?.status) || 500;
+    if (status === 429) {
+      response.setHeader("Retry-After", String(Number(error?.retryAfterSec) || 30));
+    }
     return response.status(status).json({
       error: error?.message || "Instagram follow job could not be queued.",
       ...(error?.code ? { code: error.code } : {}),
+      ...(typeof error?.queueCount === "number" ? { queueCount: error.queueCount } : {}),
+      ...(typeof error?.maxActivePerUser === "number" ? { maxActivePerUser: error.maxActivePerUser } : {}),
     });
   }
 });
@@ -1607,9 +1691,14 @@ app.post("/api/google-messages/send", async (request, response) => {
     });
   } catch (error) {
     const status = Number(error?.status) || 500;
+    if (status === 429) {
+      response.setHeader("Retry-After", String(Number(error?.retryAfterSec) || 30));
+    }
     return response.status(status).json({
       error: error?.message || "Google Messages SMS could not be queued.",
       ...(error?.code ? { code: error.code } : {}),
+      ...(typeof error?.queueCount === "number" ? { queueCount: error.queueCount } : {}),
+      ...(typeof error?.maxActivePerUser === "number" ? { maxActivePerUser: error.maxActivePerUser } : {}),
     });
   }
 });
@@ -1672,7 +1761,10 @@ async function restoreLinkedWhatsAppSessionsOnBoot() {
       if (!doc?.uid || clients.has(doc.uid)) return;
       const timer = setTimeout(() => {
         if (!clients.has(doc.uid)) {
-          createWhatsAppClient(doc.uid, { qrRequested: false });
+          const slot = whatsappLinkCoordinator.requestLinkSlot(doc.uid, { qrRequested: false });
+          if (slot.granted) {
+            createWhatsAppClient(doc.uid, { qrRequested: false });
+          }
         }
       }, index * 2000);
       timer.unref?.();

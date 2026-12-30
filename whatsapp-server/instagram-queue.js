@@ -6,6 +6,7 @@ const { computeBackoffWithJitter } = require("../lib/retry");
 
 const DAILY_INSTAGRAM_FOLLOW_LIMIT = 30;
 const MAX_ATTEMPTS = 3;
+const MAX_ACTIVE_IG_JOBS_PER_USER = Math.max(5, Number(process.env.IG_MAX_QUEUED_PER_USER || 30));
 const DEFAULT_FOLLOW_DELAY_MIN_MS = 45_000;
 const DEFAULT_FOLLOW_DELAY_MAX_MS = 75_000;
 
@@ -144,15 +145,46 @@ async function enqueueInstagramFollowJobMongo(mongoDb, {
     const active = await jobsCol.findOne({ _id: ownedLead.instagramJobId });
     if (active && ["queued", "running", "retrying"].includes(active.status)) {
       const currentCount = account.instagramFollowDay === day ? Number(account.instagramFollowCount ?? 0) : 0;
+      const activeUserJobs = typeof jobsCol.countDocuments === "function"
+        ? await jobsCol.countDocuments({ userId, status: { $in: ["queued", "running", "retrying"] } })
+        : 1;
+      const queuePosition = Math.max(1, activeUserJobs);
+      const delaySec = Math.max(15, Math.ceil(resolveFollowDelayMs(process.env, () => 0.5) / 1000));
       return {
         jobId: active.id || active._id,
         status: active.status,
+        queued: ["queued", "retrying"].includes(active.status),
         attemptCount: active.attemptCount || 0,
         reused: true,
         usedToday: currentCount,
         dailyLimit,
+        queuePosition,
+        queuedCount: queuePosition,
+        maxActivePerUser: MAX_ACTIVE_IG_JOBS_PER_USER,
+        estimatedWaitSec: queuePosition * delaySec,
+        message: `Queued (#${queuePosition} in your Instagram follow queue, est. ~${queuePosition * delaySec}s).`,
       };
     }
+  }
+
+  const activeStatuses = ["queued", "running", "retrying"];
+  const activeUserJobs = typeof jobsCol.countDocuments === "function"
+    ? await jobsCol.countDocuments({
+      userId,
+      status: { $in: activeStatuses },
+      _id: { $ne: jobId },
+    })
+    : 0;
+  if (activeUserJobs >= MAX_ACTIVE_IG_JOBS_PER_USER) {
+    const error = queueError(
+      `Your Instagram follow queue already has ${activeUserJobs} pending leads (max ${MAX_ACTIVE_IG_JOBS_PER_USER}). Wait for the current queue to progress before adding more.`,
+      429,
+      "USER_QUEUE_FULL",
+    );
+    error.retryAfterSec = 30;
+    error.queueCount = activeUserJobs;
+    error.maxActivePerUser = MAX_ACTIVE_IG_JOBS_PER_USER;
+    throw error;
   }
 
   const updatedAccount = await walletCol.findOneAndUpdate(
@@ -247,14 +279,22 @@ async function enqueueInstagramFollowJobMongo(mongoDb, {
     { upsert: true },
   );
 
+  const queuePosition = activeUserJobs + 1;
+  const delaySec = Math.max(15, Math.ceil(resolveFollowDelayMs(process.env, () => 0.5) / 1000));
   return {
     jobId,
     status: "queued",
+    queued: true,
     attemptCount: 0,
     reused: false,
     usedToday: Number(updatedAccount.instagramFollowCount ?? 1),
     dailyLimit,
+    queuePosition,
+    queuedCount: queuePosition,
+    maxActivePerUser: MAX_ACTIVE_IG_JOBS_PER_USER,
+    estimatedWaitSec: queuePosition * delaySec,
     scheduledFor: nextAttemptAt.toISOString(),
+    message: `Queued (#${queuePosition} in your Instagram follow queue, est. ~${queuePosition * delaySec}s).`,
   };
 }
 
@@ -395,10 +435,12 @@ async function enqueueInstagramFollowJob(db, {
     return {
       jobId,
       status: "queued",
+      queued: true,
       attemptCount: 0,
       reused: false,
       usedToday: currentCount + 1,
       dailyLimit,
+      maxActivePerUser: MAX_ACTIVE_IG_JOBS_PER_USER,
       scheduledFor: nextAttemptAt.toISOString(),
     };
   });
@@ -934,6 +976,7 @@ async function retryOrFailInstagramFollowJob(
 module.exports = {
   DAILY_INSTAGRAM_FOLLOW_LIMIT,
   MAX_ATTEMPTS,
+  MAX_ACTIVE_IG_JOBS_PER_USER,
   claimNextInstagramFollowJob,
   completeInstagramFollowJob,
   enqueueInstagramFollowJob,

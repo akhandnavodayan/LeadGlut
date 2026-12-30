@@ -70,16 +70,21 @@ async function handleGet(request: NextRequest) {
     }
 
     if (!upstream.ok) {
+      const retryAfter = upstream.headers.get("retry-after");
       return NextResponse.json(
         {
           error:
             typeof payload.error === "string" && payload.error.trim()
               ? payload.error
               : "WhatsApp status could not be loaded.",
+          ...(typeof payload.code === "string" ? { code: payload.code } : {}),
         },
         {
           status: upstream.status >= 400 && upstream.status < 600 ? upstream.status : 503,
-          headers: { "Cache-Control": "no-store" },
+          headers: {
+            "Cache-Control": "no-store",
+            ...(upstream.status === 429 && retryAfter ? { "Retry-After": retryAfter } : {}),
+          },
         },
       );
     }

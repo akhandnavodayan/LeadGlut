@@ -17,6 +17,7 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { acquireUserChannelSlot } from "../../../../lib/user-concurrency";
 import { withApiRoute } from "../../../../lib/api-route";
 import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 import { traceFetch } from "../../../../lib/telemetry";
@@ -24,6 +25,12 @@ import { traceFetch } from "../../../../lib/telemetry";
 type WorkerWhatsAppResponse = {
   jobId?: string;
   status?: string;
+  queued?: boolean;
+  queuePosition?: number;
+  queuedCount?: number;
+  maxActivePerUser?: number;
+  estimatedWaitSec?: number;
+  message?: string;
   attemptCount?: number;
   reused?: boolean;
   finishedAt?: string | null;
@@ -33,6 +40,9 @@ type WorkerWhatsAppResponse = {
 
 type BatchWhatsAppResult = BatchExecutionItemResult & {
   jobId?: string | null;
+  queued?: boolean;
+  queuePosition?: number;
+  estimatedWaitSec?: number;
   jobStatus?: string;
   reused?: boolean;
 };
@@ -65,9 +75,13 @@ async function serviceRequest(url: string, apiKey: string, init: RequestInit) {
   const result = (await response.json().catch(() => ({}))) as WorkerWhatsAppResponse;
   if (!response.ok) {
     const error = new Error(result.error || "WhatsApp job could not be queued.");
+    const retryAfter = Number(response.headers.get("retry-after"));
     Object.assign(error, {
       status: response.status,
       ...(result.code ? { code: result.code } : {}),
+      ...(response.status === 429 && Number.isFinite(retryAfter) && retryAfter > 0
+        ? { retryAfterSec: retryAfter }
+        : {}),
     });
     throw error;
   }
@@ -180,7 +194,25 @@ async function handlePost(request: NextRequest) {
     const ownerUid = workspace.workspaceOwnerUid;
     const isTelecaller = workspace.isSubAccount && workspace.role === "telecaller";
 
-    if (Array.isArray(body.items)) {
+    const channelSlot = acquireUserChannelSlot(ownerUid, "whatsapp", 1);
+    if (!channelSlot.acquired) {
+      return NextResponse.json(
+        {
+          error: "Another WhatsApp send request is already in progress for your workspace. Wait a few seconds and retry.",
+          code: "CHANNEL_BUSY",
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(channelSlot.retryAfterSec || 3),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+
+    try {
+      if (Array.isArray(body.items)) {
       const parsedBatch = parseBatchRequestItems<
         Record<string, unknown>,
         { message: string; idempotencyKey: string }
@@ -269,7 +301,10 @@ async function handlePost(request: NextRequest) {
               status: 202,
               jobId: result.jobId || null,
               jobStatus: result.status || "queued",
+              queued: typeof result.queued === "boolean" ? result.queued : true,
               reused: Boolean(result.reused),
+              ...(typeof result.queuePosition === "number" ? { queuePosition: result.queuePosition } : {}),
+              ...(typeof result.estimatedWaitSec === "number" ? { estimatedWaitSec: result.estimatedWaitSec } : {}),
             };
           } catch (error) {
             const resolved = resolveApiError(error, "WhatsApp job could not be queued.", 503);
@@ -317,7 +352,13 @@ async function handlePost(request: NextRequest) {
           ...(queuedCount === 0 && firstFailure?.code ? { code: firstFailure.code } : {}),
           results,
         },
-        { status: httpStatus, headers: { "Cache-Control": "no-store" } },
+        {
+          status: httpStatus,
+          headers: {
+            "Cache-Control": "no-store",
+            ...(httpStatus === 429 ? { "Retry-After": "30" } : {}),
+          },
+        },
       );
     }
 
@@ -361,11 +402,23 @@ async function handlePost(request: NextRequest) {
       idempotencyKey: body.idempotencyKey,
     });
     return NextResponse.json(result, { status: 202 });
+    } finally {
+      channelSlot.release();
+    }
   } catch (error) {
     const resolved = resolveApiError(error, "WhatsApp job could not be queued.", 503);
+    const retryAfterSec = Number((error as { retryAfterSec?: number } | null)?.retryAfterSec);
     return NextResponse.json(
       { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
-      { status: resolved.status },
+      {
+        status: resolved.status,
+        headers: {
+          "Cache-Control": "no-store",
+          ...(resolved.status === 429
+            ? { "Retry-After": String(Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec : 30) }
+            : {}),
+        },
+      },
     );
   }
 }

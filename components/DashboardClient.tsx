@@ -2098,10 +2098,11 @@ export default function DashboardClient({
         const ready = data.state === "ready";
         const recovering =
           data.state === "starting" ||
+          data.state === "queued" ||
           data.state === "reconnecting" ||
           data.status === "connecting";
         setWhatsappState(data.state || "disconnected");
-        setWhatsappError(data.error || "");
+        setWhatsappError(data.state === "queued" ? (data.message || data.error || "") : (data.error || ""));
         setWhatsappConnected(ready);
         setWhatsappLinked(Boolean(data.linked ?? data.sessionExists));
         setWhatsappStatusReady(true);
@@ -3543,22 +3544,37 @@ export default function DashboardClient({
     setWhatsappState("starting");
 
     const applyWaStatus = (data: {
-      state?: "disconnected" | "starting" | "reconnecting" | "qr" | "ready";
+      state?: "disconnected" | "starting" | "queued" | "reconnecting" | "qr" | "ready";
       qrDataUrl?: string | null;
       error?: string | null;
+      queued?: boolean;
+      queuePosition?: number;
+      estimatedWaitSec?: number;
+      message?: string | null;
     }) => {
       if (!active) return;
-      setWhatsappState(data.state || "disconnected");
+      const isQueued = data.state === "queued" || Boolean(data.queued);
+      const nextState = isQueued ? "queued" : (data.state || "disconnected");
+      setWhatsappState(nextState);
       setWhatsappQr(data.qrDataUrl || null);
-      setWhatsappError(data.error || "");
-      if (data.state === "ready") {
+      if (isQueued) {
+        setWhatsappError(
+          data.message ||
+            (typeof data.queuePosition === "number"
+              ? `Queued (#${data.queuePosition} in line${typeof data.estimatedWaitSec === "number" ? `, est. ~${data.estimatedWaitSec}s` : ""}) while an active WhatsApp Web browser slot frees up.`
+              : "Queued for WhatsApp QR linking while active browser slots clear."),
+        );
+      } else {
+        setWhatsappError(data.error || "");
+      }
+      if (nextState === "ready") {
         window.localStorage.setItem("leadglut-whatsapp-connected", "true");
         setWhatsappConnected(true);
         setWhatsappConnecting(false);
         setWhatsappConnectOpen(false);
       } else {
         setWhatsappConnected(false);
-        setWhatsappConnecting(data.state === "starting");
+        setWhatsappConnecting(nextState === "starting" || nextState === "queued");
       }
     };
 
@@ -6488,6 +6504,7 @@ export default function DashboardClient({
                     whatsappConnecting ||
                     !whatsappStatusReady ||
                     whatsappState === "starting" ||
+                    whatsappState === "queued" ||
                     whatsappState === "reconnecting" ||
                     whatsappState === "authenticated"
                   }
@@ -6502,13 +6519,15 @@ export default function DashboardClient({
                       ? "WhatsApp connected"
                       : whatsappConnecting
                         ? "Connecting…"
-                        : whatsappState === "reconnecting"
-                          ? "WhatsApp reconnecting…"
-                          : !whatsappStatusReady ||
-                              whatsappState === "starting" ||
-                              whatsappState === "authenticated"
-                            ? "WhatsApp loading…"
-                            : "Connect WhatsApp"}
+                        : whatsappState === "queued"
+                          ? "WhatsApp queued…"
+                          : whatsappState === "reconnecting"
+                            ? "WhatsApp reconnecting…"
+                            : !whatsappStatusReady ||
+                                whatsappState === "starting" ||
+                                whatsappState === "authenticated"
+                              ? "WhatsApp loading…"
+                              : "Connect WhatsApp"}
                   </span>
                 </button>
                 <button
@@ -10479,13 +10498,15 @@ export default function DashboardClient({
                             >
                               {whatsappConnected
                                 ? "Connected"
-                                : whatsappState === "reconnecting" ||
-                                    whatsappState === "starting" ||
-                                    whatsappState === "authenticated"
-                                  ? "Reconnecting…"
-                                  : whatsappState === "qr"
-                                    ? "Needs QR re-scan"
-                                    : "Not connected"}
+                                : whatsappState === "queued"
+                                  ? "Queued for QR slot"
+                                  : whatsappState === "reconnecting" ||
+                                      whatsappState === "starting" ||
+                                      whatsappState === "authenticated"
+                                    ? "Reconnecting…"
+                                    : whatsappState === "qr"
+                                      ? "Needs QR re-scan"
+                                      : "Not connected"}
                             </span>
                           </div>
                           <p>
@@ -10500,16 +10521,19 @@ export default function DashboardClient({
                             >
                               {whatsappConnected
                                 ? "WhatsApp connected"
-                                : whatsappState === "reconnecting" ||
-                                    whatsappState === "starting" ||
-                                    whatsappState === "authenticated"
-                                  ? "Reconnecting…"
-                                  : "Connect WhatsApp"}{" "}
+                                : whatsappState === "queued"
+                                  ? "Queued for QR…"
+                                  : whatsappState === "reconnecting" ||
+                                      whatsappState === "starting" ||
+                                      whatsappState === "authenticated"
+                                    ? "Reconnecting…"
+                                    : "Connect WhatsApp"}{" "}
                               <span>→</span>
                             </button>
                             {(whatsappConnected ||
                               whatsappLinked ||
                               whatsappState === "starting" ||
+                              whatsappState === "queued" ||
                               whatsappState === "reconnecting" ||
                               whatsappState === "qr" ||
                               Boolean(whatsappError)) && (
@@ -10791,16 +10815,20 @@ export default function DashboardClient({
                       <h2>
                         {whatsappState === "ready"
                           ? "Connected successfully"
-                          : whatsappState === "disconnected" && whatsappError
-                            ? "Connection failed"
-                            : "Scan WhatsApp QR"}
+                          : whatsappState === "queued"
+                            ? "Queued for QR slot"
+                            : whatsappState === "disconnected" && whatsappError
+                              ? "Connection failed"
+                              : "Scan WhatsApp QR"}
                       </h2>
                       <p>
                         {whatsappQr || whatsappState === "qr"
                           ? "WhatsApp on your phone → Linked devices → Link a device, then scan this live WhatsApp QR."
-                          : whatsappState === "disconnected" && whatsappError
-                            ? whatsappError
-                            : "Starting WhatsApp Web session. The real QR will appear here in a moment."}
+                          : whatsappState === "queued"
+                            ? whatsappError || "You are queued for a WhatsApp Web browser slot. Your QR will appear automatically."
+                            : whatsappState === "disconnected" && whatsappError
+                              ? whatsappError
+                              : "Starting WhatsApp Web session. The real QR will appear here in a moment."}
                       </p>
                       {whatsappQr ? (
                         <div className="qr-shell">
@@ -10815,9 +10843,11 @@ export default function DashboardClient({
                         </div>
                       ) : (
                         <div className="qr-loading">
-                          {whatsappState === "starting"
-                            ? "Starting secure WhatsApp session…"
-                            : whatsappError || "Waiting for WhatsApp QR…"}
+                          {whatsappState === "queued"
+                            ? whatsappError || "Queued for WhatsApp Web slot…"
+                            : whatsappState === "starting"
+                              ? "Starting secure WhatsApp session…"
+                              : whatsappError || "Waiting for WhatsApp QR…"}
                         </div>
                       )}
                       {whatsappState === "disconnected" && whatsappError && (

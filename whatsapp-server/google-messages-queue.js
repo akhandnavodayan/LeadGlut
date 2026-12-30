@@ -7,6 +7,7 @@ const { DAILY_GOOGLE_MESSAGES_LIMIT } = require("./google-messages-service");
 
 const MAX_ATTEMPTS = 3;
 const DEFAULT_SMS_DELAY_MS = 12_000;
+const MAX_ACTIVE_SMS_JOBS_PER_USER = Math.max(10, Number(process.env.SMS_MAX_QUEUED_PER_USER || 100));
 
 function asDate(value) {
   if (value?.toDate) return value.toDate();
@@ -120,16 +121,47 @@ async function enqueueGoogleMessagesJob(
     const active = await jobsCol.findOne({ _id: ownedLead.smsJobId });
     if (active && ["queued", "running", "retrying", "sending"].includes(active.status)) {
       const usedToday = account?.smsDay === day ? Number(account.smsCount ?? 0) : 0;
+      const activeUserJobs = typeof jobsCol.countDocuments === "function"
+        ? await jobsCol.countDocuments({ userId, status: { $in: ["queued", "running", "retrying", "sending"] } })
+        : 1;
+      const queuePosition = Math.max(1, activeUserJobs);
+      const delaySec = Math.max(5, Math.ceil(resolveSmsDelayMs() / 1000));
       return {
         jobId: active.id || active._id,
         status: active.status,
+        queued: ["queued", "retrying"].includes(active.status),
         attemptCount: active.attemptCount || 0,
         reused: true,
         usedToday,
         dailyLimit,
         remainingToday: Math.max(0, dailyLimit - usedToday),
+        queuePosition,
+        queuedCount: queuePosition,
+        maxActivePerUser: MAX_ACTIVE_SMS_JOBS_PER_USER,
+        estimatedWaitSec: queuePosition * delaySec,
+        message: `Queued (#${queuePosition} in your SMS send queue, est. ~${queuePosition * delaySec}s).`,
       };
     }
+  }
+
+  const activeStatuses = ["queued", "running", "retrying", "sending"];
+  const activeUserJobs = typeof jobsCol.countDocuments === "function"
+    ? await jobsCol.countDocuments({
+      userId,
+      status: { $in: activeStatuses },
+      _id: { $ne: jobId },
+    })
+    : 0;
+  if (activeUserJobs >= MAX_ACTIVE_SMS_JOBS_PER_USER) {
+    const error = queueError(
+      `Your SMS queue already has ${activeUserJobs} pending messages (max ${MAX_ACTIVE_SMS_JOBS_PER_USER}). Wait for the current batch to finish before adding more.`,
+      429,
+      "USER_QUEUE_FULL",
+    );
+    error.retryAfterSec = 30;
+    error.queueCount = activeUserJobs;
+    error.maxActivePerUser = MAX_ACTIVE_SMS_JOBS_PER_USER;
+    throw error;
   }
 
   // Upsert wallet account cleanly if needed so daily SIM SMS quota counter always succeeds
@@ -231,15 +263,23 @@ async function enqueueGoogleMessagesJob(
     { upsert: true },
   );
 
+  const queuePosition = activeUserJobs + 1;
+  const delaySec = Math.max(5, Math.ceil(resolveSmsDelayMs() / 1000));
   return {
     jobId,
     status: "queued",
+    queued: true,
     attemptCount: 0,
     reused: false,
     usedToday,
     dailyLimit,
     remainingToday: Math.max(0, dailyLimit - usedToday),
+    queuePosition,
+    queuedCount: queuePosition,
+    maxActivePerUser: MAX_ACTIVE_SMS_JOBS_PER_USER,
+    estimatedWaitSec: queuePosition * delaySec,
     scheduledFor: nextAttemptAt.toISOString(),
+    message: `Queued (#${queuePosition} in your SMS send queue, est. ~${queuePosition * delaySec}s).`,
   };
 }
 
@@ -529,6 +569,7 @@ async function retryOrFailGoogleMessagesJob(mongoDb, job, error, { retryable = t
 module.exports = {
   DAILY_GOOGLE_MESSAGES_LIMIT,
   MAX_ATTEMPTS,
+  MAX_ACTIVE_SMS_JOBS_PER_USER,
   claimNextGoogleMessagesJob,
   completeGoogleMessagesJob,
   enqueueGoogleMessagesJob,

@@ -29,6 +29,7 @@ import {
 } from "../../../../lib/sms-integration";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 import { getOrLoadCached, invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { acquireUserChannelSlot } from "../../../../lib/user-concurrency";
 import { withApiRoute } from "../../../../lib/api-route";
 import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 
@@ -47,6 +48,10 @@ type SmsDispatchOutcome = {
   usedToday?: number;
   dailyLimit?: number;
   remainingToday?: number;
+  queuePosition?: number;
+  queuedCount?: number;
+  maxActivePerUser?: number;
+  estimatedWaitSec?: number;
   scheduledFor?: string | null;
   reused?: boolean;
   to: string;
@@ -63,12 +68,15 @@ type BatchSmsResult = BatchExecutionItemResult & {
   usedToday?: number;
   dailyLimit?: number;
   remainingToday?: number;
+  queuePosition?: number;
+  estimatedWaitSec?: number;
   reused?: boolean;
 };
 
 const FATAL_SMS_CODES = new Set([
   "GOOGLE_MESSAGES_NOT_CONNECTED",
   "DAILY_SMS_LIMIT_REACHED",
+  "USER_QUEUE_FULL",
   "SMS_NOT_CONFIGURED",
   "WORKER_NOT_CONFIGURED",
   "WORKER_UNAVAILABLE",
@@ -189,6 +197,12 @@ async function dispatchSingleSmsLead(params: {
     const workerResult = (await workerRes.json().catch(() => ({}))) as {
       jobId?: string;
       status?: string;
+      queued?: boolean;
+      queuePosition?: number;
+      queuedCount?: number;
+      maxActivePerUser?: number;
+      estimatedWaitSec?: number;
+      message?: string;
       reused?: boolean;
       usedToday?: number;
       dailyLimit?: number;
@@ -198,11 +212,16 @@ async function dispatchSingleSmsLead(params: {
       code?: string;
     };
     if (!workerRes.ok) {
-      throw new ClientIntegrationError(
+      const err = new ClientIntegrationError(
         workerResult.error || "Google Messages SMS could not be queued.",
         workerRes.status,
         workerResult.code,
       );
+      const retryAfter = Number(workerRes.headers.get("retry-after"));
+      if (workerRes.status === 429 && Number.isFinite(retryAfter) && retryAfter > 0) {
+        Object.assign(err, { retryAfterSec: retryAfter });
+      }
+      throw err;
     }
 
     await recordOutreachEvent(db, {
@@ -231,9 +250,15 @@ async function dispatchSingleSmsLead(params: {
       usedToday: workerResult.usedToday ?? 0,
       dailyLimit: workerResult.dailyLimit ?? DAILY_GOOGLE_MESSAGES_LIMIT,
       remainingToday: workerResult.remainingToday ?? DAILY_GOOGLE_MESSAGES_LIMIT,
+      ...(typeof workerResult.queuePosition === "number" ? { queuePosition: workerResult.queuePosition } : {}),
+      ...(typeof workerResult.queuedCount === "number" ? { queuedCount: workerResult.queuedCount } : {}),
+      ...(typeof workerResult.maxActivePerUser === "number" ? { maxActivePerUser: workerResult.maxActivePerUser } : {}),
+      ...(typeof workerResult.estimatedWaitSec === "number" ? { estimatedWaitSec: workerResult.estimatedWaitSec } : {}),
       scheduledFor: workerResult.scheduledFor || null,
       to: recipient,
-      message: `SMS queued via Google Messages (${workerResult.usedToday ?? 0}/${workerResult.dailyLimit ?? DAILY_GOOGLE_MESSAGES_LIMIT} today) · sends through your mobile SIM with natural delay.`,
+      message:
+        workerResult.message ||
+        `SMS queued via Google Messages (${workerResult.usedToday ?? 0}/${workerResult.dailyLimit ?? DAILY_GOOGLE_MESSAGES_LIMIT} today) · sends through your mobile SIM with natural delay.`,
     };
   }
 
@@ -401,7 +426,25 @@ async function handlePost(request: NextRequest) {
     const isTelecaller = workspace.isSubAccount && workspace.role === "telecaller";
     const { smsConfig, encryptedSecret, useGoogleMessages } = await resolveSmsSenderContext(db, ownerUid);
 
-    if (Array.isArray(body.items)) {
+    const channelSlot = acquireUserChannelSlot(ownerUid, "sms", 1);
+    if (!channelSlot.acquired) {
+      return NextResponse.json(
+        {
+          error: "Another SMS send request is already in progress for your workspace. Wait a few seconds and retry.",
+          code: "CHANNEL_BUSY",
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(channelSlot.retryAfterSec || 3),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+
+    try {
+      if (Array.isArray(body.items)) {
       const parsedBatch = parseBatchRequestItems<
         Record<string, unknown>,
         { rawPhone?: string; text: string; idempotencyKey?: unknown }
@@ -492,6 +535,8 @@ async function handlePost(request: NextRequest) {
               ...(typeof outcome.usedToday === "number" ? { usedToday: outcome.usedToday } : {}),
               ...(typeof outcome.dailyLimit === "number" ? { dailyLimit: outcome.dailyLimit } : {}),
               ...(typeof outcome.remainingToday === "number" ? { remainingToday: outcome.remainingToday } : {}),
+              ...(typeof outcome.queuePosition === "number" ? { queuePosition: outcome.queuePosition } : {}),
+              ...(typeof outcome.estimatedWaitSec === "number" ? { estimatedWaitSec: outcome.estimatedWaitSec } : {}),
               ...(typeof outcome.reused === "boolean" ? { reused: outcome.reused } : {}),
             };
           } catch (error) {
@@ -564,7 +609,13 @@ async function handlePost(request: NextRequest) {
           ...(queuedCount + sentCount === 0 && firstFailure?.code ? { code: firstFailure.code } : {}),
           results,
         },
-        { status: httpStatus, headers: { "Cache-Control": "no-store" } },
+        {
+          status: httpStatus,
+          headers: {
+            "Cache-Control": "no-store",
+            ...(httpStatus === 429 ? { "Retry-After": "30" } : {}),
+          },
+        },
       );
     }
 
@@ -602,17 +653,38 @@ async function handlePost(request: NextRequest) {
       outcome,
       { status: outcome.queued ? 202 : 200, headers: { "Cache-Control": "no-store" } },
     );
+    } finally {
+      channelSlot.release();
+    }
   } catch (error) {
     if (error instanceof ClientIntegrationError) {
+      const retryAfterSec = Number((error as { retryAfterSec?: number }).retryAfterSec);
       return NextResponse.json(
         { error: error.message, code: error.code },
-        { status: error.status, headers: { "Cache-Control": "no-store" } },
+        {
+          status: error.status,
+          headers: {
+            "Cache-Control": "no-store",
+            ...(error.status === 429
+              ? { "Retry-After": String(Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec : 30) }
+              : {}),
+          },
+        },
       );
     }
     const resolved = resolveApiError(error, "SMS could not be sent.");
+    const retryAfterSec = Number((error as { retryAfterSec?: number } | null)?.retryAfterSec);
     return NextResponse.json(
       { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
-      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+      {
+        status: resolved.status,
+        headers: {
+          "Cache-Control": "no-store",
+          ...(resolved.status === 429
+            ? { "Retry-After": String(Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec : 30) }
+            : {}),
+        },
+      },
     );
   }
 }

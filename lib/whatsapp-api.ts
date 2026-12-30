@@ -4,9 +4,14 @@ import { retryIdempotent } from "./retry";
 
 export type WhatsAppStatus = {
   status?: "disconnected" | "connecting" | "connected";
-  state?: "disconnected" | "starting" | "reconnecting" | "qr" | "ready";
+  state?: "disconnected" | "starting" | "queued" | "reconnecting" | "qr" | "ready";
   sessionExists?: boolean;
   linked?: boolean;
+  queued?: boolean;
+  queuePosition?: number;
+  queueLength?: number;
+  estimatedWaitSec?: number;
+  message?: string | null;
   phoneNumber?: string | null;
   qrDataUrl?: string | null;
   error?: string | null;

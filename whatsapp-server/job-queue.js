@@ -5,6 +5,7 @@ const { enqueueDeadLetterJob } = require("../lib/dead-letter-queue");
 const { computeBackoffWithJitter } = require("../lib/retry");
 
 const MAX_ATTEMPTS = 5;
+const MAX_ACTIVE_WA_JOBS_PER_USER = Math.max(5, Number(process.env.WA_MAX_QUEUED_PER_USER || 25));
 
 function asDate(value) {
   if (value?.toDate) return value.toDate();
@@ -122,10 +123,28 @@ async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idemp
       return {
         jobId: active.id || active._id,
         status: active.status,
+        queued: true,
         attemptCount: active.attemptCount || 0,
         reused: true,
+        maxActivePerUser: MAX_ACTIVE_WA_JOBS_PER_USER,
+        message: "Already queued in your WhatsApp send queue.",
       };
     }
+  }
+
+  const activeUserJobs = typeof jobsCol.countDocuments === "function"
+    ? await jobsCol.countDocuments({ userId, status: { $in: ["queued", "retrying", "running", "sending"] } }).catch(() => 0)
+    : 0;
+  if (activeUserJobs >= MAX_ACTIVE_WA_JOBS_PER_USER) {
+    const err = new Error(
+      `You already have ${activeUserJobs} WhatsApp messages queued (max ${MAX_ACTIVE_WA_JOBS_PER_USER} active per user). Wait a moment before adding more.`,
+    );
+    err.status = 429;
+    err.code = "USER_QUEUE_FULL";
+    err.retryAfterSec = 30;
+    err.queueCount = activeUserJobs;
+    err.maxActivePerUser = MAX_ACTIVE_WA_JOBS_PER_USER;
+    throw err;
   }
 
   const number = normalizeNumber(String(ownedLead.phone || ""));
@@ -222,7 +241,19 @@ async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idemp
     { upsert: true },
   );
 
-  return { jobId, status: "queued", attemptCount: 0, reused: false };
+  const queuePosition = activeUserJobs + 1;
+  return {
+    jobId,
+    status: "queued",
+    queued: true,
+    attemptCount: 0,
+    reused: false,
+    queuePosition,
+    queuedCount: queuePosition,
+    maxActivePerUser: MAX_ACTIVE_WA_JOBS_PER_USER,
+    estimatedWaitSec: queuePosition * 8,
+    message: `Queued (#${queuePosition} in your WhatsApp send queue, est. ~${queuePosition * 8}s).`,
+  };
 }
 
 async function claimNextWhatsAppJobMongo(mongoDb, workerId, now = new Date(), leaseMs = 120000, skipUserIds = null) {
@@ -586,6 +617,7 @@ async function retryWhatsAppJob(db, job, error, { retryable = true, deliveryStar
 
 module.exports = {
   MAX_ATTEMPTS,
+  MAX_ACTIVE_WA_JOBS_PER_USER,
   claimNextWhatsAppJob,
   completeWhatsAppJob,
   enqueueWhatsAppJobMongo,

@@ -15,6 +15,7 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 import { normalizeInstagramHandle } from "../../../../lib/client-email";
 import { getOrLoadCached, invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { acquireUserChannelSlot } from "../../../../lib/user-concurrency";
 import { withApiRoute } from "../../../../lib/api-route";
 import { InstagramFollowSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 import { traceFetch } from "../../../../lib/telemetry";
@@ -56,6 +57,12 @@ async function workerRequest(url: string, apiKey: string, init: RequestInit) {
     leadId?: string;
     targetHandle?: string;
     status?: string;
+    queued?: boolean;
+    queuePosition?: number;
+    queuedCount?: number;
+    maxActivePerUser?: number;
+    estimatedWaitSec?: number;
+    message?: string;
     followState?: string | null;
     attemptCount?: number;
     reused?: boolean;
@@ -69,7 +76,14 @@ async function workerRequest(url: string, apiKey: string, init: RequestInit) {
   };
   if (!response.ok) {
     const error = new Error(result.error || "Instagram follow request failed.");
-    Object.assign(error, { status: response.status, ...(result.code ? { code: result.code } : {}) });
+    const retryAfter = Number(response.headers.get("retry-after"));
+    Object.assign(error, {
+      status: response.status,
+      ...(result.code ? { code: result.code } : {}),
+      ...(response.status === 429 && Number.isFinite(retryAfter) && retryAfter > 0
+        ? { retryAfterSec: retryAfter }
+        : {}),
+    });
     throw error;
   }
   return result;
@@ -274,75 +288,105 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json({ error: "A purchased lead is required." }, { status: 400 });
     }
 
-    const [ownership, integrations] = await Promise.all([
-      checkLeadOwnershipWithFallback(db, user.uid, leadId),
-      loadUserIntegrations(db, user.uid),
-    ]);
-
-    const savedData = ownership.savedData;
-    const leadData = ownership.leadData;
-    if (!ownership.owned) {
-      if (ownership.quotaDegraded) {
-        return NextResponse.json(
-          { error: "Lead verification is temporarily busy. Retry in a moment.", code: "QUOTA_EXCEEDED" },
-          { status: 503, headers: { "Cache-Control": "no-store" } },
-        );
-      }
-      return NextResponse.json(
-        { error: "Unlock this lead into Saved leads before following on Instagram." },
-        { status: 403 },
-      );
-    }
-
-    const instagram = integrations.instagram;
-    if (!instagram || instagram.connected !== true || instagram.loginVerified === false) {
+    const channelSlot = acquireUserChannelSlot(user.uid, "instagram", 1);
+    if (!channelSlot.acquired) {
       return NextResponse.json(
         {
-          error: "Connect your Instagram ID and password in Settings → Integrations before following leads.",
-          code: "INSTAGRAM_NOT_CONNECTED",
+          error: "Another Instagram follow request is already in progress for your workspace. Wait a few seconds and retry.",
+          code: "CHANNEL_BUSY",
         },
-        { status: 409 },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(channelSlot.retryAfterSec || 3),
+            "Cache-Control": "no-store",
+          },
+        },
       );
     }
 
-    const rawInstagramTarget = savedData?.instagram || leadData?.instagram || "";
-    const normalizedTarget = normalizeInstagramHandle(rawInstagramTarget);
+    try {
+      const [ownership, integrations] = await Promise.all([
+        checkLeadOwnershipWithFallback(db, user.uid, leadId),
+        loadUserIntegrations(db, user.uid),
+      ]);
 
-    const { url, apiKey } = outreachWorkerService();
-    const result = await workerRequest(`${url}/api/instagram/follow`, apiKey, {
-      method: "POST",
-      body: JSON.stringify({
-        userId: user.uid,
+      const savedData = ownership.savedData;
+      const leadData = ownership.leadData;
+      if (!ownership.owned) {
+        if (ownership.quotaDegraded) {
+          return NextResponse.json(
+            { error: "Lead verification is temporarily busy. Retry in a moment.", code: "QUOTA_EXCEEDED" },
+            { status: 503, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+        return NextResponse.json(
+          { error: "Unlock this lead into Saved leads before following on Instagram." },
+          { status: 403 },
+        );
+      }
+
+      const instagram = integrations.instagram;
+      if (!instagram || instagram.connected !== true || instagram.loginVerified === false) {
+        return NextResponse.json(
+          {
+            error: "Connect your Instagram ID and password in Settings → Integrations before following leads.",
+            code: "INSTAGRAM_NOT_CONNECTED",
+          },
+          { status: 409 },
+        );
+      }
+
+      const rawInstagramTarget = savedData?.instagram || leadData?.instagram || "";
+      const normalizedTarget = normalizeInstagramHandle(rawInstagramTarget);
+
+      const { url, apiKey } = outreachWorkerService();
+      const result = await workerRequest(`${url}/api/instagram/follow`, apiKey, {
+        method: "POST",
+        body: JSON.stringify({
+          userId: user.uid,
+          leadId,
+          target: normalizedTarget.handle,
+          idempotencyKey,
+        }),
+      });
+
+      await recordOutreachEvent(db, {
+        uid: user.uid,
         leadId,
-        target: normalizedTarget.handle,
-        idempotencyKey,
-      }),
-    });
+        channel: "instagram",
+        status: result.status || "queued",
+        recipient: `@${normalizedTarget.handle}`,
+        provider: "instagram",
+        jobId: result.jobId || null,
+        savedFields: {
+          instagramStatus: result.status || "queued",
+          instagramJobId: result.jobId || null,
+          instagramTargetHandle: normalizedTarget.handle,
+          instagramInProgress: result.status !== "complete",
+        },
+      }).catch(() => undefined);
+      invalidateCachePrefix(`ig-count:${user.uid}`);
+      invalidateCachePrefix(`outreach:queue:${user.uid}`);
 
-    await recordOutreachEvent(db, {
-      uid: user.uid,
-      leadId,
-      channel: "instagram",
-      status: result.status || "queued",
-      recipient: `@${normalizedTarget.handle}`,
-      provider: "instagram",
-      jobId: result.jobId || null,
-      savedFields: {
-        instagramStatus: result.status || "queued",
-        instagramJobId: result.jobId || null,
-        instagramTargetHandle: normalizedTarget.handle,
-        instagramInProgress: result.status !== "complete",
-      },
-    }).catch(() => undefined);
-    invalidateCachePrefix(`ig-count:${user.uid}`);
-    invalidateCachePrefix(`outreach:queue:${user.uid}`);
-
-    return NextResponse.json(result, { status: 202, headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json(result, { status: 202, headers: { "Cache-Control": "no-store" } });
+    } finally {
+      channelSlot.release();
+    }
   } catch (error) {
     const resolved = resolveApiError(error, "Instagram follow job could not be queued.", 503);
+    const retryAfterSec = Number((error as { retryAfterSec?: number } | null)?.retryAfterSec);
     return NextResponse.json(
       { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
-      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+      {
+        status: resolved.status,
+        headers: {
+          "Cache-Control": "no-store",
+          ...(resolved.status === 429
+            ? { "Retry-After": String(Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec : 30) }
+            : {}),
+        },
+      },
     );
   }
 }
