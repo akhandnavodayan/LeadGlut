@@ -4789,100 +4789,120 @@ export default function DashboardClient({
 
     let active = true;
     let polling = false;
+    let retryBlockedUntilMs = 0;
     const poll = async () => {
-      if (polling) return;
+      if (polling || (typeof document !== "undefined" && document.hidden)) return;
+      if (Date.now() < retryBlockedUntilMs) return;
       polling = true;
       try {
         const user = auth.currentUser;
         if (!user) return;
         const token = await user.getIdToken();
-        let refreshSummary = false;
-        for (const lead of pendingFollows) {
-          if (!active || !lead?.id || !lead.instagramJobId) return;
-          try {
-            const response = await fetchWithTimeout(
-              `/api/instagram/follow?jobId=${encodeURIComponent(lead.instagramJobId)}`,
-              {
-                headers: { Authorization: `Bearer ${token}` },
-                cache: "no-store",
-              },
-              8000,
-            );
-            if (response.status === 404) {
-              await refreshWorkspaceLeads(token);
-              continue;
-            }
-            const parsed = await readApiJson<{
-              status?: string;
-              followState?: string | null;
-              finishedAt?: string | null;
-            }>(response);
-            const result = parsed.data;
-            if (!parsed.ok) continue;
+        const jobIds = Array.from(
+          new Set(
+            pendingFollows
+              .map((lead) => lead.instagramJobId)
+              .filter((id): id is string => Boolean(id)),
+          ),
+        ).slice(0, 40);
+        if (!jobIds.length) return;
 
-            if (result.status === "complete") {
-              refreshSummary = true;
-              const finalStatus =
-                result.followState === "requested" ? "requested" : "followed";
-              setSavedLeads((current) =>
-                current.map((savedLead) =>
-                  savedLead?.id === lead.id
-                    ? {
-                        ...savedLead,
-                        instagramFollowedAt: result.finishedAt
-                          ? new Date(result.finishedAt)
-                          : new Date(),
-                        instagramStatus: finalStatus,
-                        instagramInProgress: false,
-                        instagramError: null,
-                      }
-                    : savedLead,
-                ),
-              );
-              showToast(
-                finalStatus === "requested"
-                  ? `Instagram follow requested for ${lead.name}.`
-                  : `Followed ${lead.name} on Instagram.`,
-              );
-            } else if (result.status === "failed") {
-              refreshSummary = true;
-              setSavedLeads((current) =>
-                current.map((savedLead) =>
-                  savedLead?.id === lead.id
-                    ? {
-                        ...savedLead,
-                        instagramJobId: null,
-                        instagramStatus: "failed",
-                        instagramInProgress: false,
-                        instagramError: result.error || null,
-                      }
-                    : savedLead,
-                ),
-              );
-              if (result.error) {
-                setPaymentError(result.error);
-              }
-            } else if (
-              result.status &&
-              ACTIVE_FOLLOW_STATUSES.has(result.status) &&
-              result.status !== lead.instagramStatus
-            ) {
-              setSavedLeads((current) =>
-                current.map((savedLead) =>
-                  savedLead?.id === lead.id
-                    ? {
-                        ...savedLead,
-                        instagramStatus: result.status,
-                        instagramInProgress: true,
-                      }
-                    : savedLead,
-                ),
-              );
+        const batchResponse = await fetchWithTimeout(
+          `/api/instagram/follow?jobIds=${encodeURIComponent(jobIds.join(","))}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: "no-store",
+          },
+          10_000,
+        );
+        if (batchResponse.status === 429) {
+          const retryAfterSec = Math.max(5, Number(batchResponse.headers.get("Retry-After") || "15") || 15);
+          retryBlockedUntilMs = Date.now() + retryAfterSec * 1000;
+          return;
+        }
+        const batchParsed = await readApiJson<{
+          jobs?: Array<{
+            jobId?: string;
+            leadId?: string;
+            status?: string;
+            followState?: string | null;
+            finishedAt?: string | null;
+            error?: string | null;
+          }>;
+        }>(batchResponse);
+        if (!batchParsed.ok || !active) return;
+
+        const jobsById = new Map(
+          (batchParsed.data.jobs || [])
+            .filter((item) => item?.jobId)
+            .map((item) => [String(item.jobId), item]),
+        );
+
+        let refreshSummary = false;
+        const updatesByLeadId = new Map<string, Partial<Lead>>();
+        const completedToasts: string[] = [];
+        let firstError = "";
+
+        for (const lead of pendingFollows) {
+          if (!lead?.id || !lead.instagramJobId) continue;
+          const result = jobsById.get(lead.instagramJobId);
+          if (!result) continue;
+
+          if (result.status === "complete") {
+            refreshSummary = true;
+            const finalStatus =
+              result.followState === "requested" ? "requested" : "followed";
+            updatesByLeadId.set(lead.id, {
+              instagramFollowedAt: result.finishedAt
+                ? new Date(result.finishedAt)
+                : new Date(),
+              instagramStatus: finalStatus,
+              instagramInProgress: false,
+              instagramError: null,
+            });
+            completedToasts.push(
+              finalStatus === "requested"
+                ? `Instagram follow requested for ${lead.name}.`
+                : `Followed ${lead.name} on Instagram.`,
+            );
+          } else if (result.status === "failed") {
+            refreshSummary = true;
+            updatesByLeadId.set(lead.id, {
+              instagramJobId: null,
+              instagramStatus: "failed",
+              instagramInProgress: false,
+              instagramError: result.error || null,
+            });
+            if (result.error && !firstError) {
+              firstError = result.error;
             }
-          } catch {
-            // Keep polling active until terminal status is observed.
+          } else if (
+            result.status &&
+            ACTIVE_FOLLOW_STATUSES.has(result.status) &&
+            result.status !== lead.instagramStatus
+          ) {
+            updatesByLeadId.set(lead.id, {
+              instagramStatus: result.status,
+              instagramInProgress: true,
+            });
           }
         }
+
+        if (updatesByLeadId.size > 0 && active) {
+          setSavedLeads((current) =>
+            current.map((savedLead) => {
+              const patch = savedLead?.id ? updatesByLeadId.get(savedLead.id) : undefined;
+              return patch ? { ...savedLead, ...patch } : savedLead;
+            }),
+          );
+          for (const msg of completedToasts.slice(0, 3)) {
+            showToast(msg);
+          }
+          if (firstError) {
+            setPaymentError(firstError);
+          }
+        }
+
         if (refreshSummary && active) {
           const summaryRes = await fetchWithTimeout("/api/instagram/follow?summary=1", {
             headers: { Authorization: `Bearer ${token}` },
@@ -4900,7 +4920,7 @@ export default function DashboardClient({
       }
     };
     void poll();
-    const timer = window.setInterval(() => void poll(), pendingFollows.length > 5 ? 5000 : 3500);
+    const timer = window.setInterval(() => void poll(), pendingFollows.length > 5 ? 8000 : 6000);
     return () => {
       active = false;
       window.clearInterval(timer);

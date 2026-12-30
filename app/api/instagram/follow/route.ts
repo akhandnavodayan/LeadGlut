@@ -77,6 +77,14 @@ async function workerRequest(url: string, apiKey: string, init: RequestInit) {
 async function handleGet(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`instagram-status:${user.uid}`, 180, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Instagram follow status rate limit reached." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
+
     const summaryOnly = request.nextUrl.searchParams.get("summary") === "1";
 
     if (summaryOnly) {
@@ -153,11 +161,56 @@ async function handleGet(request: NextRequest) {
       );
     }
 
-    const rate = enforceRateLimit(`instagram-status:${user.uid}`, 120, 60 * 1000);
-    if (!rate.allowed) {
+    const jobIdsRaw = request.nextUrl.searchParams.get("jobIds");
+    if (jobIdsRaw !== null) {
+      const idList = Array.from(
+        new Set(
+          jobIdsRaw
+            .split(",")
+            .map((v) => v.trim().toLowerCase())
+            .filter((v) => /^[a-f\d]{64}$/.test(v)),
+        ),
+      ).slice(0, 40);
+      if (idList.length === 0) {
+        return NextResponse.json({ jobs: [] }, { headers: { "Cache-Control": "no-store" } });
+      }
+      if (isMongoConfigured()) {
+        const jobsCol = await tryMongoCollection<Record<string, unknown>>("instagram_follow_jobs");
+        if (jobsCol) {
+          const docs = await jobsCol
+            .find({ _id: { $in: idList }, userId: user.uid } as never)
+            .limit(40)
+            .toArray();
+          return NextResponse.json(
+            {
+              jobs: docs.map((doc) => ({
+                jobId: String(doc._id || ""),
+                leadId: String(doc.leadId || ""),
+                status: String(doc.status || ""),
+                followState: typeof doc.followState === "string" ? doc.followState : null,
+                finishedAt: doc.finishedAt ? new Date(doc.finishedAt as string | number | Date).toISOString() : null,
+                error: typeof doc.error === "string" ? doc.error : null,
+              })),
+            },
+            { headers: { "Cache-Control": "no-store" } },
+          );
+        }
+      }
+      const { url, apiKey } = outreachWorkerService();
+      const workerResults = await Promise.all(
+        idList.map((id) =>
+          workerRequest(
+            `${url}/api/instagram/jobs/${encodeURIComponent(id)}?userId=${encodeURIComponent(user.uid)}`,
+            apiKey,
+            { method: "GET" },
+          )
+            .then((res) => ({ jobId: id, ...res }))
+            .catch(() => null),
+        ),
+      );
       return NextResponse.json(
-        { error: "Instagram follow status rate limit reached." },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
+        { jobs: workerResults.filter(Boolean) },
+        { headers: { "Cache-Control": "no-store" } },
       );
     }
 
