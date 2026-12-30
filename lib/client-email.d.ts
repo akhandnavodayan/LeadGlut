@@ -6,6 +6,18 @@ export class ClientIntegrationError extends Error {
 
 export function encryptSecret(plaintext: string, env?: NodeJS.ProcessEnv): string;
 export function decryptSecret(payload: string, env?: NodeJS.ProcessEnv): string;
+export function decryptSecretWithMeta(
+  payload: string,
+  env?: NodeJS.ProcessEnv,
+): {
+  plaintext: string;
+  needsReencryption: boolean;
+  keyId: string | null;
+  format: "v1" | "v2" | null;
+};
+export function resolveEncryptionKeyring(
+  env?: NodeJS.ProcessEnv,
+): Array<{ id: string; key: Buffer }>;
 export function assertPublicSmtpHost(hostname: string): Promise<void>;
 export function normalizeInstagramHandle(value: unknown): {
   handle: string;
