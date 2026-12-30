@@ -139,6 +139,10 @@ const OverviewAnalyticsSection = dynamic(
   () => import("../components/dashboard/OverviewAnalyticsSection").then((m) => m.OverviewAnalyticsSection),
   { ssr: false },
 );
+const CommandPaletteModal = dynamic(
+  () => import("../components/CommandPaletteModal").then((m) => m.CommandPaletteModal),
+  { ssr: false },
+);
 const TwoFactorSettingsCard = dynamic(
   () => import("../components/dashboard/TwoFactorPanels").then((m) => m.TwoFactorSettingsCard),
   { ssr: false },
@@ -553,6 +557,15 @@ export default function DashboardClient({
   const [phonePopupLoginMessage, setPhonePopupLoginMessage] = useState("");
   const [phonePopupLoginPhone, setPhonePopupLoginPhone] = useState("");
   const [phonePopupLoginOtp, setPhonePopupLoginOtp] = useState("");
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem("leadglut-onboarding-skipped") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [phonePopupLoginOtpSent, setPhonePopupLoginOtpSent] = useState(false);
   const [phonePopupLoginOtpSentTo, setPhonePopupLoginOtpSentTo] = useState("");
   const [phonePopupLoginCooldown, setPhonePopupLoginCooldown] = useState(0);
@@ -1612,6 +1625,17 @@ export default function DashboardClient({
     return () => {
       mounted = false;
     };
+  }, []);
+
+  useEffect(() => {
+    const onGlobalKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
   }, []);
 
   useEffect(() => {
@@ -6233,34 +6257,47 @@ export default function DashboardClient({
                         : "Queue"}
                   </span>
                 </button>
-                <ThemeToggleButton className="icon-button macos-control" />
                 <button
-                  className="icon-button macos-control"
+                  type="button"
+                  className="macos-control queue-pill-btn has-tooltip"
+                  aria-label="Open command menu (Cmd+K or Ctrl+K)"
+                  data-tooltip="Quick actions (⌘K / Ctrl+K)"
+                  onClick={() => setCommandPaletteOpen(true)}
+                >
+                  <span>Search ⌘K</span>
+                </button>
+                <ThemeToggleButton className="icon-button macos-control has-tooltip" />
+                <button
+                  className="icon-button macos-control has-tooltip"
                   aria-label="Contact and support"
+                  data-tooltip="Support"
                   title="Contact and support"
                   onClick={openHelp}
                 >
                   <ContactGlyph size={15} />
                 </button>
                 <button
-                  className="icon-button macos-control"
+                  className="icon-button macos-control has-tooltip"
                   aria-label="Enable notifications"
+                  data-tooltip="Notifications"
                   title="Enable notifications"
                   onClick={enablePushNotifications}
                 >
                   <NotificationGlyph size={15} />
                 </button>
                 <button
-                  className="icon-button macos-control"
+                  className="icon-button macos-control has-tooltip"
                   aria-label="Search leads"
+                  data-tooltip="Find leads"
                   title="Search leads"
                   onClick={focusLeadSearch}
                 >
                   <SearchGlyph size={15} />
                 </button>
                 <button
-                  className="avatar macos-control profile-avatar-button"
+                  className="avatar macos-control profile-avatar-button has-tooltip"
                   aria-label="Open profile settings"
+                  data-tooltip="Profile & security"
                   title="Open profile settings"
                   onClick={openProfile}
                 >
@@ -6276,6 +6313,66 @@ export default function DashboardClient({
                     : "dashboard-overview hidden-panel"
                 }
               >
+                {!onboardingDismissed && (
+                  <section className="onboarding-quickcard" aria-label="Getting started guide">
+                    <div className="onboarding-quickcard-head">
+                      <div>
+                        <strong>Quick start — get your first outreach sent</strong>
+                        <p style={{ margin: "2px 0 0", fontSize: 12.5, opacity: 0.78 }}>
+                          Complete these 3 quick steps or skip anytime.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="text-button macos-control"
+                        onClick={() => {
+                          setOnboardingDismissed(true);
+                          try {
+                            window.localStorage.setItem("leadglut-onboarding-skipped", "1");
+                          } catch {
+                            // Ignore storage failure
+                          }
+                        }}
+                      >
+                        Skip onboarding
+                      </button>
+                    </div>
+                    <div className="onboarding-steps-row">
+                      <button
+                        type="button"
+                        className={phoneVerified || balance > 0 ? "onboarding-step-btn done" : "onboarding-step-btn"}
+                        onClick={() => setActiveNav("Wallet")}
+                      >
+                        <span>{phoneVerified || balance > 0 ? "✓" : "1."}</span>
+                        <span>Verify mobile / add wallet credit</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={leads.length > 0 || savedLeads.length > 0 ? "onboarding-step-btn done" : "onboarding-step-btn"}
+                        onClick={() => setActiveNav("Find Leads")}
+                      >
+                        <span>{leads.length > 0 || savedLeads.length > 0 ? "✓" : "2."}</span>
+                        <span>Discover leads by category & city</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={
+                          savedLeads.some((l) => Boolean(l.contactedAt || l.emailedAt || l.smsSentAt))
+                            ? "onboarding-step-btn done"
+                            : "onboarding-step-btn"
+                        }
+                        onClick={() => setActiveNav("Saved Leads")}
+                      >
+                        <span>
+                          {savedLeads.some((l) => Boolean(l.contactedAt || l.emailedAt || l.smsSentAt))
+                            ? "✓"
+                            : "3."}
+                        </span>
+                        <span>Send WhatsApp / SMS / Email outreach</span>
+                      </button>
+                    </div>
+                  </section>
+                )}
                 <div className="stats-grid">
                   <article className="stat-card macos-card">
                     <span className="stat-label">Wallet balance</span>
@@ -11397,6 +11494,22 @@ export default function DashboardClient({
               saving={crmSaving}
               onClose={() => closeCrmModal(true)}
               onSave={saveLeadCrmUpdate}
+            />
+            <CommandPaletteModal
+              open={commandPaletteOpen}
+              onClose={() => setCommandPaletteOpen(false)}
+              commands={[
+                { id: "nav-overview", label: "Go to Overview", group: "Navigate", keywords: "home dashboard", shortcut: "1", onSelect: () => setActiveNav("Overview") },
+                { id: "nav-find", label: "Find new leads", group: "Navigate", keywords: "discover search", shortcut: "2", onSelect: () => setActiveNav("Find Leads") },
+                { id: "nav-saved", label: "Open Saved Leads & CRM", group: "Navigate", keywords: "crm saved pipeline", shortcut: "3", onSelect: () => setActiveNav("Saved Leads") },
+                { id: "nav-outreach", label: "Open Outreach & Templates", group: "Navigate", keywords: "whatsapp sms email", onSelect: () => setActiveNav("Outreach") },
+                { id: "nav-wallet", label: "Open Wallet & Billing", group: "Navigate", keywords: "razorpay topup gst invoice", onSelect: () => setActiveNav("Wallet") },
+                { id: "nav-settings", label: "Open Settings & Passkeys", group: "Navigate", keywords: "security 2fa passkey", onSelect: () => setActiveNav("Settings") },
+                { id: "act-refresh", label: "Refresh workspace leads", group: "Actions", keywords: "sync reload", onSelect: () => void refreshWorkspaceLeads(undefined, true) },
+                { id: "act-queue", label: "Open Outreach Queue Monitor", group: "Actions", keywords: "pause resume jobs", onSelect: () => { setQueueModalOpen(true); void refreshQueueSummary(); } },
+                { id: "act-help", label: "Contact support", group: "Actions", keywords: "help", onSelect: openHelp },
+                { id: "act-signout", label: "Sign out", group: "Account", keywords: "logout", onSelect: () => setSignOutConfirmOpen(true) },
+              ]}
             />
             <OutreachQueueModal
               open={queueModalOpen}
