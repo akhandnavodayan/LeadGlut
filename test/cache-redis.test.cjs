@@ -167,6 +167,45 @@ test("Redis cache sets PX expiration, isolates users, clears stale entries on in
     const healthDown = await pingRedisHealth();
     assert.equal(healthDown.ok, false);
     assert.equal(healthDown.mode, "memory-fallback");
+
+    // 5. Lazy ioredis client starting in status="wait" must await connect() before mget/get/set/ping
+    clearCache();
+    let connectCalls = 0;
+    const lazyRedis = {
+      status: "wait",
+      async connect() {
+        connectCalls += 1;
+        this.status = "ready";
+      },
+      async ping() {
+        if (this.status !== "ready") throw new Error("Stream isn't writeable and enableOfflineQueue options is false");
+        return "PONG";
+      },
+      async mget(...keys) {
+        if (this.status !== "ready") throw new Error("Stream isn't writeable and enableOfflineQueue options is false");
+        return keys.map(() => null);
+      },
+      async get() {
+        if (this.status !== "ready") throw new Error("Stream isn't writeable and enableOfflineQueue options is false");
+        return null;
+      },
+      async set() {
+        if (this.status !== "ready") throw new Error("Stream isn't writeable and enableOfflineQueue options is false");
+        return "OK";
+      },
+      async incr() {
+        if (this.status !== "ready") throw new Error("Stream isn't writeable and enableOfflineQueue options is false");
+        return 1;
+      },
+    };
+    setRedisClientForTest(lazyRedis);
+    const lazyHealth = await pingRedisHealth();
+    assert.equal(lazyHealth.ok, true);
+    assert.equal(lazyHealth.mode, "redis");
+    assert.equal(connectCalls, 1);
+    const lazyVal = await getOrLoadCached("flags:public", 10_000, async () => ({ flags: { ok: true } }));
+    assert.deepEqual(lazyVal, { flags: { ok: true } });
+    assert.equal(connectCalls, 1, "already ready after initial lazy connect");
   } finally {
     setRedisClientForTest(null);
     clearCache();

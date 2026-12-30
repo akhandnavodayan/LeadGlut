@@ -66,7 +66,7 @@ sudo tail -f /var/log/nginx/error.log | grep -E "limiting|upstream|timed out|con
 | **Dynamic DB routes (`leads`, `PATCH` CAS) p95** | `<= 1500 ms` | `1501–2000 ms` (`SLO slowOver2s` warning) | `> 2000 ms` or timeout |
 | **Nginx `502` / `504` responses** | **`0`** | — | **Any `>= 1` `502`/`504`** |
 | **Unexpected HTTP `5xx` / socket errors** | `<= 0.5%` | `0.5%–1.0%` | `> 1.0%` |
-| **Nginx / App `HTTP 429` (rate limits)** | Logged cleanly in dry-run (`error.log`) or returns `Retry-After` on app routes | Expected protective trip from 1 synthetic IP above burst limits (`leadglut_api`: `20r/s` + `burst=40`; `leadglut_auth`: `5r/m` + `burst=10`) | `429` returned on `/api/health/live` or static assets |
+| **Nginx / App `HTTP 429` (rate limits)** | Logged cleanly in dry-run (`error.log`) or returns `Retry-After` on app routes | Expected protective trip from 1 synthetic IP above burst limits (`leadglut_api`: `20r/s` + `burst=40`; `leadglut_auth`: `30r/m` + `burst=20`) | `429` returned on `/api/health/live` or static assets |
 | **`leadglut-staging-web` / `leadglut-web` PM2 RAM** | `< 850 MB` RSS | `850–1050 MB` RSS | `>= 1050 MB` (near `max_memory_restart: 1200M`) or unexpected PM2 restart (`↺` increments) |
 | **`leadglut-whatsapp` PM2 RAM** | `< 1100 MB` RSS, `0` restarts | `1100–1300 MB` | `>= 1300 MB` (`max_memory_restart: 1500M`) or session drop |
 | **VM free RAM (`free -m`)** | `>= 250 MB` available | `180–249 MB` | `< 180 MB` (`queue-scaler.js` throttles discovery concurrency down) |
