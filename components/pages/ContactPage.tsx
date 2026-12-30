@@ -29,6 +29,8 @@ function validateContactForm(form: { name: string; email: string; subject: strin
 
 export function ContactPage() {
   const [form, setForm] = useState({ name: "", email: "", subject: "", message: "" });
+  const [honeypot, setHoneypot] = useState("");
+  const [formLoadedAt, setFormLoadedAt] = useState<number>(() => Date.now());
   const [fieldErrors, setFieldErrors] = useState<ContactFieldErrors>({});
   const [status, setStatus] = useState("");
   const [sending, setSending] = useState(false);
@@ -48,11 +50,17 @@ export function ContactPage() {
       const response = await fetchWithTimeout("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          ...(honeypot ? { _hp: honeypot } : {}),
+          _formLoadedAt: formLoadedAt,
+        }),
       }, 10_000);
       const parsed = await readApiJson(response);
       if (!parsed.ok) throw new Error(parsed.data.error || "Message could not be sent.");
       setForm({ name: "", email: "", subject: "", message: "" });
+      setHoneypot("");
+      setFormLoadedAt(Date.now());
       setFieldErrors({});
       setStatus("Thanks! Your message has been sent to the LeadGlut team.");
     } catch (error) {
@@ -68,6 +76,18 @@ export function ContactPage() {
         <span className="panel-kicker">Send a message</span>
         <h2>Let&apos;s talk.</h2>
         <p>Tell us what you need and our team will get back to you within one business day.</p>
+      </div>
+      <div style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }} aria-hidden="true">
+        <label>
+          Website
+          <input
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={honeypot}
+            onChange={(event) => setHoneypot(event.target.value)}
+          />
+        </label>
       </div>
       <div className="contact-form-grid">
         <label>

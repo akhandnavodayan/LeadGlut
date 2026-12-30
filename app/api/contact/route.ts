@@ -2,14 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { isQuotaExceededError, resolveApiError } from "../../../lib/api-errors";
 import { adminServices } from "../../../lib/firebase-admin";
 import { tryMongoCollection } from "../../../lib/mongo-client";
-import { enforceRateLimit } from "../../../lib/rate-limit";
+import { enforceRateLimit, extractClientIp } from "../../../lib/rate-limit";
+import { assessBotRequest } from "../../../lib/bot-guard";
 import { ContactFormSchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 import { withApiRoute } from "../../../lib/api-route";
 
 async function handlePost(request: NextRequest) {
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
-    || request.headers.get("x-real-ip")
-    || "unknown";
+  const ip = extractClientIp(request.headers);
   const rate = enforceRateLimit(`contact:${ip}`, 5, 60 * 60 * 1000);
   if (!rate.allowed) {
     return NextResponse.json(
@@ -22,7 +21,25 @@ async function handlePost(request: NextRequest) {
       fallbackMessage: "Please complete all fields with a valid email address.",
     });
     if (!parsedBody.ok) return parsedBody.response;
-    const { name, email, subject, message } = parsedBody.data;
+    const { name, email, subject, message, _hp, _formLoadedAt } = parsedBody.data;
+    const botCheck = assessBotRequest({
+      ip,
+      routeKey: "contact",
+      honeypot: _hp,
+      formLoadedAt: _formLoadedAt,
+    });
+    if (!botCheck.allowed) {
+      return NextResponse.json(
+        { error: botCheck.message, code: "BOT_GUARD_BLOCKED" },
+        {
+          status: botCheck.status,
+          headers: {
+            "Retry-After": String(botCheck.retryAfter),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
     const payload = {
       name,
       email,

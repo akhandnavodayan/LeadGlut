@@ -3,7 +3,8 @@ import nodemailer from "nodemailer";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { isQuotaExceededError } from "../../../../lib/api-errors";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
-import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
+import { assessBotRequest } from "../../../../lib/bot-guard";
 import { isTimeoutError, runWithTimeout } from "../../../../lib/timeout";
 import { escapeHtml, safeHttpUrl } from "../../../../lib/html-escape";
 import { logger } from "../../../../lib/structured-logger";
@@ -28,10 +29,7 @@ async function waitForFloor(startedAtMs: number, floorMs = MIN_AUTH_MAIL_FLOOR_M
 
 async function handlePost(request: NextRequest) {
   const startedAtMs = Date.now();
-  const ip =
-    request.headers.get("x-real-ip") ||
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown";
+  const ip = extractClientIp(request.headers);
   const rate = enforceRateLimit(`auth-mail:${ip}`, 5, 60 * 60 * 1000);
   if (!rate.allowed) {
     return NextResponse.json(
@@ -60,7 +58,21 @@ async function handlePost(request: NextRequest) {
     fallbackMessage: "A valid email address and message type are required.",
   });
   if (!parsedMailBody.ok) return parsedMailBody.response;
-  const { email, type } = parsedMailBody.data;
+  const { email, type, _hp } = parsedMailBody.data;
+  const botCheck = assessBotRequest({
+    ip,
+    routeKey: "auth-mail",
+    honeypot: _hp,
+  });
+  if (!botCheck.allowed) {
+    return NextResponse.json(
+      { error: botCheck.message, code: "BOT_GUARD_BLOCKED" },
+      {
+        status: botCheck.status,
+        headers: { "Retry-After": String(botCheck.retryAfter), "Cache-Control": "no-store" },
+      },
+    );
+  }
 
   const password = process.env.ZOHO_APP_PASSWORD;
   if (!password) {

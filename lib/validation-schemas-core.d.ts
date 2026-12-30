@@ -15,10 +15,13 @@ export declare const ContactFormSchema: z.ZodType<{
   email: string;
   subject: string;
   message: string;
+  _hp?: string;
+  _formLoadedAt?: number;
 }>;
 export declare const SendMailSchema: z.ZodType<{
   email: string;
   type: "reset" | "verify";
+  _hp?: string;
 }>;
 export declare const CredentialsActionSchema: z.ZodType<{
   action: "change_password" | "change_email";
