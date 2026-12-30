@@ -136,3 +136,50 @@ test("mixed ramp detects first breaking point on upstream socket saturation with
     await constrained.close();
   }
 });
+
+test("mixed ramp enforces Host header safety, sustained stage durations, and circuit-breaker halt", async () => {
+  const modPath = path.join(__dirname, "../scripts/load-test-staging.mjs");
+  const {
+    startLocalMockStagingServer,
+    runMixedWorkflowRampTest,
+  } = await import(pathToFileURL(modPath).href);
+
+  const mock = await startLocalMockStagingServer({ artificialDelayMs: 0 });
+  const unhealthyCb = http.createServer((req, res) => {
+    res.writeHead(503, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: false }));
+  });
+  await new Promise((resolve) => unhealthyCb.listen(0, "127.0.0.1", resolve));
+  const cbAddr = unhealthyCb.address();
+
+  try {
+    await assert.rejects(
+      () =>
+        runMixedWorkflowRampTest({
+          baseUrl: mock.baseUrl,
+          hostHeader: "webglut.me",
+          concurrencyLevels: [5],
+        }),
+      /live production host/i,
+    );
+
+    const halted = await runMixedWorkflowRampTest({
+      baseUrl: mock.baseUrl,
+      hostHeader: "staging.webglut.me",
+      concurrencyLevels: [5, 25],
+      stageDurationsSec: [0.08, 0.08],
+      mockHmacSecret: mock.hmacSecret,
+      bearerToken: "staging-mock-token",
+      allowAuthenticatedMutations: true,
+      circuitBreakerUrl: `http://127.0.0.1:${cbAddr.port}/api/health/live`,
+    });
+
+    assert.equal(halted.stages.length, 1, "circuit breaker should halt after first stage before escalating to 25 VUs");
+    assert.match(halted.abortedReason || "", /circuit breaker halted/i);
+  } finally {
+    await Promise.all([
+      mock.close(),
+      new Promise((resolve) => unhealthyCb.close(resolve)),
+    ]);
+  }
+});

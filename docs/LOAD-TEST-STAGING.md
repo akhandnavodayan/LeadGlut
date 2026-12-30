@@ -21,15 +21,17 @@ Targets the isolated staging PM2 stack (`leadglut-staging-web` on port `3010` ba
 ```bash
 cd ~/LeadGlut/webglut-site
 
-# Default read-safe & mock-signature ramp (no real discovery Chromium scrapes or live top-ups)
-STAGING_BASE_URL="http://staging.webglut.me" \
-  npm run test:load-staging -- --ramp
+# Fast circuit-breaker-protected 50 -> 200 -> 500 -> 1000 VU ramp through Nginx staging host
+STAGING_BASE_URL="http://127.0.0.1:80" \
+  node scripts/load-test-staging.mjs --ramp --duration-sec=5 \
+    --host=staging.webglut.me \
+    --circuit-breaker=http://127.0.0.1:3000/api/health/live
 
-# Authenticated CAS + paginated staging test account (optional; still uses invalid HMAC sig so Razorpay is never hit)
-STAGING_BASE_URL="http://127.0.0.1:3010" \
-STAGING_BEARER_TOKEN="<staging-firebase-id-token>" \
-STAGING_TEST_LEAD_ID="<staging-lead-id>" \
-  npm run test:load-staging -- --ramp
+# Full 15-minute sustained test window (3m @ 50 -> 4m @ 200 -> 4m @ 500 -> 4m @ 1000) with live safety breaker
+STAGING_BASE_URL="http://127.0.0.1:80" \
+  node scripts/load-test-staging.mjs --ramp --plan-15m \
+    --host=staging.webglut.me \
+    --circuit-breaker=http://127.0.0.1:3000/api/health/live
 ```
 
 ---

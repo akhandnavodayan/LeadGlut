@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import crypto from "node:crypto";
 import http from "node:http";
+import https from "node:https";
+import os from "node:os";
 import { pathToFileURL } from "node:url";
 
 const FORBIDDEN_PROD_HOSTS = new Set([
@@ -18,6 +20,7 @@ const FORBIDDEN_OUTREACH_PATH_PREFIXES = [
 ];
 
 export const DEFAULT_RAMP_LEVELS = [50, 200, 500, 1000];
+export const FIFTEEN_MIN_STAGE_DURATIONS_SEC = [180, 240, 240, 240];
 
 export const LOAD_PASS_THRESHOLDS = Object.freeze({
   max502Or504Count: 0,
@@ -377,6 +380,37 @@ export async function runStagedLoadTest({
   };
 }
 
+function sendNodeHttpRequest(fullUrl, { method = "GET", headers = {}, body, timeoutMs = 10_000, agent } = {}) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(fullUrl);
+    const mod = parsed.protocol === "https:" ? https : http;
+    const req = mod.request(
+      parsed,
+      {
+        method,
+        headers,
+        agent,
+        timeout: timeoutMs,
+      },
+      (res) => {
+        res.on("data", () => undefined);
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode || 0,
+            etag: typeof res.headers.etag === "string" ? res.headers.etag : "",
+          });
+        });
+      },
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error("Request timeout"));
+    });
+    req.on("error", reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
 /**
  * Ramps across virtual users (default 50 -> 200 -> 500 -> 1000) mixing all 5 LeadGlut workflows:
  * 1) GET /api/health/live
@@ -387,16 +421,24 @@ export async function runStagedLoadTest({
  */
 export async function runMixedWorkflowRampTest({
   baseUrl = process.env.STAGING_BASE_URL || "http://127.0.0.1:3010",
+  hostHeader = process.env.STAGING_HOST_HEADER || "",
   concurrencyLevels = DEFAULT_RAMP_LEVELS,
   requestsPerLevel,
+  stageDurationsSec = null,
   bearerToken = process.env.STAGING_BEARER_TOKEN || "",
   testLeadId = process.env.STAGING_TEST_LEAD_ID || "staging-lead-1",
   allowAuthenticatedMutations = process.env.STAGING_ALLOW_WRITES === "1",
   mockHmacSecret = "",
+  circuitBreakerUrl = process.env.STAGING_CIRCUIT_BREAKER_URL || "",
+  circuitBreakerMaxMs = 1000,
+  minVmFreeMemMb = 180,
   fetchImpl = fetch,
   timeoutMs = 10_000,
 } = {}) {
   const safeBase = assertSafeLoadTestTarget(baseUrl).replace(/\/+$/, "");
+  if (hostHeader) {
+    assertSafeLoadTestTarget(`http://${hostHeader.replace(/^https?:\/\//i, "")}/api/health/live`);
+  }
   // Validate every target route path up front so messaging routes can never be hit
   for (const p of [
     "/api/health/live",
@@ -408,26 +450,55 @@ export async function runMixedWorkflowRampTest({
     assertSafeLoadTestTarget(`${safeBase}${p}`);
   }
 
+  const useNodeHttp = fetchImpl === fetch;
   const stages = [];
+  let abortedReason = null;
 
   // Prime one ETag lookup cleanly before concurrent stages start so conditional 304 checks run immediately.
   let primedEtag = "";
   try {
-    const primeRes = await fetchImpl(`${safeBase}/api/flags`, {
-      method: "GET",
-      headers: { "user-agent": "LeadGlut-Staging-Ramp/1.0" },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (primeRes.status === 200) {
-      primedEtag = primeRes.headers.get("etag") || "";
+    const primeHeaders = {
+      "user-agent": "LeadGlut-Staging-Ramp/1.0",
+      ...(hostHeader ? { Host: hostHeader } : {}),
+    };
+    if (useNodeHttp) {
+      const primeRes = await sendNodeHttpRequest(`${safeBase}/api/flags`, {
+        method: "GET",
+        headers: primeHeaders,
+        timeoutMs,
+      });
+      if (primeRes.status === 200 && primeRes.etag) primedEtag = primeRes.etag;
+    } else {
+      const primeRes = await fetchImpl(`${safeBase}/api/flags`, {
+        method: "GET",
+        headers: primeHeaders,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (primeRes.status === 200) {
+        primedEtag = primeRes.headers.get("etag") || "";
+      }
+      await primeRes.arrayBuffer().catch(() => undefined);
     }
-    await primeRes.arrayBuffer().catch(() => undefined);
   } catch {
     // Non-fatal: stage checks will capture endpoint availability.
   }
 
-  for (const concurrency of concurrencyLevels) {
-    const total = Math.max(concurrency * 2, Number(requestsPerLevel || concurrency * 2));
+  for (let stageIdx = 0; stageIdx < concurrencyLevels.length; stageIdx += 1) {
+    const concurrency = concurrencyLevels[stageIdx];
+    const durationSec = Array.isArray(stageDurationsSec) && Number(stageDurationsSec[stageIdx]) > 0
+      ? Number(stageDurationsSec[stageIdx])
+      : 0;
+    const total = durationSec > 0
+      ? Number.MAX_SAFE_INTEGER
+      : Math.max(concurrency * 2, Number(requestsPerLevel || concurrency * 2));
+
+    const keepAliveAgent = useNodeHttp
+      ? new (safeBase.startsWith("https:") ? https : http).Agent({
+          keepAlive: true,
+          maxSockets: Math.min(concurrency, 1024),
+        })
+      : undefined;
+
     const latencies = [];
     const byWorkflow = new Map();
     let lastKnownEtag = primedEtag;
@@ -439,9 +510,12 @@ export async function runMixedWorkflowRampTest({
     let status5xxCount = 0;
     let networkErrorCount = 0;
     let unexpectedErrorCount = 0;
+    let completedCount = 0;
     let nextIdx = 0;
+    const deadlineAt = durationSec > 0 ? Date.now() + durationSec * 1000 : 0;
 
     const recordMetric = (workflow, status, durationMs, ok) => {
+      completedCount += 1;
       latencies.push(durationMs);
       let stats = byWorkflow.get(workflow);
       if (!stats) {
@@ -464,13 +538,15 @@ export async function runMixedWorkflowRampTest({
         if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
       }
       while (true) {
+        if (deadlineAt > 0 && Date.now() >= deadlineAt) return;
         const idx = nextIdx;
         nextIdx += 1;
-        if (idx >= total) return;
+        if (deadlineAt === 0 && idx >= total) return;
 
         const mod = idx % 10;
         const headers = {
           "user-agent": "LeadGlut-Staging-Ramp/1.0",
+          ...(hostHeader ? { Host: hostHeader } : {}),
           ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
         };
 
@@ -553,35 +629,48 @@ export async function runMixedWorkflowRampTest({
         const start = performance.now();
         let status = 0;
         try {
-          const res = await fetchImpl(`${safeBase}${path}`, {
-            method,
-            headers,
-            ...(body ? { body } : {}),
-            signal: AbortSignal.timeout(timeoutMs),
-          });
-          status = res.status;
-          if (workflow === "flags_etag" && res.status === 200) {
-            const etag = res.headers.get("etag");
-            if (etag) lastKnownEtag = etag;
+          let etagHeader = "";
+          if (useNodeHttp) {
+            const res = await sendNodeHttpRequest(`${safeBase}${path}`, {
+              method,
+              headers,
+              body,
+              timeoutMs,
+              agent: keepAliveAgent,
+            });
+            status = res.status;
+            etagHeader = res.etag;
+          } else {
+            const res = await fetchImpl(`${safeBase}${path}`, {
+              method,
+              headers,
+              ...(body ? { body } : {}),
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+            status = res.status;
+            etagHeader = res.headers.get("etag") || "";
+            await res.arrayBuffer().catch(() => undefined);
           }
-          // Drain response body so keep-alive socket returns cleanly to pool
-          await res.arrayBuffer().catch(() => undefined);
+
+          if (workflow === "flags_etag" && status === 200 && etagHeader) {
+            lastKnownEtag = etagHeader;
+          }
           const dur = performance.now() - start;
 
-          if (res.status >= 200 && res.status < 400) status2xxOr304 += 1;
-          else if (res.status === 401) status401Count += 1;
-          else if (res.status === 409) status409Count += 1;
-          else if (res.status === 429) status429Count += 1;
-          else if (res.status === 502 || res.status === 504) {
+          if (status >= 200 && status < 400) status2xxOr304 += 1;
+          else if (status === 401) status401Count += 1;
+          else if (status === 409) status409Count += 1;
+          else if (status === 429) status429Count += 1;
+          else if (status === 502 || status === 504) {
             status502Or504Count += 1;
             status5xxCount += 1;
-          } else if (res.status >= 500) {
+          } else if (status >= 500) {
             status5xxCount += 1;
           }
 
-          const isExpected = expectedStatuses.has(res.status);
-          if (!isExpected && res.status !== 429) unexpectedErrorCount += 1;
-          recordMetric(workflow, res.status, dur, isExpected);
+          const isExpected = expectedStatuses.has(status);
+          if (!isExpected && status !== 429) unexpectedErrorCount += 1;
+          recordMetric(workflow, status, dur, isExpected);
         } catch {
           const dur = performance.now() - start;
           networkErrorCount += 1;
@@ -593,6 +682,7 @@ export async function runMixedWorkflowRampTest({
 
     const startedAt = performance.now();
     await Promise.all(Array.from({ length: concurrency }, (_, vuIdx) => runVirtualUser(vuIdx)));
+    keepAliveAgent?.destroy();
     const elapsedMs = Math.max(1, performance.now() - startedAt);
     latencies.sort((a, b) => a - b);
 
@@ -609,12 +699,13 @@ export async function runMixedWorkflowRampTest({
       };
     }
 
-    const unexpectedErrorRatePct = Number(((unexpectedErrorCount / total) * 100).toFixed(2));
+    const totalCompleted = Math.max(1, completedCount);
+    const unexpectedErrorRatePct = Number(((unexpectedErrorCount / totalCompleted) * 100).toFixed(2));
     const stage = {
       concurrency,
-      totalRequests: total,
+      totalRequests: completedCount,
       durationMs: Math.round(elapsedMs),
-      rps: Number(((total / elapsedMs) * 1000).toFixed(1)),
+      rps: Number(((completedCount / elapsedMs) * 1000).toFixed(1)),
       p50Ms: percentile(latencies, 50),
       p95Ms: percentile(latencies, 95),
       p99Ms: percentile(latencies, 99),
@@ -632,14 +723,42 @@ export async function runMixedWorkflowRampTest({
     };
     stage.verdict = evaluateStagePassFail(stage);
     stages.push(stage);
+
+    // Production safety circuit breaker between stages
+    const freeMemMb = Math.round(os.freemem() / (1024 * 1024));
+    if (circuitBreakerUrl && freeMemMb < minVmFreeMemMb) {
+      abortedReason = `Circuit breaker triggered at ${concurrency} VUs: freeMemMb=${freeMemMb}MB < ${minVmFreeMemMb}MB`;
+      break;
+    }
+    if (circuitBreakerUrl) {
+      const cbStart = performance.now();
+      try {
+        const cbRes = await sendNodeHttpRequest(circuitBreakerUrl, { method: "GET", timeoutMs: 3000 });
+        const cbMs = Math.round(performance.now() - cbStart);
+        stage.circuitBreaker = { ok: cbRes.status === 200 && cbMs <= circuitBreakerMaxMs, status: cbRes.status, latencyMs: cbMs, freeMemMb };
+        if (cbRes.status !== 200 || cbMs > circuitBreakerMaxMs) {
+          abortedReason = `Circuit breaker halted before higher tier: ${circuitBreakerUrl} status=${cbRes.status} (${cbMs}ms > ${circuitBreakerMaxMs}ms)`;
+          break;
+        }
+      } catch (err) {
+        abortedReason = `Circuit breaker halted: ${err?.message || "probe failed"}`;
+        break;
+      }
+    }
+    if (status502Or504Count > 5 || unexpectedErrorRatePct > 15) {
+      abortedReason = `Stopped escalation at ${concurrency} VUs due to breaking-point saturation (${status502Or504Count} 502/504, ${unexpectedErrorRatePct}% errors).`;
+      break;
+    }
   }
 
   return {
     mode: mockHmacSecret ? "local-mock-test" : "staging-http",
     baseUrl: safeBase,
+    ...(hostHeader ? { hostHeader } : {}),
     testedAt: new Date().toISOString(),
     thresholds: LOAD_PASS_THRESHOLDS,
     stages,
+    abortedReason,
     firstBottleneck: classifyFirstBottleneck(stages),
   };
 }
@@ -648,9 +767,22 @@ const isEntrypoint =
   process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isEntrypoint) {
-  const args = new Set(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const args = new Set(argv);
+  const getArgVal = (name) => {
+    const prefix = `--${name}=`;
+    const found = argv.find((a) => a.startsWith(prefix));
+    return found ? found.slice(prefix.length) : "";
+  };
   const useMockServer = args.has("--mock-server");
   const useMixedRamp = useMockServer || args.has("--ramp");
+  const plan15m = args.has("--plan-15m");
+  const durSec = Number(getArgVal("duration-sec") || 0);
+  const stageDurationsSec = plan15m
+    ? FIFTEEN_MIN_STAGE_DURATIONS_SEC
+    : durSec > 0
+      ? DEFAULT_RAMP_LEVELS.map(() => durSec)
+      : null;
 
   const main = async () => {
     if (useMockServer) {
@@ -660,6 +792,7 @@ if (isEntrypoint) {
         const report = await runMixedWorkflowRampTest({
           baseUrl: mock.baseUrl,
           concurrencyLevels: levels,
+          stageDurationsSec: stageDurationsSec ? stageDurationsSec.slice(0, levels.length) : null,
           mockHmacSecret: mock.hmacSecret,
           bearerToken: "mock-staging-token",
           allowAuthenticatedMutations: true,
@@ -673,7 +806,12 @@ if (isEntrypoint) {
 
     if (useMixedRamp) {
       const levels = args.has("--quick") ? [50, 200] : DEFAULT_RAMP_LEVELS;
-      const report = await runMixedWorkflowRampTest({ concurrencyLevels: levels });
+      const report = await runMixedWorkflowRampTest({
+        concurrencyLevels: levels,
+        stageDurationsSec: stageDurationsSec ? stageDurationsSec.slice(0, levels.length) : null,
+        hostHeader: getArgVal("host") || undefined,
+        circuitBreakerUrl: getArgVal("circuit-breaker") || undefined,
+      });
       console.log(JSON.stringify(report, null, 2));
       return;
     }
