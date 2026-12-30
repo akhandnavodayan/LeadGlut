@@ -8,10 +8,11 @@ import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import { recordAuditEvent } from "../../../../lib/audit-log";
 import { recordSuspiciousActivity } from "../../../../lib/security-activity";
 import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
+import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
-import { runWithTimeout } from "../../../../lib/timeout";
+import { isTimeoutError, runWithTimeout } from "../../../../lib/timeout";
 import { withSpan } from "../../../../lib/telemetry";
 import { withApiRoute } from "../../../../lib/api-route";
 import { parseJsonWithSchema, RazorpayVerifySchema } from "../../../../lib/validation-schemas";
@@ -62,6 +63,27 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json({ error: "Invalid payment signature." }, { status: 400 });
     }
 
+    // Payment timeout reconciliation: if a prior attempt already claimed & credited this paymentId before timing out,
+    // return the settled wallet balance cleanly without contacting the gateway again or double-crediting.
+    if (isMongoConfigured()) {
+      const [claimsCol, walletCol] = await Promise.all([
+        tryMongoCollection<Record<string, unknown>>("wallet_payment_claims"),
+        tryMongoCollection<Record<string, unknown>>("wallet_accounts"),
+      ]);
+      const existingClaim = claimsCol
+        ? await claimsCol.findOne({ paymentId, uid: user.uid }).catch(() => null)
+        : null;
+      if (existingClaim && String(existingClaim.orderId || "") === orderId) {
+        const walletDoc = walletCol ? await walletCol.findOne({ _id: user.uid } as never).catch(() => null) : null;
+        return NextResponse.json({
+          balance: Number(walletDoc?.walletBalancePaise ?? 0) / 100,
+          credited: false,
+          alreadyVerified: true,
+          firstRechargeBonusGranted: false,
+        });
+      }
+    }
+
     const razorpay = new Razorpay({ key_id: keyId, key_secret: secret });
     const [order, payment] = await withSpan(
       "external.razorpay.verify_fetch",
@@ -73,8 +95,8 @@ async function handlePost(request: NextRequest) {
               razorpay.orders.fetch(orderId),
               razorpay.payments.fetch(paymentId),
             ]),
-          12_000,
-          "Payment gateway timed out while verifying your payment. Please try again.",
+          9_500,
+          "Verification timed out while checking Razorpay. Check your wallet balance or retry safely—you will never be double-credited.",
         ),
     );
     const orderAmountPaise = Number(order.amount);
@@ -125,6 +147,16 @@ async function handlePost(request: NextRequest) {
       firstRechargeBonusGranted: result.firstRechargeBonusGranted === true,
     });
   } catch (error) {
+    if (isTimeoutError(error)) {
+      return NextResponse.json(
+        {
+          error:
+            "Verification timed out while checking Razorpay. Check your wallet balance or retry safely—you will never be double-credited.",
+          code: "PAYMENT_VERIFY_TIMEOUT",
+        },
+        { status: 504, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const resolved = resolveApiError(error, "Unable to verify payment.");
     return NextResponse.json(
       { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },

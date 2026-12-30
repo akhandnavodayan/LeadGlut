@@ -12,6 +12,12 @@ import {
 import { recordRouteLatency } from "./latency-monitor";
 import { beginTrackedRequest, isShuttingDown } from "./graceful-shutdown";
 
+import {
+  DEFAULT_REQUEST_DEADLINE_MS,
+  TimeoutError,
+  isTimeoutError,
+} from "./timeout";
+
 initOpenTelemetry(process.env.OTEL_SERVICE_NAME || "leadglut-web");
 
 function attachTraceHeaders(response: Response, requestId: string, traceId?: string): Response {
@@ -34,6 +40,7 @@ function attachTraceHeaders(response: Response, requestId: string, traceId?: str
 export function withApiRoute<TArgs extends unknown[]>(
   route: string,
   handler: (...args: TArgs) => Promise<Response> | Response,
+  options?: { deadlineMs?: number; disableDeadline?: boolean },
 ) {
   return async (...args: TArgs): Promise<Response> => {
     const maybeRequest = args[0] as NextRequest | undefined;
@@ -41,9 +48,46 @@ export function withApiRoute<TArgs extends unknown[]>(
     const method = maybeRequest?.method || "GET";
     const startedAt = Date.now();
     const parentContext = extractParentContext(maybeRequest);
+    const isStreaming = Boolean(options?.disableDeadline) || route === "/api/events/stream";
+    const deadlineMs = Math.max(1000, Number(options?.deadlineMs ?? DEFAULT_REQUEST_DEADLINE_MS));
+    const deadlineAtMs = isStreaming ? undefined : startedAt + deadlineMs;
+    const controller = isStreaming ? null : new AbortController();
+    const reqSignal = maybeRequest?.signal;
 
-    return runWithRequestContext({ requestId, route, method }, async () => {
+    const onClientAbort = () => {
+      controller?.abort("CLIENT_ABORT");
+    };
+    if (controller && reqSignal) {
+      if (reqSignal.aborted) {
+        controller.abort("CLIENT_ABORT");
+      } else if (typeof reqSignal.addEventListener === "function") {
+        reqSignal.addEventListener("abort", onClientAbort, { once: true });
+      }
+    }
+
+    const deadlineTimer = controller
+      ? setTimeout(() => {
+          controller.abort("DEADLINE_EXCEEDED");
+        }, deadlineMs)
+      : null;
+    if (deadlineTimer && typeof deadlineTimer.unref === "function") {
+      deadlineTimer.unref();
+    }
+
+    return runWithRequestContext(
+      {
+        requestId,
+        route,
+        method,
+        ...(deadlineAtMs ? { deadlineAtMs } : {}),
+        ...(controller ? { abortSignal: controller.signal } : {}),
+      },
+      async () => {
       if (isShuttingDown() && !route.startsWith("/api/health")) {
+        if (deadlineTimer) clearTimeout(deadlineTimer);
+        if (reqSignal && typeof reqSignal.removeEventListener === "function") {
+          reqSignal.removeEventListener("abort", onClientAbort);
+        }
         return attachTraceHeaders(
           NextResponse.json(
             { error: "Server is restarting gracefully. Please try again in a moment." },
@@ -84,16 +128,33 @@ export function withApiRoute<TArgs extends unknown[]>(
         return attachTraceHeaders(response, requestId, activeTraceId);
       } catch (error) {
         const durationMs = Date.now() - startedAt;
-        recordRouteLatency(route, method, durationMs, 500);
-        logger.error("http.unhandled_error", { route, method, status: 500, durationMs, error });
+        const status = isTimeoutError(error)
+          ? error instanceof TimeoutError
+            ? error.status
+            : 504
+          : 500;
+        recordRouteLatency(route, method, durationMs, status);
+        logger.error("http.unhandled_error", { route, method, status, durationMs, error });
         const fallback = NextResponse.json(
-          { error: "An unexpected server error occurred. Please try again." },
-          { status: 500, headers: { "Cache-Control": "no-store" } },
+          {
+            error:
+              status === 499
+                ? "Request was cancelled."
+                : status === 504
+                  ? "The request timed out. Please try again."
+                  : "An unexpected server error occurred. Please try again.",
+          },
+          { status, headers: { "Cache-Control": "no-store" } },
         );
         return attachTraceHeaders(fallback, requestId, activeTraceId);
       } finally {
+        if (deadlineTimer) clearTimeout(deadlineTimer);
+        if (reqSignal && typeof reqSignal.removeEventListener === "function") {
+          reqSignal.removeEventListener("abort", onClientAbort);
+        }
         endTracked();
       }
-    });
+      },
+    );
   };
 }

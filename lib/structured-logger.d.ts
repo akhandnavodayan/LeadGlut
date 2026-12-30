@@ -5,6 +5,8 @@ export interface RequestContext {
   traceId?: string;
   spanId?: string;
   traceparent?: string;
+  deadlineAtMs?: number;
+  abortSignal?: AbortSignal;
 }
 
 export interface StructuredLogger {
