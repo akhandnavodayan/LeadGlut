@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { invalidateUserAccessCache, requireAdmin } from "../../../lib/api-auth";
 import { getTelemetrySnapshot } from "../../../lib/telemetry";
 import { getLatencySummary } from "../../../lib/latency-monitor";
+import { getSloSnapshot } from "../../../lib/slo-monitor";
 import { runWithTimeout } from "../../../lib/timeout";
 import {
   isFirestoreQuotaOpen,
@@ -599,6 +600,7 @@ async function handleGet(request: NextRequest) {
       auditIntegrity: auditFeed.integrity,
       telemetry: getTelemetrySnapshot(15),
       latency: getLatencySummary(),
+      slo: getSloSnapshot(),
     });
   } catch (error) {
     const resolved = resolveApiError(error, "Admin data could not be loaded.");

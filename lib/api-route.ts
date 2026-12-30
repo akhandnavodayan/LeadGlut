@@ -10,6 +10,7 @@ import {
   withSpan,
 } from "./telemetry";
 import { recordRouteLatency } from "./latency-monitor";
+import { recordSloSample } from "./slo-monitor";
 import { beginTrackedRequest, isShuttingDown } from "./graceful-shutdown";
 
 import {
@@ -121,6 +122,7 @@ export function withApiRoute<TArgs extends unknown[]>(
         const durationMs = Date.now() - startedAt;
         const status = response?.status ?? 200;
         recordRouteLatency(route, method, durationMs, status);
+        recordSloSample(status, durationMs);
         if (route !== "/api/health" || status >= 400 || durationMs >= 500 || process.env.LOG_HEALTH_CHECKS === "true") {
           const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info";
           logger[level]("http.request", { route, method, status, durationMs });
@@ -134,6 +136,7 @@ export function withApiRoute<TArgs extends unknown[]>(
             : 504
           : 500;
         recordRouteLatency(route, method, durationMs, status);
+        recordSloSample(status, durationMs);
         logger.error("http.unhandled_error", { route, method, status, durationMs, error });
         const fallback = NextResponse.json(
           {
