@@ -36,6 +36,7 @@ import {
 } from "../../../lib/sms-integration";
 import { withApiRoute } from "../../../lib/api-route";
 import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
+import { assertNoPrivilegedFieldTampering } from "../../../lib/field-permissions";
 
 export const runtime = "nodejs";
 
@@ -59,20 +60,15 @@ async function handleGet(request: NextRequest) {
     const workspace = await resolveWorkspaceForUser(db, user);
     const ownerUid = workspace.workspaceOwnerUid;
     const { email, privateEmail, instagram, privateInstagram, sms, privateSms } = await loadUserIntegrations(db, ownerUid);
-    const emailSummary = email || (privateEmail ? {
-      ...privateEmail,
-      hasPassword: Boolean(privateEmail.encryptedPassword),
-    } : null);
-    const instagramSummary = instagram || privateInstagram
-      ? {
-          ...(instagram || {}),
-          hasPassword: Boolean(privateInstagram?.encryptedPassword || instagram?.hasPassword),
-        }
-      : null;
-    const rawSmsSummary = sms || (privateSms ? {
-      ...privateSms,
-      hasSecret: Boolean(privateSms.encryptedSecret),
-    } : null);
+    const emailSummary = email || (privateEmail ? redactEmailIntegration(privateEmail) : null);
+    const instagramSummary =
+      instagram || privateInstagram
+        ? redactInstagramIntegration({
+            ...(instagram || {}),
+            hasPassword: Boolean(privateInstagram?.encryptedPassword || instagram?.hasPassword),
+          })
+        : null;
+    const rawSmsSummary = sms || (privateSms ? redactSmsIntegration(privateSms) : null);
     let smsSummary: Record<string, unknown> | null = rawSmsSummary ? { ...rawSmsSummary } : null;
     if (isMongoConfigured()) {
       const [gmCol, mongoAccount] = await Promise.all([
@@ -164,6 +160,7 @@ async function handlePost(request: NextRequest) {
     const parsedBody = await parseJsonWithSchema(request, GenericObjectBodySchema);
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data as Record<string, unknown>;
+    assertNoPrivilegedFieldTampering(body, null);
     const provider = typeof body.provider === "string" ? body.provider.trim().toLowerCase() : "";
     const now = new Date();
 

@@ -17,6 +17,7 @@ import {
 } from "../../../lib/profile-store";
 import { withApiRoute } from "../../../lib/api-route";
 import { parseJsonWithSchema, ProfileUpdateSchema } from "../../../lib/validation-schemas";
+import { projectProfileFields } from "../../../lib/field-permissions";
 
 export const runtime = "nodejs";
 
@@ -25,14 +26,15 @@ async function handleGet(request: NextRequest) {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
     const profile = await loadUserProfile(db, user.uid);
+    const safeProfile = projectProfileFields(profile as Record<string, unknown>);
     return NextResponse.json(
       {
-        displayName: profile.displayName || user.name || null,
-        businessName: profile.businessName ?? null,
-        photoUrl: profile.photoUrl ?? null,
-        billingCompany: profile.billingCompany ?? null,
-        gstin: profile.gstin ?? null,
-        billingAddress: profile.billingAddress ?? null,
+        displayName: safeProfile.displayName || user.name || null,
+        businessName: safeProfile.businessName ?? null,
+        photoUrl: safeProfile.photoUrl ?? null,
+        billingCompany: safeProfile.billingCompany ?? null,
+        gstin: safeProfile.gstin ?? null,
+        billingAddress: safeProfile.billingAddress ?? null,
         ...(profile.quotaDegraded ? { quotaDegraded: true } : {}),
       },
       { headers: { "Cache-Control": "no-store" } },

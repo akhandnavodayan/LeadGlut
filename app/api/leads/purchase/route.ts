@@ -10,6 +10,7 @@ import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/te
 import { purchaseLead } from "../../../../lib/wallet-ledger";
 import { withApiRoute } from "../../../../lib/api-route";
 import { LeadPurchaseSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
+import { projectSavedLeadForRole } from "../../../../lib/field-permissions";
 
 const defaultLeadId = "akhand-sample";
 
@@ -33,7 +34,7 @@ async function handleGet(request: NextRequest) {
       purchased: owned,
       available: !owned && available,
       lead: owned
-        ? savedData || { id: leadId, ...lead }
+        ? projectSavedLeadForRole((savedData || { id: leadId, ...lead }) as Record<string, unknown>, workspace.role)
         : null,
     });
   } catch (error) {
@@ -82,7 +83,7 @@ async function handlePost(request: NextRequest) {
     return NextResponse.json({
       purchased: true,
       charged: purchase.charged,
-      lead: purchase.lead,
+      lead: purchase.lead ? projectSavedLeadForRole(purchase.lead as Record<string, unknown>, workspace.role) : null,
       balance: purchase.balancePaise / 100,
       ...(purchase.quotaDegraded ? { quotaDegraded: true } : {}),
     });

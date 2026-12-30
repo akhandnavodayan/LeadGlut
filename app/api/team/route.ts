@@ -15,6 +15,7 @@ import {
 import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { withApiRoute } from "../../../lib/api-route";
 import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
+import { WRITABLE_FIELDS, assertNoPrivilegedFieldTampering } from "../../../lib/field-permissions";
 
 export const runtime = "nodejs";
 
@@ -86,6 +87,7 @@ async function handlePost(request: NextRequest) {
     const action = typeof body.action === "string" ? body.action.trim().toLowerCase() : "invite";
 
     if (action === "assign") {
+      assertNoPrivilegedFieldTampering(parsedBody.data, WRITABLE_FIELDS.teamAssign);
       const leadIds = Array.isArray(body.leadIds)
         ? body.leadIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0).slice(0, 200)
         : [];
@@ -128,8 +130,17 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json({ error: "Only the workspace owner can invite or modify team members." }, { status: 403 });
     }
 
+    assertNoPrivilegedFieldTampering(parsedBody.data, WRITABLE_FIELDS.teamInvite, {
+      allowRoleKey: true,
+    });
     const email = typeof body.email === "string" ? body.email.trim() : "";
     const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (body.role !== undefined && body.role !== "manager" && body.role !== "telecaller") {
+      return NextResponse.json(
+        { error: "Team role may only be telecaller or manager." },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const role = body.role === "manager" ? "manager" : "telecaller";
     const member = await upsertTeamMember({
       ownerUid: workspace.workspaceOwnerUid,

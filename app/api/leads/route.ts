@@ -19,6 +19,7 @@ import {
 import { MAX_DELETE_BATCH_SIZE, isValidLeadId } from "../../../lib/outreach-batch";
 import { resolveWorkspaceForUser } from "../../../lib/team-store";
 import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
+import { projectAvailableLead, projectSavedLeadForRole } from "../../../lib/field-permissions";
 import { withApiRoute } from "../../../lib/api-route";
 import {
   LeadsDeleteSchema,
@@ -88,7 +89,7 @@ async function handleGet(request: NextRequest) {
       const paged = paginateItems(filtered, paging);
       return NextResponse.json(
         {
-          leads: paged.items,
+          leads: paged.items.map((item) => projectSavedLeadForRole(item, workspace.role)),
           pagination: paged.pagination,
           instagramQuota: result.instagramQuota,
           workspace,
@@ -103,7 +104,7 @@ async function handleGet(request: NextRequest) {
     const pagedAvailable = paginateItems(filteredAvailable, paging);
     return NextResponse.json(
       {
-        leads: pagedAvailable.items,
+        leads: pagedAvailable.items.map((item) => projectAvailableLead(item)),
         pagination: pagedAvailable.pagination,
         ...(available.quotaDegraded ? { quotaDegraded: true } : {}),
       },
