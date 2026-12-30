@@ -1059,6 +1059,14 @@ export async function deleteSavedLeadsWithFallback(
   }
 
   invalidateCachePrefix(`leads:saved:${uid}`);
+  void import("./realtime-bus")
+    .then(({ publishWorkspaceEvent }) =>
+      publishWorkspaceEvent(uid, "leads_updated", {
+        action: "leads_deleted",
+        leadIds: deletedIds,
+      }),
+    )
+    .catch(() => undefined);
   return { deletedIds, deletedCount: deletedIds.length, quotaDegraded };
 }
 
@@ -1311,6 +1319,15 @@ export async function updateSavedLeadsCrmWithFallback(
   }
 
   invalidateCachePrefix(`leads:saved:${uid}`);
+  void import("./realtime-bus")
+    .then(({ publishWorkspaceEvent }) =>
+      publishWorkspaceEvent(uid, "leads_updated", {
+        action: "crm_updated",
+        leadIds: targetIds,
+        version: newVersion ?? null,
+      }),
+    )
+    .catch(() => undefined);
   return {
     updatedIds: targetIds,
     updatedCount: targetIds.length,

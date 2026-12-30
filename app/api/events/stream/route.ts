@@ -6,6 +6,7 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { tryMongoCollection } from "../../../../lib/mongo-client";
 import { formatSseFrame } from "../../../../lib/sse-events";
+import { subscribeWorkspaceEvents } from "../../../../lib/realtime-bus";
 import { withApiRoute } from "../../../../lib/api-route";
 import { traceFetch } from "../../../../lib/telemetry";
 
@@ -62,9 +63,12 @@ async function handleGet(request: NextRequest) {
     let firstPass = true;
     const lastPayloads = new Map<string, string>();
     let cancelled = false;
+    let unsubscribeBus: (() => void) | null = null;
 
     request.signal.addEventListener("abort", () => {
       cancelled = true;
+      unsubscribeBus?.();
+      unsubscribeBus = null;
     });
 
     const stream = new ReadableStream<Uint8Array>({
@@ -74,8 +78,16 @@ async function handleGet(request: NextRequest) {
           const serialized = JSON.stringify(data ?? {});
           if (event !== "ready" && lastPayloads.get(event) === serialized) return;
           lastPayloads.set(event, serialized);
-          controller.enqueue(encoder.encode(formatSseFrame(event, data)));
+          try {
+            controller.enqueue(encoder.encode(formatSseFrame(event, data)));
+          } catch {
+            cancelled = true;
+          }
         };
+
+        unsubscribeBus = subscribeWorkspaceEvents(ownerUid, (msg) => {
+          pushFrame(msg.event, msg.data);
+        });
 
         pushFrame("ready", { connected: true, channels: [...channels] });
 
@@ -122,6 +134,8 @@ async function handleGet(request: NextRequest) {
         } catch {
           // Graceful close on client disconnect or timeout
         } finally {
+          unsubscribeBus?.();
+          unsubscribeBus = null;
           if (!cancelled) {
             try {
               controller.close();
@@ -133,6 +147,8 @@ async function handleGet(request: NextRequest) {
       },
       cancel() {
         cancelled = true;
+        unsubscribeBus?.();
+        unsubscribeBus = null;
       },
     });
 

@@ -19,6 +19,7 @@ for (const envUrl of [
   }
 }
 import mongoClientModule from "../lib/mongo-client.js";
+import realtimeBusModule from "../lib/realtime-bus.js";
 import {
   claimNextDiscoveryJob,
   finishDiscoveryJob,
@@ -26,9 +27,17 @@ import {
   retryDiscoveryJob,
 } from "./discovery-queue.mjs";
 import { processDiscoveryJob } from "./discovery-runner.mjs";
+import queueScalerModule from "./queue-scaler.js";
 
 const { isQuotaExceededError, markFirestoreQuotaExceeded } = apiErrorsModule;
 const { closeMongoClient, isMongoConfigured } = mongoClientModule;
+const { closeRealtimeBus, publishWorkspaceEvent } = realtimeBusModule;
+const {
+  computeTargetWorkerCount,
+  getMongoQueueBacklogStats,
+  getSystemFreeMemMb,
+  resolveWorkerBounds,
+} = queueScalerModule;
 
 function firebaseApp() {
   if (getApps().length) return getApps()[0];
@@ -56,17 +65,16 @@ const db = app ? getFirestore(app) : null;
 const workerId = process.env.DISCOVERY_WORKER_ID || `discovery-${crypto.randomUUID()}`;
 let stopping = false;
 
-async function run() {
-  console.info(`Lead discovery worker ${workerId} started.`);
+async function runSlot(slotState) {
   let idleDelayMs = 3000;
-  while (!stopping) {
+  while (!stopping && !slotState.stopRequested) {
     let job = null;
     try {
-      job = await claimNextDiscoveryJob(db, workerId);
+      job = await claimNextDiscoveryJob(db, slotState.slotWorkerId);
     } catch (error) {
       const isQuota = isQuotaExceededError(error);
       if (isQuota) markFirestoreQuotaExceeded();
-      console.error("Discovery queue poll error:", error);
+      console.error(`Discovery queue poll error (${slotState.slotWorkerId}):`, error);
       idleDelayMs = isQuota && !isMongoConfigured() ? 60000 : Math.min(30000, idleDelayMs + 5000);
       await new Promise((resolve) => setTimeout(resolve, idleDelayMs));
       continue;
@@ -78,6 +86,16 @@ async function run() {
     }
     idleDelayMs = 3000;
 
+    if (job.userId) {
+      void publishWorkspaceEvent(String(job.userId), "discovery_job", {
+        id: job.id,
+        status: "running",
+        found: Number(job.found ?? 0),
+        saved: Number(job.saved ?? 0),
+        message: "Discovery worker running...",
+      });
+    }
+
     const heartbeat = setInterval(() => {
       void heartbeatDiscoveryJob(db, job.id, job.leaseId)
         .then((active) => {
@@ -88,15 +106,97 @@ async function run() {
     try {
       const result = await processDiscoveryJob(db, job, job.leaseId);
       await finishDiscoveryJob(db, job.id, job.leaseId, result);
-      console.info(`Discovery job ${job.id} completed: ${result.found} found, ${result.saved} new.`);
+      if (job.userId) {
+        void publishWorkspaceEvent(String(job.userId), "discovery_job", {
+          id: job.id,
+          status: "complete",
+          found: Number(result.found ?? 0),
+          saved: Number(result.saved ?? 0),
+          message: `Completed: ${result.found} found, ${result.saved} new.`,
+          autoSave: Boolean(job.autoSave),
+        });
+      }
+      console.info(`Discovery job ${job.id} (${slotState.slotWorkerId}) completed: ${result.found} found, ${result.saved} new.`);
     } catch (error) {
       await retryDiscoveryJob(db, job, job.leaseId, error);
-      console.error(`Discovery job ${job.id} failed:`, error);
+      if (job.userId) {
+        void publishWorkspaceEvent(String(job.userId), "discovery_job", {
+          id: job.id,
+          status: "retrying",
+          error: error?.message || "Retrying discovery job",
+        });
+      }
+      console.error(`Discovery job ${job.id} (${slotState.slotWorkerId}) failed:`, error);
     } finally {
       clearInterval(heartbeat);
     }
   }
+}
+
+async function run() {
+  const { minWorkers, maxWorkers } = resolveWorkerBounds();
+  console.info(`Lead discovery worker ${workerId} started (min=${minWorkers}, max=${maxWorkers}).`);
+
+  const activeSlots = new Map();
+  let nextSlotNum = 1;
+  let lastScaleDownAtMs = 0;
+
+  const spawnSlot = () => {
+    const slotNum = nextSlotNum++;
+    const slotState = {
+      slotNum,
+      slotWorkerId: `${workerId}-w${slotNum}`,
+      stopRequested: false,
+      promise: null,
+    };
+    slotState.promise = runSlot(slotState).finally(() => {
+      activeSlots.delete(slotNum);
+    });
+    activeSlots.set(slotNum, slotState);
+  };
+
+  for (let i = 0; i < minWorkers; i += 1) {
+    spawnSlot();
+  }
+
+  while (!stopping) {
+    await new Promise((resolve) => setTimeout(resolve, 15000));
+    if (stopping) break;
+
+    const backlog = await getMongoQueueBacklogStats().catch(() => ({ queuedCount: 0, oldestQueuedAgeMs: 0 }));
+    const freeMemMb = getSystemFreeMemMb();
+    const nowMs = Date.now();
+    const decision = computeTargetWorkerCount({
+      queuedCount: backlog.queuedCount,
+      oldestQueuedAgeMs: backlog.oldestQueuedAgeMs,
+      currentWorkers: activeSlots.size,
+      minWorkers,
+      maxWorkers,
+      freeMemMb,
+      lastScaleDownAtMs,
+      nowMs,
+    });
+
+    if (decision.scaledDirection === "up" && decision.targetWorkers > activeSlots.size) {
+      const toAdd = decision.targetWorkers - activeSlots.size;
+      for (let i = 0; i < toAdd; i += 1) {
+        spawnSlot();
+      }
+      console.info(`Discovery pool scaled up -> ${activeSlots.size} workers (${decision.reason}).`);
+    } else if (decision.scaledDirection === "down" && activeSlots.size > decision.targetWorkers) {
+      const candidates = [...activeSlots.values()].filter((s) => !s.stopRequested);
+      const excess = candidates.slice(decision.targetWorkers);
+      for (const slot of excess.slice(0, 1)) {
+        slot.stopRequested = true;
+      }
+      lastScaleDownAtMs = nowMs;
+      console.info(`Discovery pool scaling down slowly -> target ${decision.targetWorkers} (${decision.reason}).`);
+    }
+  }
+
+  await Promise.allSettled([...activeSlots.values()].map((slot) => slot.promise));
   console.info(`Lead discovery worker ${workerId} drained active work; closing DB connection.`);
+  await closeRealtimeBus();
   await closeMongoClient();
 }
 

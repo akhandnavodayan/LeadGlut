@@ -16,6 +16,7 @@
     "db:restore-test": "node scripts/restore-backup-test.mjs",
     "db:audit-indexes": "node scripts/audit-db-indexes.mjs",
     "db:migrate": "node scripts/run-migrations.mjs",
+    "db:archive-cold": "node scripts/archive-old-outreach.mjs",
     "report:nightly": "node scripts/generate-nightly-reports.mjs",
     "test:load-staging": "node scripts/load-test-staging.mjs",
     "test:chaos-staging": "node scripts/chaos-test-staging.mjs"
