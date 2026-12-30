@@ -19,6 +19,11 @@ import { auth } from "../lib/firebase";
 import { canonicalEmail, isDisposableEmail } from "../lib/email-identity";
 import { sendCustomAuthEmail } from "../lib/custom-auth-email";
 import {
+  mapSignInAuthError,
+  SIGN_IN_AUTH_MESSAGES,
+  waitForAuthTimingFloor,
+} from "../lib/auth-error-copy";
+import {
   fetchWithTimeout,
   readApiJson,
   sanitizeUiError,
@@ -428,6 +433,7 @@ export default function Home() {
     }
 
     setAuthLoading(true);
+    const authStartedAt = Date.now();
     try {
       if (
         maintenance.fullWebsite ||
@@ -550,25 +556,12 @@ export default function Home() {
       setView("dashboard");
       setAuthReady(true);
     } catch (error) {
+      await waitForAuthTimingFloor(authStartedAt);
       const code =
         error instanceof Error && "code" in error ? String(error.code) : "";
-      const messages: Record<string, string> = {
-        "auth/email-already-in-use":
-          "This email is already registered. Try signing in.",
-        "auth/invalid-credential": "Email or password is incorrect.",
-        "auth/invalid-email": "Enter a valid email address.",
-        "auth/weak-password": "Use a password with at least 6 characters.",
-        "auth/too-many-requests": "Too many attempts. Please try again later.",
-        "auth/user-not-found": "No account exists for this email.",
-        "auth/operation-not-allowed":
-          "This sign-in method is disabled in Firebase Authentication.",
-        "auth/quota-exceeded":
-          "Authentication service is temporarily busy. Please try again in a moment.",
-      };
       setAuthError(
-        code
-          ? messages[code] ||
-              sanitizeUiError(error, "Authentication failed. Please check your details.")
+        code && SIGN_IN_AUTH_MESSAGES[code]
+          ? mapSignInAuthError(code)
           : sanitizeUiError(error, "Authentication failed. Please check your details."),
       );
       setAuthReady(true);

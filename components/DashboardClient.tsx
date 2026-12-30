@@ -73,6 +73,11 @@ import {
 import { auth } from "../lib/firebase";
 import { canonicalEmail, isDisposableEmail } from "../lib/email-identity";
 import {
+  mapSignInAuthError,
+  SIGN_IN_AUTH_MESSAGES,
+  waitForAuthTimingFloor,
+} from "../lib/auth-error-copy";
+import {
   extractFirebaseAuthCode,
   formatPhoneAuthError,
   formatPhoneForDisplay,
@@ -5387,6 +5392,7 @@ export default function DashboardClient({
     setPhonePopupLoginLoading(true);
     setPhonePopupLoginError("");
     setPhonePopupLoginMessage("");
+    const loginStartedAt = Date.now();
     try {
       const email = phonePopupEmail.trim().toLowerCase();
       if (!canonicalEmail(email)) {
@@ -5424,17 +5430,12 @@ export default function DashboardClient({
       setPhonePopupOpen(false);
       showToast("Signed in to your account.");
     } catch (error) {
+      await waitForAuthTimingFloor(loginStartedAt);
       const code =
         error instanceof Error && "code" in error ? String(error.code) : "";
-      const messages: Record<string, string> = {
-        "auth/invalid-credential": "Email or password is incorrect.",
-        "auth/invalid-email": "Enter a valid email address.",
-        "auth/too-many-requests": "Too many attempts. Please try again later.",
-        "auth/user-not-found": "No account exists for this email.",
-      };
       setPhonePopupLoginError(
-        code
-          ? messages[code] || "Sign in failed. Please check your details."
+        code && SIGN_IN_AUTH_MESSAGES[code]
+          ? mapSignInAuthError(code)
           : sanitizeUiError(error, "Sign in failed. Please check your details."),
       );
     } finally {
