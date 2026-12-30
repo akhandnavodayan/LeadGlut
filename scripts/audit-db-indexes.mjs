@@ -98,33 +98,37 @@ async function runLiveExplainAudit() {
     console.error("MONGODB_URI is not set. Run with --benchmark-local or set MONGODB_URI.");
     process.exit(1);
   }
-  const { mongoDb, ensureMongoIndexes } = await import("../lib/mongo-client.js");
-  await ensureMongoIndexes();
-  const db = await mongoDb();
-  const results = [];
-  for (const plan of AUDITED_QUERY_PLANS) {
-    const start = performance.now();
-    const explain = await db
-      .collection(plan.collection)
-      .find(plan.filter)
-      .sort(plan.sort || { _id: 1 })
-      .limit(50)
-      .explain("executionStats");
-    const elapsedMs = Number((performance.now() - start).toFixed(2));
-    const stats = explain?.executionStats || {};
-    const stage = JSON.stringify(explain?.queryPlanner?.winningPlan || {});
-    const usesCollscan = stage.includes("COLLSCAN") && !stage.includes("IXSCAN");
-    results.push({
-      name: plan.name,
-      collection: plan.collection,
-      expectedIndex: plan.expectedIndex,
-      usesIxscan: stage.includes("IXSCAN"),
-      usesCollscan,
-      totalDocsExamined: Number(stats.totalDocsExamined ?? 0),
-      executionTimeMillis: Number(stats.executionTimeMillis ?? elapsedMs),
-    });
+  const { mongoDb, ensureMongoIndexes, closeMongoClient } = await import("../lib/mongo-client.js");
+  try {
+    await ensureMongoIndexes();
+    const db = await mongoDb();
+    const results = [];
+    for (const plan of AUDITED_QUERY_PLANS) {
+      const start = performance.now();
+      const explain = await db
+        .collection(plan.collection)
+        .find(plan.filter)
+        .sort(plan.sort || { _id: 1 })
+        .limit(50)
+        .explain("executionStats");
+      const elapsedMs = Number((performance.now() - start).toFixed(2));
+      const stats = explain?.executionStats || {};
+      const stage = JSON.stringify(explain?.queryPlanner?.winningPlan || {});
+      const usesCollscan = stage.includes("COLLSCAN") && !stage.includes("IXSCAN");
+      results.push({
+        name: plan.name,
+        collection: plan.collection,
+        expectedIndex: plan.expectedIndex,
+        usesIxscan: stage.includes("IXSCAN"),
+        usesCollscan,
+        totalDocsExamined: Number(stats.totalDocsExamined ?? 0),
+        executionTimeMillis: Number(stats.executionTimeMillis ?? elapsedMs),
+      });
+    }
+    console.log(JSON.stringify({ mode: "live-explain", auditedAt: new Date().toISOString(), results }, null, 2));
+  } finally {
+    await closeMongoClient().catch(() => undefined);
   }
-  console.log(JSON.stringify({ mode: "live-explain", auditedAt: new Date().toISOString(), results }, null, 2));
 }
 
 async function main() {
