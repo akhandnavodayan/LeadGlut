@@ -20,6 +20,7 @@ import { MAX_DELETE_BATCH_SIZE, isValidLeadId } from "../../../lib/outreach-batc
 import { resolveWorkspaceForUser } from "../../../lib/team-store";
 import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { projectAvailableLead, projectSavedLeadForRole } from "../../../lib/field-permissions";
+import { jsonWithEtag } from "../../../lib/http-etag";
 import { withApiRoute } from "../../../lib/api-route";
 import {
   LeadsDeleteSchema,
@@ -87,7 +88,8 @@ async function handleGet(request: NextRequest) {
       });
       const filtered = applyLeadFilters(result.leads);
       const paged = paginateItems(filtered, paging);
-      return NextResponse.json(
+      return jsonWithEtag(
+        request,
         {
           leads: paged.items.map((item) => projectSavedLeadForRole(item, workspace.role)),
           pagination: paged.pagination,
@@ -95,20 +97,21 @@ async function handleGet(request: NextRequest) {
           workspace,
           ...(result.quotaDegraded ? { quotaDegraded: true } : {}),
         },
-        { headers: { "Cache-Control": "no-store" } },
+        { headers: { "Cache-Control": "private, no-store" } },
       );
     }
 
     const available = await listAvailableLeadsWithFallback(db, { fresh });
     const filteredAvailable = applyLeadFilters(available.leads);
     const pagedAvailable = paginateItems(filteredAvailable, paging);
-    return NextResponse.json(
+    return jsonWithEtag(
+      request,
       {
         leads: pagedAvailable.items.map((item) => projectAvailableLead(item)),
         pagination: pagedAvailable.pagination,
         ...(available.quotaDegraded ? { quotaDegraded: true } : {}),
       },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
     const resolved = resolveApiError(error, "Leads could not be loaded.");

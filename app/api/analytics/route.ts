@@ -9,6 +9,7 @@ import { resolveWorkspaceForUser } from "../../../lib/team-store";
 import { getWalletTransactionHistory } from "../../../lib/wallet-ledger";
 import { listMongoWalletTransactions } from "../../../lib/wallet-mongo";
 import { loadLatestNightlyReport } from "../../../lib/nightly-reports";
+import { jsonWithEtag } from "../../../lib/http-etag";
 import { withApiRoute } from "../../../lib/api-route";
 
 export const runtime = "nodejs";
@@ -47,14 +48,15 @@ async function handleGet(request: NextRequest) {
     });
     const latestNightlyReport = await loadLatestNightlyReport(workspace.workspaceOwnerUid).catch(() => null);
 
-    return NextResponse.json(
+    return jsonWithEtag(
+      request,
       {
         analytics,
         latestNightlyReport,
         workspaceRole: workspace.role,
         ...(saved.quotaDegraded ? { quotaDegraded: true } : {}),
       },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
     const resolved = resolveApiError(error, "Analytics could not be loaded.");

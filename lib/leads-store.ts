@@ -5,6 +5,7 @@ import {
   runFirestoreWithGuard,
 } from "./api-errors";
 import { isMongoConfigured, tryMongoCollection } from "./mongo-client";
+import { executeMongoBulkWrites } from "./batch-write";
 import { getOrLoadCached, invalidateCachePrefix } from "./ttl-cache";
 import { loadMongoWalletAccount } from "./wallet-mongo";
 import { isAvailableLead, normalizePhoneToE164 } from "./wallet-ledger";
@@ -213,10 +214,11 @@ export async function listAvailableLeadsWithFallback(db: FirestoreDb, options: {
       if (rawLeads.length > 0 && isMongoConfigured()) {
         const leadsCol = await tryMongoCollection("leads");
         if (leadsCol) {
-          void leadsCol.bulkWrite(
+          void executeMongoBulkWrites(
+            leadsCol as never,
             rawLeads.slice(0, 400).map((lead) => ({
               updateOne: {
-                filter: { _id: lead.id } as never,
+                filter: { _id: lead.id },
                 update: {
                   $set: {
                     ...lead,
@@ -227,8 +229,8 @@ export async function listAvailableLeadsWithFallback(db: FirestoreDb, options: {
                 upsert: true,
               },
             })),
-            { ordered: false },
-          ).catch(() => undefined);
+            { batchSize: 100 },
+          );
         }
       }
 
@@ -613,21 +615,22 @@ export async function listSavedLeadsWithFallback(
       const savedCol = await tryMongoCollection("saved_leads");
       if (savedCol) {
         const byId = new Map(records.map((r) => [String(r.id), r]));
-        void savedCol.bulkWrite(
+        void executeMongoBulkWrites(
+          savedCol as never,
           mongoSavedBackfill.map(({ id, data }) => {
             const latest = byId.get(id) || data;
             const cleanData = { ...data, ...latest };
             delete cleanData._sortMs;
             return {
               updateOne: {
-                filter: { _id: `${uid}:${id}` } as never,
+                filter: { _id: `${uid}:${id}` },
                 update: { $set: cleanData, $setOnInsert: { createdAt: new Date() } },
                 upsert: true,
               },
             };
           }),
-          { ordered: false },
-        ).catch(() => undefined);
+          { batchSize: 100 },
+        );
       }
     }
 
@@ -815,17 +818,18 @@ export async function importAdminLeadsToStores(
   if (isMongoConfigured()) {
     const leadsCol = await tryMongoCollection("leads");
     if (leadsCol) {
-      await leadsCol.bulkWrite(
+      const bulkSummary = await executeMongoBulkWrites(
+        leadsCol as never,
         normalizedDocs.map(({ id, payload }) => ({
           updateOne: {
-            filter: { _id: id } as never,
+            filter: { _id: id },
             update: { $set: payload },
             upsert: true,
           },
         })),
-        { ordered: false },
+        { batchSize: 100 },
       );
-      savedInMongo = true;
+      savedInMongo = bulkSummary.succeededCount > 0;
     }
   }
 

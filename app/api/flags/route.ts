@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFeatureFlags } from "../../../lib/feature-flags";
+import { jsonWithEtag } from "../../../lib/http-etag";
 import { enforceRateLimit, extractClientIp } from "../../../lib/rate-limit";
 import { withApiRoute } from "../../../lib/api-route";
 
@@ -15,9 +16,10 @@ async function handleGet(request: NextRequest) {
     );
   }
   const flags = await getFeatureFlags();
-  return NextResponse.json(
+  return jsonWithEtag(
+    request,
     { flags },
-    { headers: { "Cache-Control": "no-store" } },
+    { headers: { "Cache-Control": "public, max-age=30, must-revalidate" } },
   );
 }
 
