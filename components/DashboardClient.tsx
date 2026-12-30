@@ -104,6 +104,8 @@ import {
   restoreWindowScroll,
   saveScrollPosition,
 } from "../lib/scroll-memory";
+import { buildDashboardUrlSearch, parseDashboardUrlFilters } from "../lib/url-filters";
+import { ALERT_INBOX_CHANNEL, loadReadAlertIds, saveReadAlertIds } from "../lib/alert-inbox";
 import { createLatestRequestGuard } from "../lib/debounced-search";
 import { scheduleIdleTask } from "../lib/idle-tasks";
 import {
@@ -734,6 +736,15 @@ export default function DashboardClient({
   const [queueActing, setQueueActing] = useState(false);
   const [overviewAnalytics, setOverviewAnalytics] = useState<OutreachAnalyticsResult | null>(null);
   const [workspaceAlerts, setWorkspaceAlerts] = useState<WorkspaceAlertItem[]>([]);
+  const [readAlertIds, setReadAlertIds] = useState<string[]>([]);
+  const urlFiltersHydratedRef = useRef(false);
+  const composerBaselineRef = useRef<{
+    whatsappTemplate: string;
+    smsTemplateBody: string;
+    emailTemplateSubject: string;
+    emailTemplateBody: string;
+  } | null>(null);
+  const [hasUnsavedComposerDraft, setHasUnsavedComposerDraft] = useState(false);
   const [billingCompany, setBillingCompany] = useState("");
   const [billingGstin, setBillingGstin] = useState("");
   const [billingAddress, setBillingAddress] = useState("");
@@ -1121,7 +1132,8 @@ export default function DashboardClient({
     }
   };
   useEffect(() => {
-    const savedNav = window.localStorage.getItem("leadglut-active-nav");
+    const urlFilters = parseDashboardUrlFilters(window.location.search);
+    const savedNav = urlFilters.tab || window.localStorage.getItem("leadglut-active-nav");
     if (
       savedNav &&
       (navItems.some(({ label }) => label === savedNav) ||
@@ -1130,6 +1142,20 @@ export default function DashboardClient({
       setActiveNav(savedNav);
       restoreWindowScroll(`section:${savedNav}`, { fallbackY: 0 });
     }
+    if (urlFilters.q) {
+      setSavedLeadSearch(urlFilters.q);
+      setDebouncedSavedSearch(urlFilters.q);
+    }
+    if (urlFilters.filter) {
+      setSavedLeadFilter(urlFilters.filter as typeof savedLeadFilter);
+    }
+    if (urlFilters.category) {
+      setSavedLeadCategory(urlFilters.category);
+    }
+    if (urlFilters.stage) {
+      setSavedLeadStageFilter(urlFilters.stage);
+    }
+    urlFiltersHydratedRef.current = true;
     let mounted = true;
     let hydratedUid = "";
     const triggerWorkspaceHydration = (
@@ -1465,8 +1491,11 @@ export default function DashboardClient({
         const settings = JSON.parse(savedWhatsAppSettings) as {
           template?: string;
         };
-        if (settings.template)
-          setWhatsappTemplate(removeLegacyAttribution(settings.template));
+        if (settings.template) {
+          const cleanTpl = removeLegacyAttribution(settings.template);
+          setWhatsappTemplate(cleanTpl);
+          if (composerBaselineRef.current) composerBaselineRef.current.whatsappTemplate = cleanTpl;
+        }
       } catch {
         window.localStorage.removeItem("leadglut-whatsapp-settings");
       }
@@ -1480,8 +1509,14 @@ export default function DashboardClient({
           subject?: string;
           body?: string;
         };
-        if (settings.subject) setEmailTemplateSubject(settings.subject);
-        if (settings.body) setEmailTemplateBody(settings.body);
+        if (settings.subject) {
+          setEmailTemplateSubject(settings.subject);
+          if (composerBaselineRef.current) composerBaselineRef.current.emailTemplateSubject = settings.subject;
+        }
+        if (settings.body) {
+          setEmailTemplateBody(settings.body);
+          if (composerBaselineRef.current) composerBaselineRef.current.emailTemplateBody = settings.body;
+        }
       } catch {
         window.localStorage.removeItem("leadglut-email-settings");
       }
@@ -1490,10 +1525,21 @@ export default function DashboardClient({
     if (savedSmsSettings) {
       try {
         const settings = JSON.parse(savedSmsSettings) as { body?: string };
-        if (settings.body) setSmsTemplateBody(settings.body);
+        if (settings.body) {
+          setSmsTemplateBody(settings.body);
+          if (composerBaselineRef.current) composerBaselineRef.current.smsTemplateBody = settings.body;
+        }
       } catch {
         window.localStorage.removeItem("leadglut-sms-settings");
       }
+    }
+    if (!composerBaselineRef.current) {
+      composerBaselineRef.current = {
+        whatsappTemplate,
+        smsTemplateBody,
+        emailTemplateSubject,
+        emailTemplateBody,
+      };
     }
 
     const user = auth.currentUser;
@@ -1636,6 +1682,93 @@ export default function DashboardClient({
     };
     window.addEventListener("keydown", onGlobalKeyDown);
     return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, []);
+
+  // Sync active tab & saved-lead search/filters to URL query parameters for shareable deep links
+  useEffect(() => {
+    if (!urlFiltersHydratedRef.current) return;
+    const nextSearch = buildDashboardUrlSearch(window.location.search, {
+      tab: activeNav,
+      q: debouncedSavedSearch,
+      filter: savedLeadFilter,
+      category: savedLeadCategory,
+      stage: savedLeadStageFilter,
+    });
+    const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [activeNav, debouncedSavedSearch, savedLeadFilter, savedLeadCategory, savedLeadStageFilter]);
+
+  // Continuous crash-safe draft saving & conditional unsaved-changes leave prompt
+  useEffect(() => {
+    const baseline = composerBaselineRef.current;
+    if (!baseline) return;
+    const dirty =
+      whatsappTemplate !== baseline.whatsappTemplate ||
+      smsTemplateBody !== baseline.smsTemplateBody ||
+      emailTemplateSubject !== baseline.emailTemplateSubject ||
+      emailTemplateBody !== baseline.emailTemplateBody;
+    setHasUnsavedComposerDraft(dirty);
+    if (!dirty) return;
+    const uid = auth.currentUser?.uid;
+    const timer = window.setTimeout(() => {
+      saveLocalDraft("dashboard", uid, {
+        whatsappTemplate,
+        smsTemplateBody,
+        emailTemplateSubject,
+        emailTemplateBody,
+        discoveryCategory,
+        discoveryCity,
+        businessNameInput,
+        profileNameInput,
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [
+    whatsappTemplate,
+    smsTemplateBody,
+    emailTemplateSubject,
+    emailTemplateBody,
+    discoveryCategory,
+    discoveryCity,
+    businessNameInput,
+    profileNameInput,
+  ]);
+
+  useEffect(() => {
+    if (!hasUnsavedComposerDraft) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedComposerDraft]);
+
+  // Notification inbox read state & cross-tab sync
+  useEffect(() => {
+    const uid = auth.currentUser?.uid;
+    setReadAlertIds([...loadReadAlertIds(uid)]);
+    const ch = typeof window.BroadcastChannel === "function" ? new window.BroadcastChannel(ALERT_INBOX_CHANNEL) : null;
+    if (ch) {
+      ch.onmessage = (event) => {
+        if (event.data?.type === "read_sync" && Array.isArray(event.data.readIds)) {
+          setReadAlertIds(event.data.readIds);
+        }
+      };
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key?.startsWith("leadglut-read-alerts:")) {
+        setReadAlertIds([...loadReadAlertIds(auth.currentUser?.uid)]);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      ch?.close();
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   useEffect(() => {
@@ -2687,6 +2820,7 @@ export default function DashboardClient({
         "leadglut-whatsapp-settings",
         JSON.stringify({ template }),
       );
+      if (composerBaselineRef.current) composerBaselineRef.current.whatsappTemplate = template;
       setSettingsMessage("WhatsApp template saved.");
       showToast("WhatsApp template saved.");
     } else if (channel === "sms") {
@@ -2694,6 +2828,7 @@ export default function DashboardClient({
         "leadglut-sms-settings",
         JSON.stringify({ body: smsTemplateBody }),
       );
+      if (composerBaselineRef.current) composerBaselineRef.current.smsTemplateBody = smsTemplateBody;
       setSettingsMessage("SMS template saved.");
       showToast("SMS template saved.");
     } else {
@@ -2704,9 +2839,15 @@ export default function DashboardClient({
           body: emailTemplateBody,
         }),
       );
+      if (composerBaselineRef.current) {
+        composerBaselineRef.current.emailTemplateSubject = emailTemplateSubject;
+        composerBaselineRef.current.emailTemplateBody = emailTemplateBody;
+      }
       setSettingsMessage("Email template saved.");
       showToast("Email template saved.");
     }
+    clearLocalDraft("dashboard", auth.currentUser?.uid);
+    setHasUnsavedComposerDraft(false);
   };
 
   const renderEmailForLead = (lead: Lead) => {
@@ -6341,7 +6482,7 @@ export default function DashboardClient({
                       <button
                         type="button"
                         className={phoneVerified || balance > 0 ? "onboarding-step-btn done" : "onboarding-step-btn"}
-                        onClick={() => setActiveNav("Wallet")}
+                        onClick={() => changeSection("Wallet")}
                       >
                         <span>{phoneVerified || balance > 0 ? "✓" : "1."}</span>
                         <span>Verify mobile / add wallet credit</span>
@@ -6349,7 +6490,7 @@ export default function DashboardClient({
                       <button
                         type="button"
                         className={leads.length > 0 || savedLeads.length > 0 ? "onboarding-step-btn done" : "onboarding-step-btn"}
-                        onClick={() => setActiveNav("Find Leads")}
+                        onClick={() => changeSection("Find leads")}
                       >
                         <span>{leads.length > 0 || savedLeads.length > 0 ? "✓" : "2."}</span>
                         <span>Discover leads by category & city</span>
@@ -6361,7 +6502,7 @@ export default function DashboardClient({
                             ? "onboarding-step-btn done"
                             : "onboarding-step-btn"
                         }
-                        onClick={() => setActiveNav("Saved Leads")}
+                        onClick={() => changeSection("Saved leads")}
                       >
                         <span>
                           {savedLeads.some((l) => Boolean(l.contactedAt || l.emailedAt || l.smsSentAt))
@@ -6439,6 +6580,18 @@ export default function DashboardClient({
                   <OverviewAnalyticsSection
                     analytics={overviewAnalytics}
                     alerts={workspaceAlerts}
+                    readAlertIds={readAlertIds}
+                    onMarkAlertRead={(alertId) => {
+                      const next = saveReadAlertIds(auth.currentUser?.uid, [...readAlertIds, alertId]);
+                      setReadAlertIds(next);
+                    }}
+                    onMarkAllAlertsRead={() => {
+                      const next = saveReadAlertIds(
+                        auth.currentUser?.uid,
+                        [...readAlertIds, ...workspaceAlerts.map((a) => a.id)],
+                      );
+                      setReadAlertIds(next);
+                    }}
                     isTelecaller={isTelecallerSeat}
                     onAlertAction={(target) => {
                       if (target === "wallet") changeSection("Wallet");
@@ -7049,6 +7202,11 @@ export default function DashboardClient({
                             `Launch Pan-India Search (₹${targetCount}) →`
                           )}
                         </button>
+                        {(isDiscoveryActive || discoveryStarting !== null) && (
+                          <small className="disabled-reason-hint" role="note">
+                            Search is currently in progress—wait for this batch to complete before launching another.
+                          </small>
+                        )}
                         <small className="finder-summary-foot">
                           Invalid phones &amp; duplicates are skipped and unused ₹ is auto-refunded when finished.
                         </small>
@@ -11499,12 +11657,12 @@ export default function DashboardClient({
               open={commandPaletteOpen}
               onClose={() => setCommandPaletteOpen(false)}
               commands={[
-                { id: "nav-overview", label: "Go to Overview", group: "Navigate", keywords: "home dashboard", shortcut: "1", onSelect: () => setActiveNav("Overview") },
-                { id: "nav-find", label: "Find new leads", group: "Navigate", keywords: "discover search", shortcut: "2", onSelect: () => setActiveNav("Find Leads") },
-                { id: "nav-saved", label: "Open Saved Leads & CRM", group: "Navigate", keywords: "crm saved pipeline", shortcut: "3", onSelect: () => setActiveNav("Saved Leads") },
-                { id: "nav-outreach", label: "Open Outreach & Templates", group: "Navigate", keywords: "whatsapp sms email", onSelect: () => setActiveNav("Outreach") },
-                { id: "nav-wallet", label: "Open Wallet & Billing", group: "Navigate", keywords: "razorpay topup gst invoice", onSelect: () => setActiveNav("Wallet") },
-                { id: "nav-settings", label: "Open Settings & Passkeys", group: "Navigate", keywords: "security 2fa passkey", onSelect: () => setActiveNav("Settings") },
+                { id: "nav-overview", label: "Go to Overview", group: "Navigate", keywords: "home dashboard", shortcut: "1", onSelect: () => changeSection("Overview") },
+                { id: "nav-find", label: "Find new leads", group: "Navigate", keywords: "discover search", shortcut: "2", onSelect: () => changeSection("Find leads") },
+                { id: "nav-saved", label: "Open Saved Leads & CRM", group: "Navigate", keywords: "crm saved pipeline", shortcut: "3", onSelect: () => changeSection("Saved leads") },
+                { id: "nav-outreach", label: "Open Outreach & Templates", group: "Navigate", keywords: "whatsapp sms email", onSelect: () => changeSection("Outreach") },
+                { id: "nav-wallet", label: "Open Wallet & Billing", group: "Navigate", keywords: "razorpay topup gst invoice", onSelect: () => changeSection("Wallet") },
+                { id: "nav-settings", label: "Open Settings & Passkeys", group: "Navigate", keywords: "security 2fa passkey", onSelect: () => changeSection("Settings") },
                 { id: "act-refresh", label: "Refresh workspace leads", group: "Actions", keywords: "sync reload", onSelect: () => void refreshWorkspaceLeads(undefined, true) },
                 { id: "act-queue", label: "Open Outreach Queue Monitor", group: "Actions", keywords: "pause resume jobs", onSelect: () => { setQueueModalOpen(true); void refreshQueueSummary(); } },
                 { id: "act-help", label: "Contact support", group: "Actions", keywords: "help", onSelect: openHelp },

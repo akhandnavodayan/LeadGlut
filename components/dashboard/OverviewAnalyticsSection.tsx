@@ -17,6 +17,9 @@ export type WorkspaceAlertItem = {
 type Props = {
   analytics: OutreachAnalyticsResult | null;
   alerts: WorkspaceAlertItem[];
+  readAlertIds?: string[];
+  onMarkAlertRead?: (id: string) => void;
+  onMarkAllAlertsRead?: () => void;
   isTelecaller: boolean;
   onAlertAction: (target?: WorkspaceAlertItem["actionTarget"]) => void;
   onOpenLeadCrm: (leadId: string) => void;
@@ -25,12 +28,18 @@ type Props = {
 export function OverviewAnalyticsSection({
   analytics,
   alerts,
+  readAlertIds = [],
+  onMarkAlertRead,
+  onMarkAllAlertsRead,
   isTelecaller,
   onAlertAction,
   onOpenLeadCrm,
 }: Props) {
   const [segmentTab, setSegmentTab] = useState<"categories" | "cities">("categories");
   if (!analytics && alerts.length === 0) return null;
+
+  const readSet = new Set(readAlertIds);
+  const unreadCount = alerts.filter((a) => !readSet.has(a.id)).length;
 
   const funnel = analytics?.funnel;
   const maxFunnel = Math.max(1, funnel?.totalSaved ?? 1);
@@ -41,25 +50,63 @@ export function OverviewAnalyticsSection({
   return (
     <div className="overview-analytics-stack">
       {alerts.length > 0 && (
-        <div className="alerts-banner-grid">
-          {alerts.map((alert) => (
-            <div className="workspace-alert-card macos-card" key={alert.id}>
-              <span className={`alert-dot ${alert.severity}`} aria-hidden="true" />
-              <div className="workspace-alert-copy">
-                <strong>{alert.title}</strong>
-                <p>{alert.description}</p>
-              </div>
-              {alert.actionLabel && alert.actionTarget && (
-                <button
-                  type="button"
-                  className="text-button macos-control"
-                  onClick={() => onAlertAction(alert.actionTarget)}
+        <div className="alerts-inbox-wrap">
+          <div className="alerts-inbox-head">
+            <span style={{ fontSize: 12.5, fontWeight: 700 }}>
+              Notifications ({unreadCount} unread / {alerts.length} total)
+            </span>
+            {unreadCount > 0 && onMarkAllAlertsRead && (
+              <button
+                type="button"
+                className="text-button macos-control"
+                onClick={onMarkAllAlertsRead}
+              >
+                Mark all read
+              </button>
+            )}
+          </div>
+          <div className="alerts-banner-grid">
+            {alerts.map((alert) => {
+              const isRead = readSet.has(alert.id);
+              return (
+                <div
+                  className={`workspace-alert-card macos-card${isRead ? " is-read" : " is-unread"}`}
+                  key={alert.id}
                 >
-                  {alert.actionLabel} →
-                </button>
-              )}
-            </div>
-          ))}
+                  <span className={`alert-dot ${alert.severity}`} aria-hidden="true" />
+                  <div className="workspace-alert-copy">
+                    <strong>
+                      {alert.title} {!isRead && <small className="unread-pill">Unread</small>}
+                    </strong>
+                    <p>{alert.description}</p>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    {!isRead && onMarkAlertRead && (
+                      <button
+                        type="button"
+                        className="text-button macos-control"
+                        onClick={() => onMarkAlertRead(alert.id)}
+                      >
+                        Mark read
+                      </button>
+                    )}
+                    {alert.actionLabel && alert.actionTarget && (
+                      <button
+                        type="button"
+                        className="text-button macos-control"
+                        onClick={() => {
+                          onMarkAlertRead?.(alert.id);
+                          onAlertAction(alert.actionTarget);
+                        }}
+                      >
+                        {alert.actionLabel} →
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
