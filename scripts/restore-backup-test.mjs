@@ -18,12 +18,16 @@ const args = process.argv.slice(2).filter((arg) => arg !== "--");
 const force = args.includes("--force");
 const archiveArg = args.find((arg) => !arg.startsWith("--"));
 
-if (!archiveArg && process.argv[1]?.endsWith("restore-backup-test.mjs")) {
+const isCliEntry = Boolean(
+  process.argv[1] && path.basename(process.argv[1]) === "restore-backup-test.mjs",
+);
+
+if (!archiveArg && isCliEntry) {
   console.error("Usage: node scripts/restore-backup-test.mjs <path-to-backup.{ndjson|ejson}.gz>");
   process.exit(1);
 }
 
-function computeFileSha256(filePath) {
+export function computeFileSha256(filePath) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash("sha256");
     const stream = fs.createReadStream(filePath);
@@ -33,7 +37,7 @@ function computeFileSha256(filePath) {
   });
 }
 
-async function restoreStreamingNdjsonArchive(archivePath, client, targetDbName, forceRestore) {
+export async function restoreStreamingNdjsonArchive(archivePath, client, targetDbName, forceRestore) {
   const gunzip = fs.createReadStream(archivePath).pipe(zlib.createGunzip());
   const rl = readline.createInterface({ input: gunzip, crlfDelay: Infinity });
 
@@ -168,7 +172,7 @@ async function main() {
   }
 }
 
-if (archiveArg) {
+if (archiveArg && isCliEntry) {
   main().catch((err) => {
     console.error(
       JSON.stringify({
