@@ -20,6 +20,7 @@ import {
   checkLeadOwnershipWithFallback,
   recordOutreachEvent,
 } from "../../../../lib/outreach-store";
+import { createUnsubscribeToken, isContactDndBlocked } from "../../../../lib/dnd-store";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { withApiRoute } from "../../../../lib/api-route";
 import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
@@ -78,12 +79,43 @@ async function sendSingleEmailLead(params: {
   }
 
   const recipient = String(rawTo || savedData?.email || leadData?.email || "").trim();
+  const dndCheck = await isContactDndBlocked({
+    db,
+    userId,
+    savedData,
+    leadData,
+    email: recipient,
+  });
+  if (dndCheck.blocked) {
+    throw new ClientIntegrationError(
+      "This contact is on your workspace DND / opt-out list and was skipped safely.",
+      409,
+      "CONTACT_OPTED_OUT",
+    );
+  }
+
   const leadName = String(savedData?.name || leadData?.businessName || leadData?.name || "there").trim();
   const location = String(savedData?.location || leadData?.city || "your area").trim();
   const defaultSubject = `Quick question for ${leadName}`;
   const defaultText = `Hi ${leadName} team,\n\nI came across ${leadName} in ${location} and wanted to reach out regarding how we can help grow your customer inquiries.\n\nBest regards,\n${config?.fromName || config?.fromEmail || "Team"}`;
   const subject = rawSubject?.trim() ? rawSubject.trim() : defaultSubject;
-  const text = rawText?.trim() ? rawText.trim() : defaultText;
+  let text = rawText?.trim() ? rawText.trim() : defaultText;
+
+  let unsubUrl = "";
+  try {
+    const token = createUnsubscribeToken({ userId, email: recipient, leadId });
+    if (token) {
+      const origin = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://webglut.me").replace(/\/+$/, "");
+      unsubUrl = `${origin}/api/outreach/unsubscribe?token=${encodeURIComponent(token)}`;
+    }
+  } catch {
+    unsubUrl = "";
+  }
+  if (text.includes("{{unsubscribe_url}}")) {
+    text = text.replace(/\{\{unsubscribe_url\}\}/g, unsubUrl);
+  } else if (unsubUrl && !/unsubscribe/i.test(text)) {
+    text = `${text}\n\nTo opt out: ${unsubUrl}`;
+  }
 
   const result = await sendEmailWithClientIntegration({
     config,

@@ -18,6 +18,8 @@ import {
   checkLeadOwnershipWithFallback,
   recordOutreachEvent,
 } from "../../../../lib/outreach-store";
+import { isContactDndBlocked } from "../../../../lib/dnd-store";
+import { computeChannelWarmupLimit } from "../../../../lib/warmup-pacing";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { assertFeatureEnabled } from "../../../../lib/feature-flags";
@@ -165,6 +167,21 @@ async function dispatchSingleSmsLead(params: {
     ? rawPhone.trim()
     : String(savedData?.phone || leadData?.phone || "").trim();
   const recipient = normalizeSmsPhone(effectivePhone);
+
+  const dndCheck = await isContactDndBlocked({
+    db,
+    userId,
+    savedData,
+    leadData,
+    phone: recipient,
+  });
+  if (dndCheck.blocked) {
+    throw new ClientIntegrationError(
+      "This contact is on your workspace DND / opt-out list and was skipped safely.",
+      409,
+      "CONTACT_OPTED_OUT",
+    );
+  }
 
   if (useGoogleMessages) {
     const resolvedKey = resolveBatchIdempotencyKey(idempotencyKey, "sms", leadId);
@@ -340,13 +357,23 @@ async function handleGet(request: NextRequest) {
         ]);
         const usedToday = mongoAccount?.smsDay === day ? Number(mongoAccount.smsCount ?? 0) : 0;
         const rawNext = mongoAccount?.nextGoogleMessagesAt;
+        const warmup = computeChannelWarmupLimit({
+          channel: "sms",
+          linkedAt: (gmSession?.linkedAt as string | Date | undefined) || null,
+          warmupEnabled: gmSession?.warmupBypass !== true,
+          fullLimit: DAILY_GOOGLE_MESSAGES_LIMIT,
+        });
         return NextResponse.json(
           {
             linked: gmSession?.linked === true,
             phoneLabel: typeof gmSession?.phoneLabel === "string" ? gmSession.phoneLabel : null,
-            dailyLimit: DAILY_GOOGLE_MESSAGES_LIMIT,
+            dailyLimit: warmup.effectiveLimit,
+            fullDailyLimit: DAILY_GOOGLE_MESSAGES_LIMIT,
             usedToday,
-            remainingToday: Math.max(0, DAILY_GOOGLE_MESSAGES_LIMIT - usedToday),
+            remainingToday: Math.max(0, warmup.effectiveLimit - usedToday),
+            warmupActive: warmup.active,
+            warmupLabel: warmup.stageLabel,
+            warmupBypass: gmSession?.warmupBypass === true,
             queuedCount,
             nextSmsAt: rawNext ? new Date(rawNext as string | number | Date).toISOString() : null,
           },

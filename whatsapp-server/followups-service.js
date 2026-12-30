@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const { isWithinSendWindow, normalizeOutreachAutomationSettings } = require("../lib/sequence-config");
 const { renderOutreachTemplate } = require("../lib/outreach-templates");
+const { isOptOutMessageText, recordWorkspaceDnd } = require("../lib/dnd-store");
 const { enqueueGoogleMessagesJob } = require("./google-messages-queue");
 const { normalizeSmsPhone } = require("./google-messages-service");
 
@@ -99,6 +100,7 @@ async function recordIncomingWhatsAppReply(mongoDb, db, uid, message, now = new 
   }
 
   const matchedLeadIds = matchedLeads.map((item) => String(item.leadId || item.id || ""));
+  const optedOut = isOptOutMessageText(bodyText);
   const seqCol = mongoDb.collection("outreach_sequences");
   const repliesCol = mongoDb.collection("outreach_replies");
 
@@ -114,11 +116,33 @@ async function recordIncomingWhatsAppReply(mongoDb, db, uid, message, now = new 
           lastReplyText: replyPreview,
           lastReplyAt: now,
           unreadReply: true,
-          ...(upgradeStage ? { crmStage: "replied" } : {}),
+          ...(optedOut
+            ? {
+                crmStage: "not_interested",
+                dndBlocked: true,
+                dndReason: "whatsapp_reply_opt_out",
+                dndOptedOutAt: now,
+              }
+            : upgradeStage
+              ? { crmStage: "replied" }
+              : {}),
           updatedAt: now,
         },
       },
     ).catch(() => undefined);
+
+    if (optedOut) {
+      await recordWorkspaceDnd({
+        mongoDb,
+        db,
+        userId: uid,
+        phone: `+${fromDigits}`,
+        leadId,
+        reason: "whatsapp_reply_opt_out",
+        source: "whatsapp_reply",
+        now,
+      }).catch(() => undefined);
+    }
 
     await repliesCol.insertOne({
       userId: uid,
@@ -127,6 +151,7 @@ async function recordIncomingWhatsAppReply(mongoDb, db, uid, message, now = new 
       channel: "whatsapp",
       fromPhone: `+${fromDigits}`,
       text: replyPreview,
+      optedOut,
       receivedAt: now,
       createdAt: now,
     }).catch(() => undefined);
@@ -138,7 +163,16 @@ async function recordIncomingWhatsAppReply(mongoDb, db, uid, message, now = new 
         lastReplyText: replyPreview,
         lastReplyAt: now,
         unreadReply: true,
-        ...(upgradeStage ? { crmStage: "replied" } : {}),
+        ...(optedOut
+          ? {
+              crmStage: "not_interested",
+              dndBlocked: true,
+              dndReason: "whatsapp_reply_opt_out",
+              dndOptedOutAt: now,
+            }
+          : upgradeStage
+            ? { crmStage: "replied" }
+            : {}),
         updatedAt: now,
       }, { merge: true }).catch(() => undefined);
     }
@@ -146,10 +180,16 @@ async function recordIncomingWhatsAppReply(mongoDb, db, uid, message, now = new 
 
   await seqCol.updateMany(
     { userId: uid, leadId: { $in: matchedLeadIds }, status: "active" },
-    { $set: { status: "replied_stopped", stoppedReason: "whatsapp_reply", updatedAt: now } },
+    {
+      $set: {
+        status: optedOut ? "opted_out_stopped" : "replied_stopped",
+        stoppedReason: optedOut ? "whatsapp_opt_out" : "whatsapp_reply",
+        updatedAt: now,
+      },
+    },
   ).catch(() => undefined);
 
-  return { matchedCount: matchedLeads.length, matchedLeadIds };
+  return { matchedCount: matchedLeads.length, matchedLeadIds, optedOut };
 }
 
 async function enrollLeadInOutreachSequence(mongoDb, { userId, leadId, channel = "whatsapp", now = new Date() }) {

@@ -32,6 +32,7 @@ import {
   GoogleMessagesAuthSchema,
   OutreachQueuePostSchema,
   OutreachPitchSchema,
+  DndActionSchema,
   AdminActionSchema,
   GenericObjectBodySchema,
 } from "./validation-schemas-core";
@@ -68,6 +69,7 @@ export {
   GoogleMessagesAuthSchema,
   OutreachQueuePostSchema,
   OutreachPitchSchema,
+  DndActionSchema,
   AdminActionSchema,
   GenericObjectBodySchema,
 };

@@ -156,11 +156,21 @@ export declare const GoogleMessagesAuthSchema: z.ZodType<{
   reset?: boolean;
 }>;
 export declare const OutreachQueuePostSchema: z.ZodType<{
-  action?: "pause" | "resume" | "cancel_queued" | "update_window";
+  action?: "pause" | "resume" | "cancel_queued" | "update_window" | "set_warmup";
   respectSendWindow?: boolean;
   sendWindowStartHour?: number;
   sendWindowEndHour?: number;
+  channel?: "whatsapp" | "sms";
+  warmupBypass?: boolean;
   [key: string]: unknown;
+}>;
+export declare const DndActionSchema: z.ZodType<{
+  leadId?: string;
+  phone?: string;
+  email?: string;
+  instagram?: string;
+  reason?: string;
+  contactKey?: string;
 }>;
 export declare const OutreachPitchSchema: z.ZodType<{
   leadId?: string;

@@ -156,10 +156,38 @@ async function handlePost(request: NextRequest) {
 
     const parsedBody = await parseJsonWithSchema(request, OutreachQueuePostSchema);
     if (!parsedBody.ok) return parsedBody.response;
-    const body = parsedBody.data as { action?: unknown };
+    const body = parsedBody.data as { action?: unknown; channel?: unknown; warmupBypass?: unknown };
     const action = typeof body.action === "string" ? body.action.trim().toLowerCase() : "";
     const ownerUid = workspace.workspaceOwnerUid;
     const now = new Date();
+
+    if (action === "set_warmup") {
+      const channel = body.channel === "sms" ? "sms" : "whatsapp";
+      const bypass = Boolean(body.warmupBypass);
+      if (isMongoConfigured()) {
+        const colName = channel === "sms" ? "google_messages_sessions" : "whatsapp_sessions";
+        const col = await tryMongoCollection(colName);
+        if (col) {
+          await col
+            .updateOne(
+              { _id: ownerUid } as never,
+              { $set: { uid: ownerUid, warmupBypass: bypass, updatedAt: now } } as never,
+              { upsert: true } as never,
+            )
+            .catch(() => undefined);
+        }
+      }
+      invalidateCachePrefix(`sms-session:${ownerUid}`);
+      const summary = await summarizeQueue(ownerUid, db, { fresh: true });
+      return NextResponse.json({
+        ...summary,
+        channel,
+        warmupBypass: bypass,
+        message: bypass
+          ? `${channel === "sms" ? "SIM SMS" : "WhatsApp"} warm-up ramp disabled (full daily capacity active).`
+          : `${channel === "sms" ? "SIM SMS" : "WhatsApp"} warm-up protection enabled.`,
+      });
+    }
 
     if (action === "pause" || action === "resume") {
       const current = await loadUserOutreachAutomation(db, ownerUid);

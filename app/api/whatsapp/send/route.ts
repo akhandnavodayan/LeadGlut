@@ -11,10 +11,10 @@ import {
   resolveBatchIdempotencyKey,
   type BatchExecutionItemResult,
 } from "../../../../lib/outreach-batch";
-import { recordOutreachEvent } from "../../../../lib/outreach-store";
+import { recordOutreachEvent, checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
+import { isContactDndBlocked } from "../../../../lib/dnd-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { adminServices } from "../../../../lib/firebase-admin";
-import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
@@ -345,6 +345,21 @@ async function handlePost(request: NextRequest) {
                 };
               }
             }
+            const dndCheck = await isContactDndBlocked({
+              db,
+              userId: ownerUid,
+              savedData: ownership.savedData,
+              leadData: ownership.leadData,
+            });
+            if (dndCheck.blocked) {
+              return {
+                leadId,
+                ok: false,
+                status: 409,
+                code: "CONTACT_OPTED_OUT",
+                error: "This contact is on your workspace DND / opt-out list and was skipped safely.",
+              };
+            }
             const result = await enqueueWhatsAppLead({
               db,
               userId: ownerUid,
@@ -449,6 +464,21 @@ async function handlePost(request: NextRequest) {
       if (!isLeadAssignedToMember(ownership.savedData, user.uid, workspace.actorEmail)) {
         return NextResponse.json({ error: "This lead is not assigned to your team seat." }, { status: 403 });
       }
+    }
+    const dndCheck = await isContactDndBlocked({
+      db,
+      userId: ownerUid,
+      savedData: ownership.savedData,
+      leadData: ownership.leadData,
+    });
+    if (dndCheck.blocked) {
+      return NextResponse.json(
+        {
+          error: "This contact is on your workspace DND / opt-out list and was skipped safely.",
+          code: "CONTACT_OPTED_OUT",
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } },
+      );
     }
     const { url, apiKey } = whatsappService();
     const result = await enqueueWhatsAppLead({

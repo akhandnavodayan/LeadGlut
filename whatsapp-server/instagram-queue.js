@@ -138,6 +138,9 @@ async function enqueueInstagramFollowJobMongo(mongoDb, {
   if (!ownedLead || (!savedDoc?.purchasedAt && !mainLeadDoc?.purchasedAt)) {
     throw queueError("Unlock this lead into Saved leads before following on Instagram.", 403, "LEAD_NOT_PURCHASED");
   }
+  if (ownedLead.dndBlocked === true || savedDoc?.dndBlocked === true) {
+    throw queueError("This contact is on your workspace DND / opt-out list.", 409, "CONTACT_OPTED_OUT");
+  }
   if (ownedLead.instagramFollowedAt || ownedLead.instagramStatus === "followed" || ownedLead.instagramStatus === "requested") {
     throw queueError("This lead has already been followed on Instagram.", 409, "ALREADY_FOLLOWED");
   }
@@ -361,6 +364,9 @@ async function enqueueInstagramFollowJob(db, {
     }
 
     const saved = savedSnapshot.data() || {};
+    if (saved.dndBlocked === true) {
+      throw queueError("This contact is on your workspace DND / opt-out list.", 409, "CONTACT_OPTED_OUT");
+    }
     if (
       saved.instagramFollowedAt ||
       saved.instagramStatus === "followed" ||

@@ -11,6 +11,7 @@ import {
   checkLeadOwnershipWithFallback,
   recordOutreachEvent,
 } from "../../../../lib/outreach-store";
+import { isContactDndBlocked } from "../../../../lib/dnd-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 import { normalizeInstagramHandle } from "../../../../lib/client-email";
@@ -339,6 +340,23 @@ async function handlePost(request: NextRequest) {
 
       const rawInstagramTarget = savedData?.instagram || leadData?.instagram || "";
       const normalizedTarget = normalizeInstagramHandle(rawInstagramTarget);
+
+      const dndCheck = await isContactDndBlocked({
+        db,
+        userId: user.uid,
+        savedData,
+        leadData,
+        instagram: normalizedTarget.handle,
+      });
+      if (dndCheck.blocked) {
+        return NextResponse.json(
+          {
+            error: "This contact is on your workspace DND / opt-out list and was skipped safely.",
+            code: "CONTACT_OPTED_OUT",
+          },
+          { status: 409, headers: { "Cache-Control": "no-store" } },
+        );
+      }
 
       const { url, apiKey } = outreachWorkerService();
       const result = await workerRequest(`${url}/api/instagram/follow`, apiKey, {

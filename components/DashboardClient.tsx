@@ -262,6 +262,8 @@ type Lead = {
   lastReplyText?: string | null;
   lastReplyAt?: string | null;
   unreadReply?: boolean;
+  dndBlocked?: boolean;
+  dndReason?: string | null;
   assignedToUid?: string | null;
   assignedToEmail?: string | null;
   assignedToName?: string | null;
@@ -682,7 +684,11 @@ export default function DashboardClient({
     remainingToday: 100,
     queuedCount: 0,
     phoneLabel: null as string | null,
+    warmupActive: false,
+    warmupLabel: "",
+    warmupBypass: false,
   });
+  const [waWarmupBypass, setWaWarmupBypass] = useState(false);
   const [smsSecretInput, setSmsSecretInput] = useState("");
   const [smsTestPhoneInput, setSmsTestPhoneInput] = useState("");
   const [sendingSmsLeadIds, setSendingSmsLeadIds] = useState<string[]>([]);
@@ -6480,14 +6486,92 @@ export default function DashboardClient({
     (lead) => Boolean(lead?.id) && selectedSavedLeadSet.has(lead.id),
   );
   const selectedWhatsAppEligibleCount = selectedSavedLeadObjects.filter(
-    (lead) => isLeadWhatsAppBatchEligible(lead) && !contactingLeadIds.includes(lead.id),
+    (lead) => !lead.dndBlocked && isLeadWhatsAppBatchEligible(lead) && !contactingLeadIds.includes(lead.id),
   ).length;
   const selectedSmsEligibleCount = selectedSavedLeadObjects.filter(
-    (lead) => isLeadSmsBatchEligible(lead) && !sendingSmsLeadIds.includes(lead.id),
+    (lead) => !lead.dndBlocked && isLeadSmsBatchEligible(lead) && !sendingSmsLeadIds.includes(lead.id),
   ).length;
   const selectedEmailEligibleCount = selectedSavedLeadObjects.filter(
-    (lead) => isLeadEmailBatchEligible(lead) && !emailingLeadIds.includes(lead.id),
+    (lead) => !lead.dndBlocked && isLeadEmailBatchEligible(lead) && !emailingLeadIds.includes(lead.id),
   ).length;
+
+  const toggleLeadDnd = async (lead: Lead, block: boolean) => {
+    const user = auth.currentUser;
+    if (!user || !lead?.id) return;
+    try {
+      const token = await user.getIdToken();
+      if (block) {
+        const res = await fetchWithTimeout("/api/outreach/dnd", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ leadId: lead.id, reason: "manual_dnd" }),
+        }, 10_000);
+        if (!res.ok) throw new Error("Could not add lead to DND.");
+        setSavedLeads((cur) =>
+          cur.map((item) =>
+            item?.id === lead.id
+              ? { ...item, dndBlocked: true, dndReason: "manual_dnd", crmStage: "not_interested" }
+              : item,
+          ),
+        );
+        showToast(`${lead.name} added to DND opt-out list.`);
+      } else {
+        const rawDigits = String(lead.phone || "").replace(/\D/g, "");
+        const key = rawDigits.length >= 7
+          ? `phone:${rawDigits.length >= 10 ? rawDigits.slice(-10) : rawDigits}`
+          : lead.email
+            ? `email:${lead.email.trim().toLowerCase()}`
+            : "";
+        if (key) {
+          await fetchWithTimeout("/api/outreach/dnd", {
+            method: "DELETE",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ contactKey: key, leadId: lead.id }),
+          }, 10_000);
+        }
+        setSavedLeads((cur) =>
+          cur.map((item) =>
+            item?.id === lead.id ? { ...item, dndBlocked: false, dndReason: null } : item,
+          ),
+        );
+        showToast(`${lead.name} removed from DND list.`);
+      }
+    } catch {
+      setPaymentError("Could not update DND opt-out status.");
+    }
+  };
+
+  const toggleChannelWarmup = async (channel: "whatsapp" | "sms", bypass: boolean) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const res = await fetchWithTimeout("/api/outreach/queue", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: "set_warmup", channel, warmupBypass: bypass }),
+      }, 10_000);
+      const parsed = await readApiJson<{ message?: string }>(res);
+      if (!res.ok) throw new Error(parsed.data.error || "Could not update warm-up pacing.");
+      if (channel === "whatsapp") {
+        setWaWarmupBypass(bypass);
+      } else {
+        setGoogleMessagesQuota((prev) => ({ ...prev, warmupBypass: bypass, warmupActive: !bypass && prev.warmupActive }));
+      }
+      showToast(parsed.data.message || "Warm-up setting updated.");
+    } catch (error) {
+      setPaymentError(sanitizeUiError(error, "Could not update warm-up setting."));
+    }
+  };
 
   const toggleSavedLeadSelection = (leadId: string) => {
     setSelectedSavedLeadIds((current) =>
@@ -8586,6 +8670,9 @@ export default function DashboardClient({
                                   @{lead.assignedToName}
                                 </span>
                               )}
+                              {lead.dndBlocked && (
+                                <span className="due-badge overdue">DND Opt-Out</span>
+                              )}
                             </div>
                             <div className="saved-lead-meta-row">
                               {(lead.work || lead.location) && (
@@ -8913,6 +9000,17 @@ export default function DashboardClient({
                                     }}
                                   >
                                     <Check size={13} strokeWidth={1.8} /> Mark Deal Won
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenLeadMenuId(null);
+                                      void toggleLeadDnd(lead, !lead.dndBlocked);
+                                    }}
+                                  >
+                                    <SlidersHorizontal size={13} strokeWidth={1.8} />{" "}
+                                    {lead.dndBlocked ? "Remove from DND" : "Mark DND Opt-Out"}
                                   </button>
                                   {!isTelecallerSeat && (
                                     <>
@@ -10744,9 +10842,18 @@ export default function DashboardClient({
                             </span>
                           </div>
                           <p>
-                            Once scanned, your WhatsApp link stays persisted across restarts and reloads until you manually unlink it here.
+                            Once scanned, your WhatsApp link stays persisted across restarts and reloads until you manually unlink it here. New numbers automatically use safe Day 1-5 warm-up pacing (8 → 14 → 20/day).
                           </p>
                           <div className="integration-actions">
+                            <button
+                              type="button"
+                              className="text-button macos-control"
+                              onClick={() => void toggleChannelWarmup("whatsapp", !waWarmupBypass)}
+                            >
+                              {waWarmupBypass
+                                ? "Warm-up Bypassed (20/day)"
+                                : "Safe Warm-up Active · Tap for Aged SIM"}
+                            </button>
                             <button
                               type="button"
                               className="primary-button macos-control"

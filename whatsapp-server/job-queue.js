@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const { enqueueDeadLetterJob } = require("../lib/dead-letter-queue");
 const { computeBackoffWithJitter } = require("../lib/retry");
+const { DEFAULT_WHATSAPP_LIMIT, computeChannelWarmupLimit } = require("../lib/warmup-pacing");
 
 const MAX_ATTEMPTS = 5;
 const MAX_ACTIVE_WA_JOBS_PER_USER = Math.max(5, Number(process.env.WA_MAX_QUEUED_PER_USER || 25));
@@ -90,10 +91,11 @@ async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idemp
     };
   }
 
-  const [account, savedDoc, mainLeadDoc] = await Promise.all([
+  const [account, savedDoc, mainLeadDoc, waSession] = await Promise.all([
     walletCol.findOne({ _id: userId }),
     savedCol.findOne({ _id: `${userId}:${leadId.trim()}` }),
     leadsCol.findOne({ _id: leadId.trim() }),
+    mongoDb.collection("whatsapp_sessions").findOne({ _id: userId }).catch(() => null),
   ]);
 
   if (!account) {
@@ -105,6 +107,12 @@ async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idemp
   if (!ownedLead || (!savedDoc?.purchasedAt && !mainLeadDoc?.purchasedAt)) {
     const err = new Error("This lead must be purchased before contacting it.");
     err.status = 403;
+    throw err;
+  }
+  if (ownedLead.dndBlocked === true || savedDoc?.dndBlocked === true) {
+    const err = new Error("This contact is on your workspace DND / opt-out list and was skipped safely.");
+    err.status = 409;
+    err.code = "CONTACT_OPTED_OUT";
     throw err;
   }
   if (ownedLead.contactedAt || ownedLead.contactStatus === "sent") {
@@ -154,12 +162,21 @@ async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idemp
     throw err;
   }
 
+  const warmup = computeChannelWarmupLimit({
+    channel: "whatsapp",
+    linkedAt: waSession?.linkedAt || null,
+    warmupEnabled: waSession?.warmupBypass !== true,
+    fullLimit: DEFAULT_WHATSAPP_LIMIT,
+    now,
+  });
+  const effectiveDailyLimit = warmup.effectiveLimit;
+
   const updatedWallet = await walletCol.findOneAndUpdate(
     {
       _id: userId,
       $or: [
         { contactDay: { $ne: day } },
-        { contactDay: day, contactCount: { $lt: 20 } },
+        { contactDay: day, contactCount: { $lt: effectiveDailyLimit } },
         { contactDay: day, contactCount: { $exists: false } },
       ],
     },
@@ -177,8 +194,13 @@ async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idemp
     { returnDocument: "after" },
   );
   if (!updatedWallet) {
-    const err = new Error("Daily WhatsApp contact limit of 20 leads has been reached.");
+    const err = new Error(
+      warmup.active
+        ? `WhatsApp warm-up limit of ${effectiveDailyLimit} leads (${warmup.stageLabel}) reached today to keep your account safe.`
+        : `Daily WhatsApp contact limit of ${effectiveDailyLimit} leads has been reached.`,
+    );
     err.status = 429;
+    err.code = "DAILY_WHATSAPP_LIMIT_REACHED";
     throw err;
   }
 
@@ -248,6 +270,11 @@ async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idemp
     queued: true,
     attemptCount: 0,
     reused: false,
+    usedToday: Number(updatedWallet.contactCount ?? 1),
+    dailyLimit: effectiveDailyLimit,
+    fullDailyLimit: DEFAULT_WHATSAPP_LIMIT,
+    warmupActive: warmup.active,
+    warmupLabel: warmup.stageLabel,
     queuePosition,
     queuedCount: queuePosition,
     maxActivePerUser: MAX_ACTIVE_WA_JOBS_PER_USER,

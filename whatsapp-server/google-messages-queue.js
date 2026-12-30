@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const { enqueueDeadLetterJob } = require("../lib/dead-letter-queue");
 const { computeBackoffWithJitter } = require("../lib/retry");
+const { computeChannelWarmupLimit } = require("../lib/warmup-pacing");
 const { DAILY_GOOGLE_MESSAGES_LIMIT } = require("./google-messages-service");
 
 const MAX_ATTEMPTS = 3;
@@ -42,12 +43,23 @@ async function getGoogleMessagesSummaryMongo(mongoDb, uid, now = new Date(), dai
   ]);
   const usedToday = account?.smsDay === day ? Number(account.smsCount ?? 0) : 0;
   const nextSmsAt = asDate(account?.nextGoogleMessagesAt)?.toISOString() || null;
+  const warmup = computeChannelWarmupLimit({
+    channel: "sms",
+    linkedAt: sessionDoc?.linkedAt || null,
+    warmupEnabled: sessionDoc?.warmupBypass !== true,
+    fullLimit: dailyLimit,
+    now,
+  });
   return {
     linked: Boolean(sessionDoc?.linked),
     phoneLabel: sessionDoc?.phoneLabel || null,
-    dailyLimit,
+    dailyLimit: warmup.effectiveLimit,
+    fullDailyLimit: dailyLimit,
     usedToday,
-    remainingToday: Math.max(0, dailyLimit - usedToday),
+    remainingToday: Math.max(0, warmup.effectiveLimit - usedToday),
+    warmupActive: warmup.active,
+    warmupLabel: warmup.stageLabel,
+    warmupBypass: Boolean(sessionDoc?.warmupBypass),
     queuedCount,
     nextSmsAt,
   };
@@ -117,6 +129,9 @@ async function enqueueGoogleMessagesJob(
   if (!ownedLead || (!savedDoc?.purchasedAt && !mainLeadDoc?.purchasedAt)) {
     throw queueError("Unlock this lead into Saved leads before sending an SMS.", 403, "LEAD_NOT_PURCHASED");
   }
+  if (ownedLead.dndBlocked === true || savedDoc?.dndBlocked === true) {
+    throw queueError("This contact is on your workspace DND / opt-out list and was skipped safely.", 409, "CONTACT_OPTED_OUT");
+  }
   if (ownedLead.smsInProgress && ownedLead.smsJobId) {
     const active = await jobsCol.findOne({ _id: ownedLead.smsJobId });
     if (active && ["queued", "running", "retrying", "sending"].includes(active.status)) {
@@ -173,12 +188,21 @@ async function enqueueGoogleMessagesJob(
     );
   }
 
+  const warmup = computeChannelWarmupLimit({
+    channel: "sms",
+    linkedAt: sessionDoc?.linkedAt || null,
+    warmupEnabled: sessionDoc?.warmupBypass !== true,
+    fullLimit: dailyLimit,
+    now,
+  });
+  const effectiveDailyLimit = Math.min(dailyLimit, warmup.effectiveLimit);
+
   const updatedAccount = await walletCol.findOneAndUpdate(
     {
       _id: userId,
       $or: [
         { smsDay: { $ne: day } },
-        { smsDay: day, smsCount: { $lt: dailyLimit } },
+        { smsDay: day, smsCount: { $lt: effectiveDailyLimit } },
         { smsDay: day, smsCount: { $exists: false } },
       ],
     },
@@ -197,7 +221,9 @@ async function enqueueGoogleMessagesJob(
   );
   if (!updatedAccount) {
     throw queueError(
-      `Daily limit of ${dailyLimit} SIM SMS via Google Messages has been reached for today. It resets tomorrow.`,
+      warmup.active
+        ? `SIM warm-up limit of ${effectiveDailyLimit} SMS (${warmup.stageLabel}) reached today to keep your SIM safe.`
+        : `Daily limit of ${effectiveDailyLimit} SIM SMS via Google Messages has been reached for today. It resets tomorrow.`,
       429,
       "DAILY_SMS_LIMIT_REACHED",
     );
@@ -272,8 +298,11 @@ async function enqueueGoogleMessagesJob(
     attemptCount: 0,
     reused: false,
     usedToday,
-    dailyLimit,
-    remainingToday: Math.max(0, dailyLimit - usedToday),
+    dailyLimit: effectiveDailyLimit,
+    fullDailyLimit: dailyLimit,
+    warmupActive: warmup.active,
+    warmupLabel: warmup.stageLabel,
+    remainingToday: Math.max(0, effectiveDailyLimit - usedToday),
     queuePosition,
     queuedCount: queuePosition,
     maxActivePerUser: MAX_ACTIVE_SMS_JOBS_PER_USER,
