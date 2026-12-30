@@ -46,13 +46,50 @@ export function getUserTwoFactorRecord(uid: string): Promise<{
 export function isTwoFactorEnabledForUser(uid: string): Promise<boolean>;
 export function encryptTwoFactorSecret(secret: string): string;
 export function decryptTwoFactorSecret(payload: string): string;
+export function summarizeUserAgent(userAgent?: string | null): string;
 export function issueRotatingSessionToken(params: {
   uid: string;
   sessionsCol: {
     updateOne: (filter: Record<string, unknown>, update: Record<string, unknown>, options?: Record<string, unknown>) => Promise<unknown>;
   } | null;
+  userAgent?: string;
   now?: Date;
-}): Promise<{ familyId: string; cookieValue: string; expiresAt: Date } | null>;
+}): Promise<{ familyId: string; deviceLabel: string; cookieValue: string; expiresAt: Date } | null>;
+export function listActiveSessionsForUser(params: {
+  uid: string;
+  currentCookieValue?: string;
+  sessionsCol: {
+    find: (filter: Record<string, unknown>) => {
+      sort: (spec: Record<string, 1 | -1>) => { limit: (n: number) => { toArray: () => Promise<Array<Record<string, unknown>>> } };
+      toArray: () => Promise<Array<Record<string, unknown>>>;
+    };
+  } | null;
+  now?: Date;
+}): Promise<Array<{
+  sessionId: string;
+  deviceLabel: string;
+  createdAt: string | null;
+  lastActiveAt: string | null;
+  expiresAt: string | null;
+  isCurrent: boolean;
+}>>;
+export function revokeSessionById(params: {
+  uid: string;
+  sessionId: string;
+  currentCookieValue?: string;
+  sessionsCol: {
+    updateOne: (filter: Record<string, unknown>, update: Record<string, unknown>) => Promise<{ matchedCount?: number }>;
+  } | null;
+  now?: Date;
+}): Promise<{ revoked: boolean; isCurrent: boolean }>;
+export function revokeAllUserSessions(params: {
+  uid: string;
+  sessionsCol: {
+    updateMany: (filter: Record<string, unknown>, update: Record<string, unknown>) => Promise<{ modifiedCount?: number; matchedCount?: number }>;
+  } | null;
+  auth?: { revokeRefreshTokens?: (uid: string) => Promise<void> } | null;
+  now?: Date;
+}): Promise<{ revokedCount: number; tokensRevoked: boolean }>;
 export function rotateRefreshSessionToken(params: {
   cookieValue: string | undefined;
   expectedUid?: string | null;

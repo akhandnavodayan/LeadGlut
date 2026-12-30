@@ -26,6 +26,10 @@ export declare const CredentialsActionSchema: z.ZodType<{
   newEmail?: string;
   twoFactorCode?: string;
 }>;
+export declare const SessionRevokeSchema: z.ZodType<{
+  action?: "revoke_one" | "revoke_all";
+  sessionId?: string;
+}>;
 export declare const TwoFactorPostSchema: z.ZodType<{
   action: string;
   code?: string;

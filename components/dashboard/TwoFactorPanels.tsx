@@ -8,7 +8,16 @@ import {
   reauthenticateWithPopup,
   signInWithEmailAndPassword,
 } from "firebase/auth";
-import { Copy, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck, ShieldOff } from "lucide-react";
+import { Copy, Eye, EyeOff, KeyRound, Laptop, Lock, LogOut, Mail, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react";
+
+type ActiveDeviceSession = {
+  sessionId: string;
+  deviceLabel: string;
+  createdAt: string | null;
+  lastActiveAt: string | null;
+  expiresAt: string | null;
+  isCurrent: boolean;
+};
 import { auth } from "../../lib/firebase";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
 import { pushAppToast } from "../ToastViewport";
@@ -163,6 +172,35 @@ export function TwoFactorSettingsCard() {
   const [disableInput, setDisableInput] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [fieldError, setFieldError] = useState("");
+  const [sessions, setSessions] = useState<ActiveDeviceSession[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [sessionsError, setSessionsError] = useState("");
+
+  const fetchSessions = async (activeCheck?: () => boolean) => {
+    try {
+      const user = auth.currentUser;
+      if (!user) return;
+      const token = await user.getIdToken();
+      const res = await fetchWithTimeout(
+        "/api/auth/sessions",
+        { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
+        10_000,
+      );
+      const parsed = await readApiJson<{ sessions?: ActiveDeviceSession[]; error?: string }>(res);
+      if (activeCheck && !activeCheck()) return;
+      if (parsed.ok) {
+        setSessions(Array.isArray(parsed.data.sessions) ? parsed.data.sessions : []);
+        setSessionsError("");
+      }
+    } catch {
+      if (!activeCheck || activeCheck()) {
+        setSessionsError("Could not load active devices.");
+      }
+    } finally {
+      if (!activeCheck || activeCheck()) setSessionsLoading(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -188,6 +226,7 @@ export function TwoFactorSettingsCard() {
       }
     };
     void loadStatus();
+    void fetchSessions(() => active);
     return () => {
       active = false;
     };
@@ -262,6 +301,7 @@ export function TwoFactorSettingsCard() {
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("leadglut-2fa-changed", { detail: { enabled: true } }));
       }
+      void fetchSessions();
       pushAppToast({ type: "success", message: "Two-factor authentication enabled for your account." });
     } catch (err) {
       setFieldError(sanitizeUiError(err, "2FA confirmation failed."));
@@ -432,6 +472,150 @@ export function TwoFactorSettingsCard() {
           {fieldError && <p className="field-error-text">{fieldError}</p>}
         </form>
       )}
+
+      <div style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid var(--border-subtle, #e2e8f0)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Laptop size={15} />
+            <span style={{ fontWeight: 700, fontSize: 13.5 }}>Logged-in devices</span>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={sessionsLoading || revokingId !== null}
+              onClick={() => {
+                setSessionsLoading(true);
+                void fetchSessions();
+              }}
+              style={{ minHeight: 44 }}
+            >
+              <RefreshCw size={13} /> Refresh
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={revokingId !== null}
+              onClick={async () => {
+                const user = auth.currentUser;
+                if (!user) return;
+                setRevokingId("all");
+                setSessionsError("");
+                try {
+                  const token = await user.getIdToken();
+                  const res = await fetchWithTimeout(
+                    "/api/auth/sessions",
+                    {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                      body: JSON.stringify({ action: "revoke_all" }),
+                    },
+                    12_000,
+                  );
+                  const parsed = await readApiJson<{ revokedAll?: boolean; error?: string }>(res);
+                  if (!parsed.ok || !parsed.data.revokedAll) {
+                    throw new Error(parsed.data.error || "Could not sign out all devices.");
+                  }
+                  setSessions([]);
+                  pushAppToast({ type: "success", message: "Signed out of all devices." });
+                  await auth.signOut().catch(() => undefined);
+                } catch (err) {
+                  setSessionsError(sanitizeUiError(err, "Could not sign out all devices."));
+                } finally {
+                  setRevokingId(null);
+                }
+              }}
+              style={{ minHeight: 44 }}
+            >
+              <LogOut size={13} /> {revokingId === "all" ? "Signing out…" : "Sign out all devices"}
+            </button>
+          </div>
+        </div>
+
+        {sessionsError && <p className="field-error-text">{sessionsError}</p>}
+
+        {sessionsLoading ? (
+          <p style={{ fontSize: 12.5, opacity: 0.72 }}>Checking active sessions…</p>
+        ) : sessions.length === 0 ? (
+          <p style={{ fontSize: 12.5, opacity: 0.72 }}>
+            No active secondary 2FA device sessions found. Your current browser authentication remains managed by Firebase.
+          </p>
+        ) : (
+          <div style={{ display: "grid", gap: 8 }}>
+            {sessions.map((item) => (
+              <div
+                key={item.sessionId}
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  border: "1px solid var(--border-subtle, #e2e8f0)",
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>
+                    {item.deviceLabel}
+                    {item.isCurrent ? " (Current device)" : ""}
+                  </div>
+                  <div style={{ fontSize: 11.5, opacity: 0.7 }}>
+                    Last active:{" "}
+                    {item.lastActiveAt ? new Date(item.lastActiveAt).toLocaleString() : "Recently"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={revokingId !== null}
+                  onClick={async () => {
+                    const user = auth.currentUser;
+                    if (!user) return;
+                    setRevokingId(item.sessionId);
+                    setSessionsError("");
+                    try {
+                      const token = await user.getIdToken();
+                      const res = await fetchWithTimeout(
+                        "/api/auth/sessions",
+                        {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                          body: JSON.stringify({ action: "revoke_one", sessionId: item.sessionId }),
+                        },
+                        12_000,
+                      );
+                      const parsed = await readApiJson<{
+                        revoked?: boolean;
+                        revokedCurrent?: boolean;
+                        error?: string;
+                      }>(res);
+                      if (!parsed.ok || !parsed.data.revoked) {
+                        throw new Error(parsed.data.error || "Could not sign out that device.");
+                      }
+                      setSessions((prev) => prev.filter((s) => s.sessionId !== item.sessionId));
+                      pushAppToast({
+                        type: "success",
+                        message: parsed.data.revokedCurrent
+                          ? "Current device 2FA session signed out."
+                          : `${item.deviceLabel} signed out.`,
+                      });
+                    } catch (err) {
+                      setSessionsError(sanitizeUiError(err, "Could not sign out that device."));
+                    } finally {
+                      setRevokingId(null);
+                    }
+                  }}
+                  style={{ minHeight: 44 }}
+                >
+                  {revokingId === item.sessionId ? "Signing out…" : "Sign out"}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

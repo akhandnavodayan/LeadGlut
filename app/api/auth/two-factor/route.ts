@@ -35,7 +35,11 @@ async function attachVerifiedCookie(
   response: NextResponse,
   uid: string,
   authTime?: number,
-  options?: { rotateCookieValue?: string; sessionsCol?: Awaited<ReturnType<typeof tryMongoCollection<Record<string, unknown>>>> },
+  options?: {
+    rotateCookieValue?: string;
+    userAgent?: string;
+    sessionsCol?: Awaited<ReturnType<typeof tryMongoCollection<Record<string, unknown>>>>;
+  },
 ) {
   const value = createTwoFactorCookieValue(uid, authTime || 0);
   if (value) {
@@ -49,7 +53,11 @@ async function attachVerifiedCookie(
   }
   const rtValue = options?.rotateCookieValue
     || (options?.sessionsCol
-      ? (await issueRotatingSessionToken({ uid, sessionsCol: options.sessionsCol }).catch(() => null))?.cookieValue
+      ? (await issueRotatingSessionToken({
+          uid,
+          sessionsCol: options.sessionsCol,
+          userAgent: options?.userAgent || "",
+        }).catch(() => null))?.cookieValue
       : undefined);
   if (rtValue) {
     response.cookies.set(TWO_FACTOR_REFRESH_COOKIE_NAME, rtValue, {
@@ -315,7 +323,10 @@ async function handlePost(request: NextRequest) {
       });
       if (!result.required) {
         const res = NextResponse.json({ verified: true });
-        return await attachVerifiedCookie(res, user.uid, Number(user.auth_time || 0), { sessionsCol });
+        return await attachVerifiedCookie(res, user.uid, Number(user.auth_time || 0), {
+          sessionsCol,
+          userAgent: request.headers.get("user-agent") || "",
+        });
       }
       if (result.missingCode) {
         return NextResponse.json({ error: "Enter your 6-digit code or backup code." }, { status: 400 });
@@ -331,7 +342,10 @@ async function handlePost(request: NextRequest) {
         { verified: true, message: "Two-factor verification complete." },
         { headers: { "Cache-Control": "no-store" } },
       );
-      return await attachVerifiedCookie(response, user.uid, Number(user.auth_time || 0), { sessionsCol });
+      return await attachVerifiedCookie(response, user.uid, Number(user.auth_time || 0), {
+        sessionsCol,
+        userAgent: request.headers.get("user-agent") || "",
+      });
     }
 
     if (action === "disable") {
