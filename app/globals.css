@@ -6067,6 +6067,89 @@ summary:focus-visible,
   }
 }
 
+/* Container Queries for cards across narrow (250px), medium (400px), and wide (800px) hosts */
+.dashboard-page .stat-card,
+.dashboard-page .wallet-card,
+.dashboard-page .lead-result,
+.dashboard-page .saved-lead-row {
+  container-type: inline-size;
+  min-width: 0;
+  width: 100%;
+}
+
+@container (max-width: 339px) {
+  .lead-result,
+  .saved-lead-row,
+  .recharge-card > div {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .wallet-card > strong,
+  .stat-card > strong {
+    font-size: 22px;
+  }
+}
+
+@container (min-width: 340px) and (max-width: 679px) {
+  .lead-result,
+  .saved-lead-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+}
+
+@container (min-width: 680px) {
+  .lead-result,
+  .saved-lead-row {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 16px;
+  }
+}
+
+/* 400% zoom (1280px / 4 = 320px CSS viewport): prevent horizontal clipping across login, leads, and checkout */
+@media (max-width: 360px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+  .hero h1,
+  .page-hero h2,
+  .story-copy h2,
+  .landing-banner h2 {
+    font-size: clamp(26px, 8vw, 34px);
+    letter-spacing: -0.04em;
+    overflow-wrap: anywhere;
+  }
+  .wallet-hero {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 20px 14px;
+  }
+  .wallet-hero h2 {
+    font-size: 32px;
+  }
+  .auth-card,
+  .whatsapp-modal,
+  .modal-card {
+    width: calc(100vw - 16px);
+    max-width: 100%;
+    padding: 18px 14px;
+  }
+  .dashboard-page .dashboard-header,
+  .dashboard-page .header-actions,
+  .dashboard-page .recharge-card > div,
+  .landing-nav {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .dashboard-page .recharge-card input {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
