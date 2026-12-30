@@ -1,13 +1,14 @@
 import crypto from "node:crypto";
-import dns from "node:dns/promises";
 import fs from "node:fs";
-import net from "node:net";
 import chromium from "@sparticuz/chromium";
 import puppeteer from "puppeteer-core";
 import phoneIdentity from "../lib/phone-identity.js";
 import apiErrorsModule from "../lib/api-errors.js";
 import mongoClientModule from "../lib/mongo-client.js";
 import cacheModule from "../lib/ttl-cache.js";
+import ssrfModule from "../lib/ssrf-guard.js";
+
+const { assertSafeOutboundUrl, isPrivateHostname, isPrivateOrReservedIp } = ssrfModule;
 
 const { isFirestoreQuotaOpen } = apiErrorsModule;
 const { isMongoConfigured, tryMongoCollection } = mongoClientModule;
@@ -44,48 +45,15 @@ function publicUrl(value) {
 }
 
 function isPrivateAddress(address) {
-  if (net.isIPv4(address)) {
-    const [first, second] = address.split(".").map(Number);
-    return first === 10
-      || first === 127
-      || (first === 169 && second === 254)
-      || (first === 172 && second >= 16 && second <= 31)
-      || (first === 192 && second === 168)
-      || first === 0;
-  }
-  if (net.isIPv6(address)) {
-    const normalized = address.toLowerCase();
-    if (normalized.startsWith("::ffff:")) {
-      const mapped = normalized.slice("::ffff:".length);
-      if (net.isIPv4(mapped)) return isPrivateAddress(mapped);
-    }
-    return normalized === "::1"
-      || normalized === "::"
-      || normalized.startsWith("fc")
-      || normalized.startsWith("fd")
-      || normalized.startsWith("fe8")
-      || normalized.startsWith("fe9")
-      || normalized.startsWith("fea")
-      || normalized.startsWith("feb");
-  }
-  return true;
-}
-
-function isPrivateHostname(hostname) {
-  const normalized = hostname.toLowerCase().replace(/\.$/, "");
-  return normalized === "localhost"
-    || normalized.endsWith(".localhost")
-    || normalized.endsWith(".local")
-    || normalized === "metadata.google.internal"
-    || (net.isIP(normalized) > 0 && isPrivateAddress(normalized));
+  return isPrivateOrReservedIp(address);
 }
 
 async function isSafePublicUrl(value) {
   const url = publicUrl(value);
   if (!url) return false;
   try {
-    const addresses = await dns.lookup(new URL(url).hostname, { all: true });
-    return addresses.length > 0 && addresses.every(({ address }) => !isPrivateAddress(address));
+    await assertSafeOutboundUrl(url, { allowHttp: true, label: "Discovery target" });
+    return true;
   } catch {
     return false;
   }

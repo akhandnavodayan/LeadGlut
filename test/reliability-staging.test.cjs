@@ -196,6 +196,8 @@ test("error tracker scrubs PII/secrets, tags version, and alerts on newly seen o
   const origWebhook = process.env.ERROR_ALERT_WEBHOOK_URL;
   const origVersion = process.env.APP_VERSION;
   const origFetch = global.fetch;
+  const { setSsrfLookupForTest } = require("../lib/error-tracker");
+  setSsrfLookupForTest(async () => [{ address: "93.184.216.34", family: 4 }]);
 
   const docs = new Map();
   const webhookCalls = [];
