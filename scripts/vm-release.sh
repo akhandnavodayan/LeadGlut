@@ -6,7 +6,9 @@ WEB_DIR="${WEB_DIR:-$ROOT_DIR/webglut-site}"
 PREV_NEXT_DIR="${PREV_NEXT_DIR:-$ROOT_DIR/.next-prev}"
 FAILED_NEXT_DIR="${FAILED_NEXT_DIR:-$ROOT_DIR/.next-failed}"
 HEALTH_WEB_URL="${HEALTH_WEB_URL:-http://127.0.0.1:3000/api/health}"
+WEB_BASE_URL="${WEB_BASE_URL:-$(printf '%s' "$HEALTH_WEB_URL" | sed -E 's#(https?://[^/]+).*#\1#')}"
 HEALTH_WA_URL="${HEALTH_WA_URL:-http://127.0.0.1:3101/health}"
+CANARY_SMOKE_ROUTES="${CANARY_SMOKE_ROUTES:-/ /api/health/live /api/flags /api/health}"
 HEALTH_ATTEMPTS="${HEALTH_ATTEMPTS:-15}"
 HEALTH_SLEEP_SEC="${HEALTH_SLEEP_SEC:-2}"
 SKIP_BUILD="${SKIP_BUILD:-0}"
@@ -16,6 +18,13 @@ RESTART_CMD="${RESTART_CMD:-pm2 startOrRestart $ROOT_DIR/ecosystem.config.js --u
 check_health_once() {
   curl -fsS --max-time 4 "$HEALTH_WEB_URL" | grep -q '"ok":true' || return 1
   curl -fsS --max-time 4 "$HEALTH_WA_URL" | grep -q '"ok":true' || return 1
+  for route in $CANARY_SMOKE_ROUTES; do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "${WEB_BASE_URL}${route}" || echo "000")"
+    if [ "$code" != "200" ]; then
+      echo "[CANARY] Smoke route $route returned HTTP $code" >&2
+      return 1
+    fi
+  done
   return 0
 }
 
