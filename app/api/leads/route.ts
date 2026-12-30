@@ -186,11 +186,29 @@ async function handlePatch(request: NextRequest) {
       ...(lastCallOutcome !== undefined ? { lastCallOutcome } : {}),
       logCall,
       markReplyRead,
+      ...(body.expectedVersion !== undefined ? { expectedVersion: body.expectedVersion } : {}),
+      actorLabel: user.email || user.name || user.uid,
       restrictToActor:
         workspace.isSubAccount && workspace.role === "telecaller"
           ? { actorUid: user.uid, actorEmail: workspace.actorEmail }
           : null,
     });
+
+    if (result.conflict) {
+      return NextResponse.json(
+        {
+          error: "Another teammate saved changes after you opened this lead. Review both versions below.",
+          code: "VERSION_CONFLICT",
+          conflict: result.currentRecord,
+          yourAttempt: {
+            ...(crmStage !== undefined ? { crmStage } : {}),
+            ...(crmNotes !== undefined ? { crmNotes } : {}),
+            ...(followUpAt !== undefined ? { followUpAt } : {}),
+          },
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } },
+      );
+    }
 
     if (result.updatedCount === 0) {
       return NextResponse.json(
@@ -203,6 +221,8 @@ async function handlePatch(request: NextRequest) {
       {
         updatedCount: result.updatedCount,
         updatedIds: result.updatedIds,
+        ...(result.newVersion !== undefined ? { version: result.newVersion } : {}),
+        ...(result.versionHistory ? { versionHistory: result.versionHistory } : {}),
         ...(crmStage !== undefined ? { crmStage } : {}),
         ...(crmNotes !== undefined ? { crmNotes } : {}),
         ...(followUpAt !== undefined ? { followUpAt } : {}),

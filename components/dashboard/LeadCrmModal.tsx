@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Calendar, Check, MessageCircle, Phone, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, Calendar, Check, History, MessageCircle, Phone, X } from "lucide-react";
 import {
   CALL_OUTCOMES,
   CRM_STAGES,
@@ -9,6 +9,28 @@ import {
   type CallOutcomeId,
   type CrmStageId,
 } from "../../lib/lead-crm";
+
+export type LeadVersionSnapshot = {
+  version: number;
+  editedAt: string;
+  editedBy?: string | null;
+  crmStage?: string | null;
+  crmNotes?: string | null;
+  followUpAt?: string | null;
+};
+
+export type CrmConflictState = {
+  error: string;
+  currentRecord: {
+    id: string;
+    version: number;
+    crmStage?: string | null;
+    crmNotes?: string | null;
+    followUpAt?: string | null;
+    updatedBy?: string | null;
+    versionHistory?: LeadVersionSnapshot[];
+  };
+};
 
 export type CrmModalLead = {
   id: string;
@@ -27,11 +49,15 @@ export type CrmModalLead = {
   lastReplyText?: string | null;
   lastReplyAt?: string | null;
   unreadReply?: boolean;
+  version?: number;
+  versionHistory?: LeadVersionSnapshot[];
 };
 
 type LeadCrmModalProps = {
   lead: CrmModalLead | null;
   saving: boolean;
+  conflict?: CrmConflictState | null;
+  onDismissConflict?: () => void;
   onClose: () => void;
   onSave: (payload: {
     leadId: string;
@@ -41,6 +67,7 @@ type LeadCrmModalProps = {
     lastCallOutcome?: CallOutcomeId | null;
     logCall?: boolean;
     markReplyRead?: boolean;
+    expectedVersion?: number;
   }) => Promise<void>;
 };
 
@@ -52,7 +79,14 @@ function toLocalInputValue(iso: string | null | undefined) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function LeadCrmModal({ lead, saving, onClose, onSave }: LeadCrmModalProps) {
+export function LeadCrmModal({
+  lead,
+  saving,
+  conflict = null,
+  onDismissConflict,
+  onClose,
+  onSave,
+}: LeadCrmModalProps) {
   const [stage, setStage] = useState<CrmStageId>(
     (lead?.crmStage as CrmStageId) || "new",
   );
@@ -62,9 +96,16 @@ export function LeadCrmModal({ lead, saving, onClose, onSave }: LeadCrmModalProp
     (lead?.lastCallOutcome as CallOutcomeId) || null,
   );
   const [logNewCall, setLogNewCall] = useState(false);
+  const [expectedVersion, setExpectedVersion] = useState<number>(Number(lead?.version ?? 0));
+  const [showHistory, setShowHistory] = useState(false);
+
+  useEffect(() => {
+    setExpectedVersion(Number(lead?.version ?? 0));
+  }, [lead?.id, lead?.version]);
 
   if (!lead) return null;
 
+  const historyList = conflict?.currentRecord.versionHistory || lead.versionHistory || [];
   const telHref = buildTelHref(lead.phone);
 
   const setFollowUpDaysOffset = (days: number) => {
@@ -76,7 +117,7 @@ export function LeadCrmModal({ lead, saving, onClose, onSave }: LeadCrmModalProp
     }
   };
 
-  const handleSubmit = async (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent, overrideExpectedVersion?: number) => {
     event.preventDefault();
     const followUpAt = followUpInput ? new Date(followUpInput).toISOString() : null;
     await onSave({
@@ -84,6 +125,8 @@ export function LeadCrmModal({ lead, saving, onClose, onSave }: LeadCrmModalProp
       crmStage: stage,
       crmNotes: notes,
       followUpAt,
+      expectedVersion:
+        typeof overrideExpectedVersion === "number" ? overrideExpectedVersion : expectedVersion,
       ...(callOutcome ? { lastCallOutcome: callOutcome } : {}),
       logCall: logNewCall,
       markReplyRead: Boolean(lead.unreadReply),
@@ -109,11 +152,64 @@ export function LeadCrmModal({ lead, saving, onClose, onSave }: LeadCrmModalProp
           <X size={16} />
         </button>
 
-        <span className="modal-kicker">Lead CRM & Follow-up</span>
+        <span className="modal-kicker">
+          Lead CRM &amp; Follow-up · v{expectedVersion}
+        </span>
         <h2 id="lead-crm-modal-title">{lead.name}</h2>
         <p className="crm-subtitle">
           {[lead.category, lead.location, lead.phone].filter(Boolean).join(" · ")}
         </p>
+
+        {conflict && (
+          <div className="crm-conflict-box" role="alert">
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+              <AlertTriangle size={15} />
+              <strong>Edit conflict detected (Server v{conflict.currentRecord.version})</strong>
+            </div>
+            <p style={{ fontSize: 12.5, margin: "0 0 8px" }}>
+              {conflict.currentRecord.updatedBy || "A teammate"} saved newer changes while you were editing. Your typed notes below are preserved.
+            </p>
+            <div className="crm-conflict-compare">
+              <div>
+                <small>Teammate&apos;s saved version (v{conflict.currentRecord.version})</small>
+                <p style={{ margin: "4px 0 0", fontSize: 12 }}>
+                  Stage: <b>{conflict.currentRecord.crmStage || "new"}</b> · Notes:{" "}
+                  {conflict.currentRecord.crmNotes || "(empty)"}
+                </p>
+              </div>
+              <div>
+                <small>Your unsaved draft</small>
+                <p style={{ margin: "4px 0 0", fontSize: 12 }}>
+                  Stage: <b>{stage}</b> · Notes: {notes || "(empty)"}
+                </p>
+              </div>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+              <button
+                type="button"
+                className="text-button macos-control"
+                onClick={() => {
+                  const latest = conflict.currentRecord;
+                  setStage((latest.crmStage as CrmStageId) || "new");
+                  setNotes(latest.crmNotes || "");
+                  setFollowUpInput(toLocalInputValue(latest.followUpAt));
+                  setExpectedVersion(latest.version);
+                  onDismissConflict?.();
+                }}
+              >
+                Load teammate&apos;s v{conflict.currentRecord.version}
+              </button>
+              <button
+                type="button"
+                className="primary-button macos-control"
+                disabled={saving}
+                onClick={(event) => void handleSubmit(event, conflict.currentRecord.version)}
+              >
+                Keep my changes (save over v{conflict.currentRecord.version})
+              </button>
+            </div>
+          </div>
+        )}
 
         {lead.whatsappReplied && lead.lastReplyText && (
           <div className="crm-reply-box">
@@ -227,6 +323,54 @@ export function LeadCrmModal({ lead, saving, onClose, onSave }: LeadCrmModalProp
               onChange={(event) => setNotes(event.target.value)}
             />
           </label>
+
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <button
+              type="button"
+              className="text-button macos-control"
+              onClick={() => setShowHistory((prev) => !prev)}
+            >
+              <History size={13} /> Version history ({historyList.length})
+            </button>
+          </div>
+
+          {showHistory && (
+            <div className="crm-history-panel">
+              {historyList.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 12, opacity: 0.72 }}>
+                  No earlier CRM edits recorded yet.
+                </p>
+              ) : (
+                [...historyList].reverse().map((snap) => (
+                  <div key={snap.version} className="crm-history-item">
+                    <div>
+                      <div style={{ fontSize: 12, fontWeight: 600 }}>
+                        v{snap.version} · {snap.editedBy || "User"} ·{" "}
+                        {new Date(snap.editedAt).toLocaleString("en-IN", {
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })}
+                      </div>
+                      <div style={{ fontSize: 11.5, opacity: 0.78 }}>
+                        Stage: {snap.crmStage || "new"} — {snap.crmNotes || "(no notes)"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="text-button macos-control"
+                      onClick={() => {
+                        setStage((snap.crmStage as CrmStageId) || "new");
+                        setNotes(snap.crmNotes || "");
+                        setFollowUpInput(toLocalInputValue(snap.followUpAt));
+                      }}
+                    >
+                      Restore
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
 
           <div className="signout-confirm-actions">
             <button

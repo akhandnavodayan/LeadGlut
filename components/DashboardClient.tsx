@@ -106,6 +106,14 @@ import {
 } from "../lib/scroll-memory";
 import { buildDashboardUrlSearch, parseDashboardUrlFilters } from "../lib/url-filters";
 import { ALERT_INBOX_CHANNEL, loadReadAlertIds, saveReadAlertIds } from "../lib/alert-inbox";
+import { markLocalWrite, shouldReadFromPrimary } from "../lib/read-your-writes";
+import {
+  enqueueOfflineMutation,
+  flushOfflineQueue,
+  isBrowserOffline,
+  loadOfflineQueue,
+} from "../lib/offline-queue";
+import { type CrmConflictState } from "../components/dashboard/LeadCrmModal";
 import { createLatestRequestGuard } from "../lib/debounced-search";
 import { scheduleIdleTask } from "../lib/idle-tasks";
 import {
@@ -256,6 +264,15 @@ type Lead = {
   assignedToEmail?: string | null;
   assignedToName?: string | null;
   purchasedAt?: string | null;
+  version?: number;
+  versionHistory?: Array<{
+    version: number;
+    editedAt: string;
+    editedBy?: string | null;
+    crmStage?: string | null;
+    crmNotes?: string | null;
+    followUpAt?: string | null;
+  }>;
 };
 type Popup = {
   id: string;
@@ -709,6 +726,9 @@ export default function DashboardClient({
   const [savedPageSize, setSavedPageSize] = useState(25);
   const [crmModalLead, setCrmModalLead] = useState<Lead | null>(null);
   const [crmSaving, setCrmSaving] = useState(false);
+  const [crmConflict, setCrmConflict] = useState<CrmConflictState | null>(null);
+  const [isOffline, setIsOffline] = useState(() => isBrowserOffline());
+  const [offlinePendingCount, setOfflinePendingCount] = useState(0);
   const [workspaceContext, setWorkspaceContext] = useState<{
     role: "owner" | "manager" | "telecaller";
     isSubAccount: boolean;
@@ -921,7 +941,8 @@ export default function DashboardClient({
   };
 
   const refreshWorkspaceLeads = async (tokenOverride?: string, fresh = false) => {
-    if (leadsSyncPromiseRef.current && !fresh) {
+    const bypassCache = fresh || shouldReadFromPrimary(auth.currentUser?.uid, "leads");
+    if (leadsSyncPromiseRef.current && !bypassCache) {
       return leadsSyncPromiseRef.current;
     }
     const user = auth.currentUser;
@@ -932,22 +953,22 @@ export default function DashboardClient({
       const token = tokenOverride || (await user.getIdToken());
       if (!reqGuard.isCurrent()) return;
       const leadHeaders = { Authorization: `Bearer ${token}` };
-      const freshSuffix = fresh ? "&fresh=1" : "";
-      if (fresh) {
+      const freshSuffix = bypassCache ? "&fresh=1" : "";
+      if (bypassCache) {
         invalidateDedupedRequests(`ws:${user.uid}:`);
       }
       const [leadsOutcome, savedOutcome, analyticsOutcome, alertsOutcome] = await Promise.allSettled([
-        fetchWithTimeout(`/api/leads${fresh ? "?fresh=1" : ""}`, { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000),
+        fetchWithTimeout(`/api/leads${bypassCache ? "?fresh=1" : ""}`, { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000),
         fetchWithTimeout(`/api/leads?saved=1${freshSuffix}`, { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000),
         dedupeRequest(
           `ws:${user.uid}:analytics`,
           () => fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000).then((res) => readApiJson<{ analytics?: OutreachAnalyticsResult }>(res)),
-          { ttlMs: 1500, bypass: fresh },
+          { ttlMs: 1500, bypass: bypassCache },
         ),
         dedupeRequest(
           `ws:${user.uid}:alerts`,
           () => fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000).then((res) => readApiJson<{ alerts?: WorkspaceAlertItem[] }>(res)),
-          { ttlMs: 1500, bypass: fresh },
+          { ttlMs: 1500, bypass: bypassCache },
         ),
       ]);
       if (!reqGuard.isCurrent()) return;
@@ -1770,6 +1791,84 @@ export default function DashboardClient({
       window.removeEventListener("storage", onStorage);
     };
   }, []);
+
+  // Offline status detection + queued CRM sync on reconnect
+  useEffect(() => {
+    const syncQueueCount = () => {
+      setOfflinePendingCount(loadOfflineQueue(auth.currentUser?.uid).length);
+    };
+    syncQueueCount();
+
+    const handleOffline = () => {
+      setIsOffline(true);
+    };
+
+    const handleOnline = async () => {
+      setIsOffline(false);
+      const user = auth.currentUser;
+      if (!user) return;
+      const queued = loadOfflineQueue(user.uid);
+      if (queued.length === 0) return;
+      try {
+        const token = await user.getIdToken();
+        const res = await flushOfflineQueue({
+          uid: user.uid,
+          executor: async (item) => {
+            const response = await fetchWithTimeout(
+              "/api/leads",
+              {
+                method: "PATCH",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify(item.payload),
+              },
+              12_000,
+            );
+            const parsed = await readApiJson<{ conflict?: CrmConflictState["currentRecord"] }>(response);
+            if (response.status === 409) {
+              return { ok: false, status: 409, conflict: parsed.data.conflict };
+            }
+            return { ok: parsed.ok, status: response.status };
+          },
+        });
+        syncQueueCount();
+        if (res.syncedCount > 0) {
+          markLocalWrite(user.uid, "leads");
+          void refreshWorkspaceLeads(token, true);
+          pushAppToast({
+            type: "success",
+            message: `Back online — synced ${res.syncedCount} queued CRM update${res.syncedCount === 1 ? "" : "s"}.`,
+          });
+        }
+        if (res.conflicts.length > 0) {
+          const first = res.conflicts[0];
+          const conflictLead = savedLeads.find((l) => l.id === first.item.leadId) || null;
+          if (conflictLead && first.conflict) {
+            setCrmConflict({
+              error: "Offline edit conflicted with newer changes saved online.",
+              currentRecord: first.conflict as CrmConflictState["currentRecord"],
+            });
+            setCrmModalLead(conflictLead);
+          }
+          pushAppToast({
+            type: "error",
+            message: `${res.conflicts.length} offline edit conflicted with a teammate's save. Review in the editor.`,
+          });
+        }
+      } catch {
+        syncQueueCount();
+      }
+    };
+
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [savedLeads]);
 
   useEffect(() => {
     if (maintenance.fullWebsite || maintenance.blockDashboard) {
@@ -4230,6 +4329,7 @@ export default function DashboardClient({
     lastCallOutcome?: CallOutcomeId | null;
     logCall?: boolean;
     markReplyRead?: boolean;
+    expectedVersion?: number;
   }) => {
     const user = auth.currentUser;
     if (!user || crmSaving) return;
@@ -4251,8 +4351,20 @@ export default function DashboardClient({
           : item,
       ),
     );
-    closeCrmModal(true);
+
+    if (isBrowserOffline()) {
+      const nextQ = enqueueOfflineMutation(user.uid, {
+        leadId: payload.leadId,
+        payload,
+      });
+      setOfflinePendingCount(nextQ.length);
+      closeCrmModal(true);
+      showToast("Saved offline — will sync automatically when reconnected.", { type: "info" });
+      return;
+    }
+
     setCrmSaving(true);
+    setCrmConflict(null);
     setPaymentError("");
     try {
       const token = await user.getIdToken();
@@ -4264,13 +4376,52 @@ export default function DashboardClient({
         },
         body: JSON.stringify(payload),
       }, 15_000);
-      const parsed = await readApiJson<{ updatedCount?: number }>(response);
+      const parsed = await readApiJson<{
+        updatedCount?: number;
+        version?: number;
+        versionHistory?: Lead["versionHistory"];
+        code?: string;
+        conflict?: CrmConflictState["currentRecord"];
+        error?: string;
+      }>(response);
+      if (response.status === 409 && parsed.data.code === "VERSION_CONFLICT" && parsed.data.conflict) {
+        // Restore list view without losing the user's open modal inputs and present both versions
+        setSavedLeads(previousSavedLeads);
+        setCrmConflict({
+          error: parsed.data.error || "Another teammate saved newer changes.",
+          currentRecord: parsed.data.conflict,
+        });
+        return;
+      }
       if (!parsed.ok) {
         throw new Error(parsed.data.error || "Lead CRM details could not be updated.");
       }
+      markLocalWrite(user.uid, "leads");
+      setSavedLeads((current) =>
+        current.map((item) =>
+          item?.id === payload.leadId
+            ? {
+                ...item,
+                ...(parsed.data.version !== undefined ? { version: parsed.data.version } : {}),
+                ...(parsed.data.versionHistory ? { versionHistory: parsed.data.versionHistory } : {}),
+              }
+            : item,
+        ),
+      );
+      closeCrmModal(true);
       showToast("Lead CRM details saved.", { type: "success" });
       scheduleIdleTask(() => void refreshAnalyticsAndAlerts(token));
     } catch (error) {
+      if (isBrowserOffline()) {
+        const nextQ = enqueueOfflineMutation(user.uid, {
+          leadId: payload.leadId,
+          payload,
+        });
+        setOfflinePendingCount(nextQ.length);
+        closeCrmModal(true);
+        showToast("Connection lost — saved locally and queued for reconnect sync.", { type: "info" });
+        return;
+      }
       setSavedLeads(previousSavedLeads);
       setCrmModalLead(previousModalLead);
       const message = sanitizeUiError(error, "Lead CRM details could not be saved.");
@@ -6446,6 +6597,18 @@ export default function DashboardClient({
                 </button>
               </div>
             </header>
+            {(isOffline || offlinePendingCount > 0) && (
+              <div className="offline-sync-banner" role="status" aria-live="polite">
+                <strong>
+                  {isOffline ? "You are offline." : "Syncing queued edits…"}
+                </strong>{" "}
+                <span>
+                  {isOffline
+                    ? "CRM changes are saved locally on this device and will sync automatically when you reconnect (server version conflicts pause for review)."
+                    : `${offlinePendingCount} offline update${offlinePendingCount === 1 ? "" : "s"} waiting to sync.`}
+                </span>
+              </div>
+            )}
             <OverviewPage>
               <div
                 className={
@@ -11650,7 +11813,12 @@ export default function DashboardClient({
               key={crmModalLead?.id || "closed-crm"}
               lead={crmModalLead}
               saving={crmSaving}
-              onClose={() => closeCrmModal(true)}
+              conflict={crmConflict}
+              onDismissConflict={() => setCrmConflict(null)}
+              onClose={() => {
+                setCrmConflict(null);
+                closeCrmModal(true);
+              }}
               onSave={saveLeadCrmUpdate}
             />
             <CommandPaletteModal

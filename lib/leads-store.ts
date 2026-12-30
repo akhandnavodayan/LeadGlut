@@ -447,6 +447,9 @@ export async function listSavedLeadsWithFallback(
         assignedToUid: typeof saved?.assignedToUid === "string" ? saved.assignedToUid : null,
         assignedToEmail: typeof saved?.assignedToEmail === "string" ? saved.assignedToEmail : null,
         assignedToName: typeof saved?.assignedToName === "string" ? saved.assignedToName : null,
+        version: typeof saved?.version === "number" ? saved.version : 0,
+        updatedBy: typeof saved?.updatedBy === "string" ? saved.updatedBy : null,
+        versionHistory: Array.isArray(saved?.versionHistory) ? saved.versionHistory : [],
         purchasedAt: toIsoOrNull(purchasedAt),
         _sortMs: sortMs,
       };
@@ -1070,6 +1073,8 @@ export async function updateSavedLeadsCrmWithFallback(
     lastCallOutcome?: string | null;
     logCall?: boolean;
     markReplyRead?: boolean;
+    expectedVersion?: number;
+    actorLabel?: string | null;
     assignedToUid?: string | null;
     assignedToEmail?: string | null;
     assignedToName?: string | null;
@@ -1079,7 +1084,12 @@ export async function updateSavedLeadsCrmWithFallback(
 ) {
   const uniqueIds = [...new Set(params.leadIds.map((id) => id.trim()).filter(Boolean))].slice(0, 200);
   if (!uniqueIds.length) {
-    return { updatedIds: [] as string[], updatedCount: 0, quotaDegraded: false };
+    return {
+      updatedIds: [] as string[],
+      updatedCount: 0,
+      quotaDegraded: false,
+      conflict: false as const,
+    };
   }
 
   const savedResult = await listSavedLeadsWithFallback(db, uid, {
@@ -1094,10 +1104,18 @@ export async function updateSavedLeadsCrmWithFallback(
   const ownedMap = new Map(savedResult.leads.map((lead) => [String(lead.id), lead]));
   const targetIds = uniqueIds.filter((id) => ownedMap.has(id));
   if (!targetIds.length) {
-    return { updatedIds: [] as string[], updatedCount: 0, quotaDegraded: false };
+    return {
+      updatedIds: [] as string[],
+      updatedCount: 0,
+      quotaDegraded: false,
+      conflict: false as const,
+    };
   }
 
-  const updateFields: Record<string, unknown> = { updatedAt: now };
+  const updateFields: Record<string, unknown> = {
+    updatedAt: now,
+    ...(params.actorLabel ? { updatedBy: String(params.actorLabel).slice(0, 120) } : {}),
+  };
   if (params.crmStage !== undefined) {
     updateFields.crmStage = params.crmStage;
   }
@@ -1124,31 +1142,130 @@ export async function updateSavedLeadsCrmWithFallback(
     updateFields.assignedToName = params.assignedToName;
   }
 
+  // Single-lead optimistic concurrency version check (`expectedVersion`) + version history entry
+  if (typeof params.expectedVersion === "number" && targetIds.length === 1) {
+    const existing = ownedMap.get(targetIds[0]);
+    const currentVersion = Number(existing?.version ?? 0);
+    if (currentVersion !== params.expectedVersion) {
+      return {
+        updatedIds: [] as string[],
+        updatedCount: 0,
+        quotaDegraded: false,
+        conflict: true as const,
+        currentRecord: {
+          id: targetIds[0],
+          version: currentVersion,
+          crmStage: existing?.crmStage ?? "new",
+          crmNotes: existing?.crmNotes ?? "",
+          followUpAt: existing?.followUpAt ?? null,
+          updatedBy: existing?.updatedBy ?? null,
+          versionHistory: Array.isArray(existing?.versionHistory) ? existing.versionHistory : [],
+        },
+      };
+    }
+  }
+
+  let newVersion: number | undefined;
+  let updatedHistory: Array<Record<string, unknown>> | undefined;
+
+  if (targetIds.length === 1) {
+    const existing = ownedMap.get(targetIds[0]);
+    const currentVersion = Number(existing?.version ?? 0);
+    newVersion = currentVersion + 1;
+    const prevHistory = Array.isArray(existing?.versionHistory)
+      ? (existing.versionHistory as Array<Record<string, unknown>>)
+      : [];
+    const snapshot = {
+      version: newVersion,
+      editedAt: now.toISOString(),
+      editedBy: String(params.actorLabel || "Workspace user").slice(0, 120),
+      crmStage: params.crmStage !== undefined ? params.crmStage : existing?.crmStage ?? "new",
+      crmNotes: params.crmNotes !== undefined ? params.crmNotes : existing?.crmNotes ?? "",
+      followUpAt: params.followUpAt !== undefined ? params.followUpAt : existing?.followUpAt ?? null,
+    };
+    updatedHistory = [...prevHistory, snapshot].slice(-10);
+  }
+
   if (isMongoConfigured()) {
     const [savedCol, seqCol] = await Promise.all([
       tryMongoCollection("saved_leads"),
       tryMongoCollection("outreach_sequences"),
     ]);
     if (savedCol) {
-      await savedCol.bulkWrite(
-        targetIds.map((id) => ({
-          updateOne: {
-            filter: { _id: `${uid}:${id}` } as never,
-            update: {
+      if (typeof params.expectedVersion === "number" && targetIds.length === 1 && newVersion !== undefined) {
+        const id = targetIds[0];
+        const expected = params.expectedVersion;
+        const casFilter = {
+          _id: `${uid}:${id}`,
+          $or: [
+            { version: expected },
+            ...(expected === 0 ? [{ version: { $exists: false } }] : []),
+          ],
+        };
+        const casRes = await savedCol
+          .updateOne(
+            casFilter as never,
+            {
               $set: {
                 userId: uid,
                 leadId: id,
                 id,
                 ...updateFields,
+                version: newVersion,
+                ...(updatedHistory ? { versionHistory: updatedHistory } : {}),
               },
               ...(params.logCall ? { $inc: { callCount: 1 } } : {}),
               $setOnInsert: { createdAt: now },
             },
-            upsert: true,
-          },
-        })),
-        { ordered: false },
-      ).catch(() => undefined);
+            { upsert: false },
+          )
+          .catch(() => ({ matchedCount: 1 }));
+        if (Number(casRes?.matchedCount ?? 0) === 0) {
+          const latestDoc = await savedCol.findOne({ _id: `${uid}:${id}` } as never).catch(() => null);
+          if (latestDoc) {
+            return {
+              updatedIds: [] as string[],
+              updatedCount: 0,
+              quotaDegraded: false,
+              conflict: true as const,
+              currentRecord: {
+                id,
+                version: Number(latestDoc.version ?? 0),
+                crmStage: latestDoc.crmStage ?? "new",
+                crmNotes: latestDoc.crmNotes ?? "",
+                followUpAt: latestDoc.followUpAt ?? null,
+                updatedBy: latestDoc.updatedBy ?? null,
+                versionHistory: Array.isArray(latestDoc.versionHistory) ? latestDoc.versionHistory : [],
+              },
+            };
+          }
+        }
+      } else {
+        await savedCol.bulkWrite(
+          targetIds.map((id) => {
+            const currentVer = Number(ownedMap.get(id)?.version ?? 0);
+            return {
+              updateOne: {
+                filter: { _id: `${uid}:${id}` } as never,
+                update: {
+                  $set: {
+                    userId: uid,
+                    leadId: id,
+                    id,
+                    ...updateFields,
+                    version: currentVer + 1,
+                    ...(targetIds.length === 1 && updatedHistory ? { versionHistory: updatedHistory } : {}),
+                  },
+                  ...(params.logCall ? { $inc: { callCount: 1 } } : {}),
+                  $setOnInsert: { createdAt: now },
+                },
+                upsert: true,
+              },
+            };
+          }),
+          { ordered: false },
+        ).catch(() => undefined);
+      }
     }
     if (seqCol && (params.crmStage === "won" || params.crmStage === "not_interested")) {
       await seqCol
@@ -1168,11 +1285,15 @@ export async function updateSavedLeadsCrmWithFallback(
         const chunk = targetIds.slice(i, i + 200);
         const batch = db.batch();
         for (const id of chunk) {
-          const currentCallCount = Number(ownedMap.get(id)?.callCount ?? 0);
+          const existing = ownedMap.get(id);
+          const currentCallCount = Number(existing?.callCount ?? 0);
+          const nextVersion = Number(existing?.version ?? 0) + 1;
           batch.set(
             userRef.collection("savedLeads").doc(id),
             {
               ...updateFields,
+              version: nextVersion,
+              ...(targetIds.length === 1 && updatedHistory ? { versionHistory: updatedHistory } : {}),
               ...(params.logCall ? { callCount: currentCallCount + 1 } : {}),
             },
             { merge: true },
@@ -1190,7 +1311,14 @@ export async function updateSavedLeadsCrmWithFallback(
   }
 
   invalidateCachePrefix(`leads:saved:${uid}`);
-  return { updatedIds: targetIds, updatedCount: targetIds.length, quotaDegraded };
+  return {
+    updatedIds: targetIds,
+    updatedCount: targetIds.length,
+    quotaDegraded,
+    conflict: false as const,
+    ...(newVersion !== undefined ? { newVersion } : {}),
+    ...(updatedHistory ? { versionHistory: updatedHistory } : {}),
+  };
 }
 
 export async function restoreSavedLeadsWithFallback(
