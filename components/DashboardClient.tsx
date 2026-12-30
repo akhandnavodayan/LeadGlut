@@ -958,16 +958,40 @@ export default function DashboardClient({
         invalidateDedupedRequests(`ws:${user.uid}:`);
       }
       const [leadsOutcome, savedOutcome, analyticsOutcome, alertsOutcome] = await Promise.allSettled([
-        fetchWithTimeout(`/api/leads${bypassCache ? "?fresh=1" : ""}`, { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000),
-        fetchWithTimeout(`/api/leads?saved=1${freshSuffix}`, { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000),
+        dedupeRequest(
+          `ws:${user.uid}:leads`,
+          () =>
+            fetchWithTimeout(`/api/leads${bypassCache ? "?fresh=1" : ""}`, { headers: leadHeaders, cache: "no-store" }, 10_000).then((res) =>
+              readApiJson<{
+                leads?: Lead[];
+                quotaDegraded?: boolean;
+                pagination?: { hasMore?: boolean; totalPages?: number };
+              }>(res),
+            ),
+          { ttlMs: 1500, bypass: bypassCache },
+        ),
+        dedupeRequest(
+          `ws:${user.uid}:leads-saved`,
+          () =>
+            fetchWithTimeout(`/api/leads?saved=1${freshSuffix}`, { headers: leadHeaders, cache: "no-store" }, 10_000).then((res) =>
+              readApiJson<{
+                leads?: Lead[];
+                instagramQuota?: typeof instagramFollowQuota;
+                workspace?: typeof workspaceContext;
+                quotaDegraded?: boolean;
+                pagination?: { hasMore?: boolean; totalPages?: number };
+              }>(res),
+            ),
+          { ttlMs: 1500, bypass: bypassCache },
+        ),
         dedupeRequest(
           `ws:${user.uid}:analytics`,
-          () => fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000).then((res) => readApiJson<{ analytics?: OutreachAnalyticsResult }>(res)),
+          () => fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store" }, 10_000).then((res) => readApiJson<{ analytics?: OutreachAnalyticsResult }>(res)),
           { ttlMs: 1500, bypass: bypassCache },
         ),
         dedupeRequest(
           `ws:${user.uid}:alerts`,
-          () => fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store", signal: reqGuard.signal }, 10_000).then((res) => readApiJson<{ alerts?: WorkspaceAlertItem[] }>(res)),
+          () => fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store" }, 10_000).then((res) => readApiJson<{ alerts?: WorkspaceAlertItem[] }>(res)),
           { ttlMs: 1500, bypass: bypassCache },
         ),
       ]);
@@ -976,11 +1000,7 @@ export default function DashboardClient({
       let availableOk = false;
       let savedOk = false;
       if (leadsOutcome.status === "fulfilled") {
-        const parsedLeads = await readApiJson<{
-          leads?: Lead[];
-          quotaDegraded?: boolean;
-        }>(leadsOutcome.value);
-        if (!reqGuard.isCurrent()) return;
+        const parsedLeads = leadsOutcome.value;
         const leadsResult = parsedLeads.data;
         if (leadsResult.quotaDegraded) {
           noteQuotaBackoff(30_000);
@@ -991,12 +1011,12 @@ export default function DashboardClient({
           availableOk = true;
           const initialAvailable = (leadsResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id));
           setLeads(initialAvailable);
-          if ((leadsResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination?.hasMore) {
+          if (leadsResult.pagination?.hasMore) {
             void loadRemainingLeadPages(
               `/api/leads${fresh ? "?fresh=1" : ""}`,
               leadHeaders,
               initialAvailable,
-              (leadsResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination,
+              leadsResult.pagination,
             ).then((full) => {
               if (reqGuard.isCurrent() && full.length > initialAvailable.length) setLeads(full);
             });
@@ -1004,13 +1024,7 @@ export default function DashboardClient({
         }
       }
       if (savedOutcome.status === "fulfilled") {
-        const parsedSaved = await readApiJson<{
-          leads?: Lead[];
-          instagramQuota?: typeof instagramFollowQuota;
-          workspace?: typeof workspaceContext;
-          quotaDegraded?: boolean;
-        }>(savedOutcome.value);
-        if (!reqGuard.isCurrent()) return;
+        const parsedSaved = savedOutcome.value;
         const savedResult = parsedSaved.data;
         if (savedResult.quotaDegraded) {
           noteQuotaBackoff(30_000);
@@ -1021,12 +1035,12 @@ export default function DashboardClient({
           savedOk = true;
           const initialSaved = (savedResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id));
           setSavedLeads(initialSaved);
-          if ((savedResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination?.hasMore) {
+          if (savedResult.pagination?.hasMore) {
             void loadRemainingLeadPages(
               `/api/leads?saved=1${freshSuffix}`,
               leadHeaders,
               initialSaved,
-              (savedResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination,
+              savedResult.pagination,
             ).then((full) => {
               if (reqGuard.isCurrent() && full.length > initialSaved.length) setSavedLeads(full);
             });
@@ -1060,38 +1074,43 @@ export default function DashboardClient({
     }
   };
 
-  const refreshWallet = async (tokenOverride?: string, allowRetry = true) => {
-    if (walletSyncPromiseRef.current) {
+  const refreshWallet = async (tokenOverride?: string, allowRetry = true, fresh = false) => {
+    if (walletSyncPromiseRef.current && !fresh) {
       return walletSyncPromiseRef.current;
     }
     const user = auth.currentUser;
     if (!user) return;
     const run = (async () => {
       const token = tokenOverride || (await user.getIdToken());
-      const attemptFetch = async () => {
-        const response = await fetchWithTimeout(
-          "/api/wallet/initialize",
-          {
-            method: "POST",
-            headers: { Authorization: `Bearer ${token}` },
-            cache: "no-store",
-          },
-          10_000,
+      const attemptFetch = (bypass: boolean) =>
+        dedupeRequest(
+          `ws:${user.uid}:wallet-init`,
+          () =>
+            fetchWithTimeout(
+              "/api/wallet/initialize",
+              {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}` },
+                cache: "no-store",
+              },
+              10_000,
+            ).then((response) =>
+              readApiJson<{
+                balance?: number;
+                phoneVerified?: boolean;
+                phoneE164?: string | null;
+                firstRechargeBonusClaimed?: boolean;
+                history?: WalletHistoryItem[];
+                quotaDegraded?: boolean;
+              }>(response),
+            ),
+          { ttlMs: 1500, bypass },
         );
-        return readApiJson<{
-          balance?: number;
-          phoneVerified?: boolean;
-          phoneE164?: string | null;
-          firstRechargeBonusClaimed?: boolean;
-          history?: WalletHistoryItem[];
-          quotaDegraded?: boolean;
-        }>(response);
-      };
 
-      let parsed = await attemptFetch().catch(() => null);
+      let parsed = await attemptFetch(fresh).catch(() => null);
       if ((!parsed || (!parsed.ok && parsed.status >= 500)) && allowRetry) {
         await new Promise((resolve) => window.setTimeout(resolve, 1200));
-        parsed = await attemptFetch().catch(() => null);
+        parsed = await attemptFetch(true).catch(() => null);
       }
       if (!parsed) {
         setWalletReady(true);
@@ -1214,13 +1233,47 @@ export default function DashboardClient({
         if (!mounted || auth.currentUser?.uid !== currentUser.uid) return;
         const leadHeaders = { Authorization: `Bearer ${token}` };
         const [walletOutcome, leadsOutcome, savedOutcome, integrationsOutcome, profileOutcome] = await Promise.allSettled([
-          fetchWithTimeout("/api/wallet/initialize", {
-            method: "POST",
-            headers: leadHeaders,
-            cache: "no-store",
-          }, 10_000),
-          fetchWithTimeout("/api/leads", { headers: leadHeaders, cache: "no-store" }, 10_000),
-          fetchWithTimeout("/api/leads?saved=1", { headers: leadHeaders, cache: "no-store" }, 10_000),
+          dedupeRequest(
+            `ws:${currentUser.uid}:wallet-init`,
+            () =>
+              fetchWithTimeout("/api/wallet/initialize", {
+                method: "POST",
+                headers: leadHeaders,
+                cache: "no-store",
+              }, 10_000).then((r) =>
+                readApiJson<{
+                  balance?: number;
+                  phoneVerified?: boolean;
+                  phoneE164?: string | null;
+                  firstRechargeBonusClaimed?: boolean;
+                  history?: WalletHistoryItem[];
+                }>(r),
+              ),
+            { ttlMs: 2000 },
+          ),
+          dedupeRequest(
+            `ws:${currentUser.uid}:leads`,
+            () =>
+              fetchWithTimeout("/api/leads", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) =>
+                readApiJson<{
+                  leads?: Lead[];
+                  pagination?: { hasMore?: boolean; totalPages?: number };
+                }>(r),
+              ),
+            { ttlMs: 2000 },
+          ),
+          dedupeRequest(
+            `ws:${currentUser.uid}:leads-saved`,
+            () =>
+              fetchWithTimeout("/api/leads?saved=1", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) =>
+                readApiJson<{
+                  leads?: Lead[];
+                  instagramQuota?: typeof instagramFollowQuota;
+                  pagination?: { hasMore?: boolean; totalPages?: number };
+                }>(r),
+              ),
+            { ttlMs: 2000 },
+          ),
           fetchWithTimeout("/api/integrations", { headers: leadHeaders, cache: "no-store" }, 10_000),
           fetchWithTimeout("/api/profile", { headers: leadHeaders, cache: "no-store" }, 10_000),
         ]);
@@ -1236,13 +1289,7 @@ export default function DashboardClient({
         let savedOk = false;
 
         if (walletOutcome.status === "fulfilled") {
-          const parsedWallet = await readApiJson<{
-            balance?: number;
-            phoneVerified?: boolean;
-            phoneE164?: string | null;
-            firstRechargeBonusClaimed?: boolean;
-            history?: WalletHistoryItem[];
-          }>(walletOutcome.value);
+          const parsedWallet = walletOutcome.value;
           const wallet = parsedWallet.data;
           if (!parsedWallet.ok) {
             if (parsedWallet.status === 503 || wallet.code === "QUOTA_EXCEEDED" || isQuotaErrorText(wallet.error)) {
@@ -1279,7 +1326,7 @@ export default function DashboardClient({
         }
 
         if (leadsOutcome.status === "fulfilled") {
-          const parsedLeads = await readApiJson<{ leads?: Lead[] }>(leadsOutcome.value);
+          const parsedLeads = leadsOutcome.value;
           const leadsResult = parsedLeads.data;
           if (!parsedLeads.ok) {
             if (parsedLeads.status === 503 || leadsResult.code === "QUOTA_EXCEEDED" || isQuotaErrorText(leadsResult.error)) {
@@ -1290,7 +1337,7 @@ export default function DashboardClient({
             leadsOk = true;
             const initialAvailable = (leadsResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id));
             setLeads(initialAvailable);
-            const pag = (leadsResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination;
+            const pag = leadsResult.pagination;
             if (pag?.hasMore) {
               void loadRemainingLeadPages("/api/leads", leadHeaders, initialAvailable, pag).then((full) => {
                 if (mounted && full.length > initialAvailable.length) setLeads(full);
@@ -1302,10 +1349,7 @@ export default function DashboardClient({
         }
 
         if (savedOutcome.status === "fulfilled") {
-          const parsedSaved = await readApiJson<{
-            leads?: Lead[];
-            instagramQuota?: typeof instagramFollowQuota;
-          }>(savedOutcome.value);
+          const parsedSaved = savedOutcome.value;
           const savedResult = parsedSaved.data;
           if (!parsedSaved.ok) {
             if (parsedSaved.status === 503 || savedResult.code === "QUOTA_EXCEEDED" || isQuotaErrorText(savedResult.error)) {
@@ -1316,7 +1360,7 @@ export default function DashboardClient({
             savedOk = true;
             const initialSaved = (savedResult.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id));
             setSavedLeads(initialSaved);
-            const pag = (savedResult as { pagination?: { hasMore?: boolean; totalPages?: number } }).pagination;
+            const pag = savedResult.pagination;
             if (pag?.hasMore) {
               void loadRemainingLeadPages("/api/leads?saved=1", leadHeaders, initialSaved, pag).then((full) => {
                 if (mounted && full.length > initialSaved.length) setSavedLeads(full);
@@ -3799,10 +3843,15 @@ export default function DashboardClient({
     let errorCount = 0;
     const scheduleNext = (delayMs: number) => {
       if (!active) return;
+      if (timerId !== undefined) window.clearTimeout(timerId);
       timerId = window.setTimeout(() => void poll(), delayMs);
     };
     const poll = async () => {
-      if (!active) return;
+      if (!active || (typeof document !== "undefined" && document.hidden)) return;
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+        timerId = undefined;
+      }
       try {
         const user = auth.currentUser;
         if (!user) return;
@@ -3817,6 +3866,11 @@ export default function DashboardClient({
         const parsed = await readApiJson<{ job?: DiscoveryJob }>(response);
         const result = parsed.data;
         if (!active) return;
+        if (response.status === 429) {
+          const retryAfterSec = Math.max(5, Number(response.headers.get("Retry-After") || "15") || 15);
+          scheduleNext(retryAfterSec * 1000);
+          return;
+        }
         if (parsed.status === 503 || result.code === "QUOTA_EXCEEDED") {
           errorCount += 1;
           noteQuotaBackoff();
@@ -3845,62 +3899,27 @@ export default function DashboardClient({
             if (progressChanged && (result.job.saved ?? 0) > 0) {
               void refreshWorkspaceLeads(await user.getIdToken(), true);
             }
-            scheduleNext(2500);
+            scheduleNext(3500);
             return;
           }
 
           const token = await user.getIdToken();
           const authHeaders = { Authorization: `Bearer ${token}` };
-          const [leadsOutcome, savedOutcome, walletOutcome, automationOutcome] =
-            await Promise.allSettled([
-              fetchWithTimeout("/api/leads?fresh=1", { headers: authHeaders, cache: "no-store" }, 10_000),
-              fetchWithTimeout("/api/leads?saved=1&fresh=1", { headers: authHeaders, cache: "no-store" }, 10_000),
-              fetchWithTimeout("/api/wallet/initialize", {
-                method: "POST",
-                headers: authHeaders,
-                cache: "no-store",
-              }, 10_000),
-              fetchWithTimeout("/api/leads/automation", {
-                headers: authHeaders,
-                cache: "no-store",
-              }, 8000),
-            ]);
+          const [, , automationOutcome] = await Promise.allSettled([
+            refreshWorkspaceLeads(token, true),
+            refreshWallet(token, false, true),
+            fetchWithTimeout("/api/leads/automation", {
+              headers: authHeaders,
+              cache: "no-store",
+            }, 8000),
+          ]);
           if (!active) return;
 
-          if (leadsOutcome.status === "fulfilled") {
-            const parsedLeads = await readApiJson<{ leads?: Lead[] }>(leadsOutcome.value);
-            if (parsedLeads.ok) {
-              setLeads((parsedLeads.data.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id)));
-            }
-          }
-          if (savedOutcome.status === "fulfilled") {
-            const parsedSaved = await readApiJson<{ leads?: Lead[] }>(savedOutcome.value);
-            if (parsedSaved.ok) {
-              setSavedLeads((parsedSaved.data.leads ?? []).filter((lead): lead is Lead => Boolean(lead?.id)));
-            }
-          }
           if (result.job.autoSave && (result.job.saved ?? 0) > 0) {
             showToast(
               `${result.job.saved} lead${result.job.saved === 1 ? "" : "s"} saved directly to Saved leads.`,
               { type: "success" },
             );
-          }
-          if (walletOutcome.status === "fulfilled") {
-            const parsedWallet = await readApiJson<{
-              balance?: number;
-              firstRechargeBonusClaimed?: boolean;
-              history?: typeof walletHistory;
-            }>(walletOutcome.value);
-            if (parsedWallet.ok) {
-              const walletResult = parsedWallet.data;
-              setBalance(Number(walletResult.balance ?? 0));
-              if (typeof walletResult.firstRechargeBonusClaimed === "boolean") {
-                setFirstRechargeBonusClaimed(walletResult.firstRechargeBonusClaimed);
-              }
-              if (Array.isArray(walletResult.history)) {
-                setWalletHistory(walletResult.history.filter((item): item is WalletHistoryItem => Boolean(item)));
-              }
-            }
           }
           if (automationOutcome.status === "fulfilled") {
             const parsedAutomation = await readApiJson<{
@@ -3925,10 +3944,21 @@ export default function DashboardClient({
         scheduleNext(Math.min(30_000, 4000 * errorCount));
       }
     };
+    const onVisibilityChange = () => {
+      if (active && !document.hidden) {
+        void poll();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
     void poll();
     return () => {
       active = false;
       if (timerId !== undefined) window.clearTimeout(timerId);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     };
   }, [discoveryJob?.id, discoveryJob?.status]);
 
@@ -4858,6 +4888,7 @@ export default function DashboardClient({
         throw new Error(parsed.data.error || "Could not apply referral code.");
       }
       if (parsed.data.summary) setReferralSummary(parsed.data.summary);
+      invalidateDedupedRequests(`ws:${user.uid}:referral`);
       showToast(parsed.data.message || "Referral code applied.");
     } catch (error) {
       setPaymentError(sanitizeUiError(error, "Could not apply referral code."));
@@ -4912,93 +4943,118 @@ export default function DashboardClient({
 
     let active = true;
     let polling = false;
+    let retryBlockedUntilMs = 0;
     const poll = async () => {
-      if (polling) return;
+      if (polling || (typeof document !== "undefined" && document.hidden)) return;
+      if (Date.now() < retryBlockedUntilMs) return;
       polling = true;
       try {
         const user = auth.currentUser;
         if (!user) throw new Error("Sign in again to check WhatsApp message status.");
         const token = await user.getIdToken();
+        const jobIds = Array.from(
+          new Set(
+            pending
+              .map((lead) => lead.contactJobId)
+              .filter((id): id is string => Boolean(id)),
+          ),
+        ).slice(0, 40);
+        if (!jobIds.length) return;
+
+        const batchResponse = await fetchWithTimeout(
+          `/api/whatsapp/send?jobIds=${encodeURIComponent(jobIds.join(","))}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: "no-store",
+          },
+          10_000,
+        );
+        if (batchResponse.status === 429) {
+          const retryAfterSec = Math.max(5, Number(batchResponse.headers.get("Retry-After") || "15") || 15);
+          retryBlockedUntilMs = Date.now() + retryAfterSec * 1000;
+          return;
+        }
+        const batchParsed = await readApiJson<{
+          jobs?: Array<{
+            jobId?: string;
+            leadId?: string;
+            status?: string;
+            finishedAt?: string | null;
+            error?: string | null;
+          }>;
+        }>(batchResponse);
+        if (!batchParsed.ok || !active) return;
+
+        const jobsById = new Map(
+          (batchParsed.data.jobs || [])
+            .filter((item) => item?.jobId)
+            .map((item) => [String(item.jobId), item]),
+        );
+        if (jobsById.size === 0 && jobIds.length > 0) {
+          await refreshWorkspaceLeads(token);
+          return;
+        }
+
+        const updatesByLeadId = new Map<string, Partial<Lead>>();
+        let failedDecrement = 0;
+        let firstError = "";
+
         for (const lead of pending) {
-          if (!active || !lead.contactJobId) return;
-          try {
-            const response = await fetchWithTimeout(
-              `/api/whatsapp/send?jobId=${encodeURIComponent(lead.contactJobId)}`,
-              {
-                headers: { Authorization: `Bearer ${token}` },
-                cache: "no-store",
-              },
-              8000,
-            );
-            const parsed = await readApiJson<{
-              status?: string;
-              finishedAt?: string | null;
-            }>(response);
-            const result = parsed.data;
-            if (parsed.status === 404) {
-              await refreshWorkspaceLeads(token);
-              continue;
+          if (!lead?.id || !lead.contactJobId) continue;
+          const result = jobsById.get(lead.contactJobId);
+          if (!result) continue;
+
+          if (result.status === "complete") {
+            updatesByLeadId.set(lead.id, {
+              contactedAt: result.finishedAt ? new Date(result.finishedAt) : new Date(),
+              contactStatus: "sent",
+              contactInProgress: false,
+            });
+          } else if (result.status === "failed" || result.status === "uncertain") {
+            updatesByLeadId.set(lead.id, {
+              contactJobId: result.status === "failed" ? null : lead.contactJobId,
+              contactStatus: result.status,
+              contactInProgress: false,
+            });
+            if (result.status === "failed") {
+              failedDecrement += 1;
             }
-            if (!parsed.ok) {
-              throw new Error(result.error || "WhatsApp message status could not be loaded.");
-            }
-            if (result.status === "complete") {
-              setSavedLeads((current) => current.map((savedLead) =>
-                savedLead?.id === lead.id
-                  ? {
-                    ...savedLead,
-                    contactedAt: result.finishedAt ? new Date(result.finishedAt) : new Date(),
-                    contactStatus: "sent",
-                    contactInProgress: false,
-                  }
-                  : savedLead,
-              ));
-            } else if (result.status === "failed" || result.status === "uncertain") {
-              setSavedLeads((current) => current.map((savedLead) =>
-                savedLead?.id === lead.id
-                  ? {
-                    ...savedLead,
-                    contactJobId: result.status === "failed" ? null : savedLead.contactJobId,
-                    contactStatus: result.status,
-                    contactInProgress: false,
-                  }
-                  : savedLead,
-              ));
-              if (result.status === "failed") {
-                setAutoContactDailyCount((count) => Math.max(0, count - 1));
-                autoContactDailyRef.current.count = Math.max(
-                  0,
-                  autoContactDailyRef.current.count - 1,
-                );
-              }
-              setPaymentError(
+            if (!firstError) {
+              firstError =
                 result.error ||
-                  (result.status === "uncertain"
-                    ? "WhatsApp delivery is uncertain. Check the conversation before retrying."
-                    : "WhatsApp message could not be sent."),
-              );
-            } else if (
-              result.status &&
-              ACTIVE_CONTACT_STATUSES.has(result.status) &&
-              result.status !== lead.contactStatus
-            ) {
-              setSavedLeads((current) => current.map((savedLead) =>
-                savedLead?.id === lead.id
-                  ? {
-                    ...savedLead,
-                    contactStatus: result.status,
-                    contactInProgress: true,
-                  }
-                  : savedLead,
-              ));
+                (result.status === "uncertain"
+                  ? "WhatsApp delivery is uncertain. Check the conversation before retrying."
+                  : "WhatsApp message could not be sent.");
             }
-          } catch (error) {
-            if (active) {
-              setPaymentError(
-                sanitizeUiError(error, "WhatsApp message status could not be loaded."),
-              );
-            }
+          } else if (
+            result.status &&
+            ACTIVE_CONTACT_STATUSES.has(result.status) &&
+            result.status !== lead.contactStatus
+          ) {
+            updatesByLeadId.set(lead.id, {
+              contactStatus: result.status,
+              contactInProgress: true,
+            });
           }
+        }
+
+        if (updatesByLeadId.size > 0 && active) {
+          setSavedLeads((current) =>
+            current.map((savedLead) => {
+              const patch = savedLead?.id ? updatesByLeadId.get(savedLead.id) : undefined;
+              return patch ? { ...savedLead, ...patch } : savedLead;
+            }),
+          );
+        }
+        if (failedDecrement > 0) {
+          setAutoContactDailyCount((count) => Math.max(0, count - failedDecrement));
+          autoContactDailyRef.current.count = Math.max(
+            0,
+            autoContactDailyRef.current.count - failedDecrement,
+          );
+        }
+        if (firstError && active) {
+          setPaymentError(firstError);
         }
       } catch (error) {
         if (active) {
@@ -5010,11 +5066,22 @@ export default function DashboardClient({
         polling = false;
       }
     };
+    const onVisibilityChange = () => {
+      if (active && !document.hidden) {
+        void poll();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
     void poll();
-    const timer = window.setInterval(() => void poll(), pending.length > 5 ? 5000 : 3000);
+    const timer = window.setInterval(() => void poll(), pending.length > 5 ? 6500 : 4000);
     return () => {
       active = false;
       window.clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     };
   }, [savedLeads]);
 
@@ -5028,102 +5095,141 @@ export default function DashboardClient({
     if (!pendingSms.length) return;
     let active = true;
     let polling = false;
+    let retryBlockedUntilMs = 0;
     const poll = async () => {
       const user = auth.currentUser;
-      if (!user || polling || !active) return;
+      if (!user || polling || !active || (typeof document !== "undefined" && document.hidden)) return;
+      if (Date.now() < retryBlockedUntilMs) return;
       polling = true;
       let refreshSummary = false;
       try {
         const token = await user.getIdToken();
-        for (const lead of pendingSms) {
-          if (!active || !lead?.id || !lead.smsJobId) break;
-          try {
-            const res = await fetchWithTimeout(`/api/sms/send?jobId=${encodeURIComponent(lead.smsJobId)}`, {
-              headers: { Authorization: `Bearer ${token}` },
-              cache: "no-store",
-            }, 8000);
-            if (!res.ok) continue;
-            const parsed = await readApiJson<{
-              status?: string;
-              error?: string | null;
-              finishedAt?: string | null;
-            }>(res);
-            const result = parsed.data;
-            if (!active) return;
-            if (result.status === "complete") {
-              refreshSummary = true;
-              setSavedLeads((current) =>
-                current.map((savedLead) =>
-                  savedLead?.id === lead.id
-                    ? {
-                        ...savedLead,
-                        smsSentAt: result.finishedAt ? new Date(result.finishedAt) : new Date(),
-                        smsStatus: "sent",
-                        smsProvider: "google_messages",
-                        smsInProgress: false,
-                        smsError: null,
-                      }
-                    : savedLead,
-                ),
-              );
-              showToast(`SMS sent via Google Messages to ${lead.name}.`);
-            } else if (result.status === "failed" || result.status === "uncertain") {
-              refreshSummary = true;
-              setSavedLeads((current) =>
-                current.map((savedLead) =>
-                  savedLead?.id === lead.id
-                    ? {
-                        ...savedLead,
-                        smsStatus: result.status,
-                        smsInProgress: false,
-                        smsError: result.error || null,
-                      }
-                    : savedLead,
-                ),
-              );
-              if (result.error) setPaymentError(result.error);
-            } else if (
-              (result.status && result.status !== lead.smsStatus) ||
-              (typeof result.error === "string" && result.error !== lead.smsError)
-            ) {
-              setSavedLeads((current) =>
-                current.map((savedLead) =>
-                  savedLead?.id === lead.id
-                    ? {
-                        ...savedLead,
-                        smsStatus: result.status || savedLead.smsStatus,
-                        smsInProgress: true,
-                        smsError: result.error || null,
-                      }
-                    : savedLead,
-                ),
-              );
-            }
-          } catch {
-            // Keep polling until terminal status.
-          }
-        }
-        if (refreshSummary && active) {
-          const summaryRes = await fetchWithTimeout("/api/sms/send?summary=1", {
+        const jobIds = Array.from(
+          new Set(
+            pendingSms
+              .map((lead) => lead.smsJobId)
+              .filter((id): id is string => Boolean(id)),
+          ),
+        ).slice(0, 40);
+        if (!jobIds.length) return;
+
+        const batchResponse = await fetchWithTimeout(
+          `/api/sms/send?jobIds=${encodeURIComponent(jobIds.join(","))}`,
+          {
             headers: { Authorization: `Bearer ${token}` },
             cache: "no-store",
-          }, 8000).catch(() => null);
-          if (summaryRes) {
-            const parsedSum = await readApiJson<typeof googleMessagesQuota>(summaryRes);
-            if (parsedSum.ok && parsedSum.data.dailyLimit !== undefined && active) {
-              setGoogleMessagesQuota(parsedSum.data as typeof googleMessagesQuota);
-            }
+          },
+          10_000,
+        );
+        if (batchResponse.status === 429) {
+          const retryAfterSec = Math.max(5, Number(batchResponse.headers.get("Retry-After") || "15") || 15);
+          retryBlockedUntilMs = Date.now() + retryAfterSec * 1000;
+          return;
+        }
+        const batchParsed = await readApiJson<{
+          jobs?: Array<{
+            jobId?: string;
+            leadId?: string;
+            status?: string;
+            error?: string | null;
+            finishedAt?: string | null;
+          }>;
+        }>(batchResponse);
+        if (!batchParsed.ok || !active) return;
+
+        const jobsById = new Map(
+          (batchParsed.data.jobs || [])
+            .filter((item) => item?.jobId)
+            .map((item) => [String(item.jobId), item]),
+        );
+        const updatesByLeadId = new Map<string, Partial<Lead>>();
+        const completedToasts: string[] = [];
+        let firstError = "";
+
+        for (const lead of pendingSms) {
+          if (!lead?.id || !lead.smsJobId) continue;
+          const result = jobsById.get(lead.smsJobId);
+          if (!result) continue;
+
+          if (result.status === "complete") {
+            refreshSummary = true;
+            updatesByLeadId.set(lead.id, {
+              smsSentAt: result.finishedAt ? new Date(result.finishedAt) : new Date(),
+              smsStatus: "sent",
+              smsProvider: "google_messages",
+              smsInProgress: false,
+              smsError: null,
+            });
+            completedToasts.push(`SMS sent via Google Messages to ${lead.name}.`);
+          } else if (result.status === "failed" || result.status === "uncertain") {
+            refreshSummary = true;
+            updatesByLeadId.set(lead.id, {
+              smsStatus: result.status,
+              smsInProgress: false,
+              smsError: result.error || null,
+            });
+            if (!firstError && result.error) firstError = result.error;
+          } else if (
+            (result.status && result.status !== lead.smsStatus) ||
+            (typeof result.error === "string" && result.error !== lead.smsError)
+          ) {
+            updatesByLeadId.set(lead.id, {
+              smsStatus: result.status || lead.smsStatus,
+              smsInProgress: true,
+              smsError: result.error || null,
+            });
+          }
+        }
+
+        if (updatesByLeadId.size > 0 && active) {
+          setSavedLeads((current) =>
+            current.map((savedLead) => {
+              const patch = savedLead?.id ? updatesByLeadId.get(savedLead.id) : undefined;
+              return patch ? { ...savedLead, ...patch } : savedLead;
+            }),
+          );
+          for (const msg of completedToasts.slice(0, 3)) {
+            showToast(msg);
+          }
+          if (firstError) {
+            setPaymentError(firstError);
+          }
+        }
+
+        if (refreshSummary && active) {
+          const parsedSum = await dedupeRequest(
+            `ws:${user.uid}:sms-summary`,
+            () =>
+              fetchWithTimeout("/api/sms/send?summary=1", {
+                headers: { Authorization: `Bearer ${token}` },
+                cache: "no-store",
+              }, 8000).then((res) => readApiJson<typeof googleMessagesQuota>(res)),
+            { ttlMs: 1500, bypass: true },
+          ).catch(() => null);
+          if (parsedSum?.ok && parsedSum.data.dailyLimit !== undefined && active) {
+            setGoogleMessagesQuota(parsedSum.data as typeof googleMessagesQuota);
           }
         }
       } finally {
         polling = false;
       }
     };
+    const onVisibilityChange = () => {
+      if (active && !document.hidden) {
+        void poll();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
     void poll();
-    const timer = window.setInterval(() => void poll(), pendingSms.length > 5 ? 5000 : 3500);
+    const timer = window.setInterval(() => void poll(), pendingSms.length > 5 ? 7000 : 4500);
     return () => {
       active = false;
       window.clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     };
   }, [savedLeads]);
 
@@ -5270,11 +5376,22 @@ export default function DashboardClient({
         polling = false;
       }
     };
+    const onVisibilityChange = () => {
+      if (active && !document.hidden) {
+        void poll();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
     void poll();
-    const timer = window.setInterval(() => void poll(), pendingFollows.length > 5 ? 8000 : 6000);
+    const timer = window.setInterval(() => void poll(), pendingFollows.length > 5 ? 10000 : 7000);
     return () => {
       active = false;
       window.clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     };
   }, [savedLeads]);
 

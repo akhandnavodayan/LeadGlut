@@ -16,6 +16,7 @@ import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
 import { isLeadAssignedToMember, resolveWorkspaceForUser } from "../../../../lib/team-store";
+import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { acquireUserChannelSlot } from "../../../../lib/user-concurrency";
 import { withApiRoute } from "../../../../lib/api-route";
@@ -131,20 +132,78 @@ async function handleGet(request: NextRequest) {
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "WhatsApp status request limit reached." },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    const ownerUid = workspace.workspaceOwnerUid;
+
+    const jobIdsRaw = request.nextUrl.searchParams.get("jobIds");
+    if (jobIdsRaw !== null) {
+      const idList = Array.from(
+        new Set(
+          jobIdsRaw
+            .split(",")
+            .map((v) => v.trim().toLowerCase())
+            .filter((v) => /^[a-f\d]{64}$/.test(v)),
+        ),
+      ).slice(0, 40);
+      if (idList.length === 0) {
+        return NextResponse.json({ jobs: [] }, { headers: { "Cache-Control": "no-store" } });
+      }
+      if (isMongoConfigured()) {
+        const jobsCol = await tryMongoCollection<Record<string, unknown>>("whatsapp_send_jobs");
+        if (jobsCol) {
+          const docs = await jobsCol
+            .find({ _id: { $in: idList }, userId: ownerUid } as never)
+            .limit(40)
+            .toArray();
+          return NextResponse.json(
+            {
+              jobs: docs.map((doc) => ({
+                jobId: String(doc._id || ""),
+                leadId: String(doc.leadId || ""),
+                status: String(doc.status || ""),
+                attemptCount: Number(doc.attemptCount || 0),
+                error: typeof doc.error === "string" ? doc.error : null,
+                createdAt: doc.createdAt ? new Date(doc.createdAt as string | number | Date).toISOString() : null,
+                finishedAt: doc.finishedAt ? new Date(doc.finishedAt as string | number | Date).toISOString() : null,
+              })),
+            },
+            { headers: { "Cache-Control": "no-store" } },
+          );
+        }
+      }
+      const { url, apiKey } = whatsappService();
+      const workerResults = await Promise.all(
+        idList.map((id) =>
+          serviceRequest(
+            `${url}/api/whatsapp/jobs/${encodeURIComponent(id)}?userId=${encodeURIComponent(ownerUid)}`,
+            apiKey,
+            { method: "GET" },
+          )
+            .then((res) => ({ jobId: id, ...res }))
+            .catch(() => null),
+        ),
+      );
+      return NextResponse.json(
+        { jobs: workerResults.filter(Boolean) },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     const jobId = request.nextUrl.searchParams.get("jobId");
     if (!jobId || !/^[a-f\d]{64}$/i.test(jobId)) {
       return NextResponse.json({ error: "A valid WhatsApp jobId is required." }, { status: 400 });
     }
     const { url, apiKey } = whatsappService();
     const result = await serviceRequest(
-      `${url}/api/whatsapp/jobs/${encodeURIComponent(jobId)}?userId=${encodeURIComponent(user.uid)}`,
+      `${url}/api/whatsapp/jobs/${encodeURIComponent(jobId)}?userId=${encodeURIComponent(ownerUid)}`,
       apiKey,
       { method: "GET" },
     );
-    return NextResponse.json(result);
+    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const resolved = resolveApiError(error, "WhatsApp job status could not be loaded.", 503);
     return NextResponse.json(

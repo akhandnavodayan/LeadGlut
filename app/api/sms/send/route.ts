@@ -367,13 +367,84 @@ async function handleGet(request: NextRequest) {
       );
     }
 
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    const ownerUid = workspace.workspaceOwnerUid;
+
+    const jobIdsRaw = request.nextUrl.searchParams.get("jobIds");
+    if (jobIdsRaw !== null) {
+      const idList = Array.from(
+        new Set(
+          jobIdsRaw
+            .split(",")
+            .map((v) => v.trim().toLowerCase())
+            .filter((v) => /^[a-f\d]{64}$/.test(v)),
+        ),
+      ).slice(0, 40);
+      if (idList.length === 0) {
+        return NextResponse.json({ jobs: [] }, { headers: { "Cache-Control": "no-store" } });
+      }
+      if (isMongoConfigured()) {
+        const jobsCol = await tryMongoCollection<Record<string, unknown>>("google_messages_jobs");
+        if (jobsCol) {
+          const docs = await jobsCol
+            .find({ _id: { $in: idList }, userId: ownerUid } as never)
+            .limit(40)
+            .toArray();
+          return NextResponse.json(
+            {
+              jobs: docs.map((doc) => ({
+                jobId: String(doc._id || ""),
+                leadId: String(doc.leadId || ""),
+                to: typeof doc.to === "string" ? doc.to : null,
+                status: String(doc.status || ""),
+                attemptCount: Number(doc.attemptCount || 0),
+                error: typeof doc.error === "string" ? doc.error : null,
+                nextAttemptAt: doc.nextAttemptAt
+                  ? new Date(doc.nextAttemptAt as string | number | Date).toISOString()
+                  : null,
+                finishedAt: doc.finishedAt
+                  ? new Date(doc.finishedAt as string | number | Date).toISOString()
+                  : null,
+              })),
+            },
+            { headers: { "Cache-Control": "no-store" } },
+          );
+        }
+      }
+      const { url, apiKey } = smsWorkerService();
+      const workerResults = await Promise.all(
+        idList.map(async (id) => {
+          try {
+            const res = await fetch(
+              `${url}/api/google-messages/jobs/${encodeURIComponent(id)}?userId=${encodeURIComponent(ownerUid)}`,
+              {
+                headers: { "x-api-key": apiKey },
+                signal: AbortSignal.timeout(10_000),
+                cache: "no-store",
+              },
+            );
+            if (!res.ok) return null;
+            const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+            return payload ? { jobId: id, ...payload } : null;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      return NextResponse.json(
+        { jobs: workerResults.filter(Boolean) },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     const jobId = request.nextUrl.searchParams.get("jobId");
     if (!jobId || !/^[a-f\d]{64}$/i.test(jobId)) {
       return NextResponse.json({ error: "A valid SMS jobId is required." }, { status: 400 });
     }
     const { url, apiKey } = smsWorkerService();
     const response = await fetch(
-      `${url}/api/google-messages/jobs/${encodeURIComponent(jobId)}?userId=${encodeURIComponent(user.uid)}`,
+      `${url}/api/google-messages/jobs/${encodeURIComponent(jobId)}?userId=${encodeURIComponent(ownerUid)}`,
       {
         headers: { "x-api-key": apiKey },
         signal: AbortSignal.timeout(10_000),
