@@ -8307,7 +8307,7 @@ summary:focus-visible,
 [data-theme="dark"] .dashboard-page.macos-window .finder-actions .button-secondary.macos-control,
 [data-theme="dark"] .dashboard-page.macos-window .instagram-follow-button.macos-control,
 [data-theme="dark"] .dashboard-page.macos-window .auto-toggle.macos-control.enabled,
-[data-theme="dark"] .dashboard-page.macos-window .macos-control:not(.primary-button):not(.whatsapp-button):not(.whatsapp-connected):not(.instagram-connected):not(.danger-button),
+[data-theme="dark"] .dashboard-page.macos-window .macos-control:not(:is(.primary-button, .whatsapp-button, .whatsapp-connected, .instagram-connected, .danger-button, .active, .alerts-head-btn, .alerts-collapse-btn, .alert-mark-btn, .alert-action-btn)),
 [data-theme="dark"] .theme-toggle-btn,
 [data-theme="dark"] .queue-pill-btn {
   background: #13201b !important;
@@ -8334,7 +8334,7 @@ summary:focus-visible,
 [data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .icon-button.macos-control:hover,
 [data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .theme-toggle-btn.macos-control:hover,
 [data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .profile-avatar-button.macos-control:hover,
-[data-theme="dark"] .dashboard-page.macos-window .macos-control:hover:not(:disabled):not(.primary-button):not(.auto-toggle):not(.button-primary):not(.whatsapp-button):not(.whatsapp-connected):not(.instagram-connected):not(.danger-button),
+[data-theme="dark"] .dashboard-page.macos-window .macos-control:hover:not(:is(:disabled, .primary-button, .auto-toggle, .button-primary, .whatsapp-button, .whatsapp-connected, .instagram-connected, .danger-button, .active, .alerts-head-btn, .alerts-collapse-btn, .alert-mark-btn, .alert-action-btn)),
 [data-theme="dark"] .theme-toggle-btn:hover,
 [data-theme="dark"] .queue-pill-btn:hover {
   background: #1b2c25 !important;
@@ -8375,12 +8375,12 @@ summary:focus-visible,
 }
 
 [data-theme="dark"] .dashboard-page.macos-window .macos-input,
-[data-theme="dark"] .dashboard-page.macos-window input:not([type=checkbox]):not([type=radio]):not([type=color]),
+[data-theme="dark"] .dashboard-page.macos-window input:not(:is([type="checkbox"], [type="radio"], [type="color"])),
 [data-theme="dark"] .dashboard-page.macos-window select,
 [data-theme="dark"] .dashboard-page.macos-window textarea,
 [data-theme="dark"] .dashboard-page.macos-window select.saved-category-select.macos-input,
 [data-theme="dark"] .dashboard-page .text-input,
-[data-theme="dark"] .dashboard-page.macos-window .modal-backdrop input:not([type=checkbox]):not([type=radio]):not(.phone-number-input),
+[data-theme="dark"] .dashboard-page.macos-window .modal-backdrop input:not(:is([type="checkbox"], [type="radio"], .phone-number-input)),
 [data-theme="dark"] .modal-backdrop .auth-modal input:not(.phone-number-input) {
   background: #131f1b !important;
   border: 1px solid rgba(226, 239, 233, 0.16) !important;
@@ -8409,19 +8409,21 @@ summary:focus-visible,
   color: #9fb3aa !important;
 }
 
-[data-theme="dark"] .dashboard-page.macos-window .lead-search input,
-[data-theme="dark"] .dashboard-page.macos-window .lead-search input.macos-input,
-[data-theme="dark"] .dashboard-page.macos-window .saved-lead-search input,
-[data-theme="dark"] .dashboard-page.macos-window .saved-lead-search input.macos-input,
-[data-theme="dark"] .dashboard-page.macos-window .lead-search input:focus,
-[data-theme="dark"] .dashboard-page.macos-window .saved-lead-search input:focus,
+[data-theme="dark"] .dashboard-page.macos-window label.lead-search input,
+[data-theme="dark"] .dashboard-page.macos-window label.lead-search input.macos-input,
+[data-theme="dark"] .dashboard-page.macos-window label.saved-lead-search input,
+[data-theme="dark"] .dashboard-page.macos-window label.saved-lead-search input.macos-input,
+[data-theme="dark"] .dashboard-page.macos-window label.lead-search input:focus,
+[data-theme="dark"] .dashboard-page.macos-window label.saved-lead-search input:focus,
 [data-theme="dark"] .dashboard-page.macos-window .phone-input-field .phone-number-input,
 [data-theme="dark"] .dashboard-page.macos-window .phone-input-field .phone-number-input:focus,
 [data-theme="dark"] .dashboard-page.macos-window .recharge-card .recharge-currency-field input,
 [data-theme="dark"] .dashboard-page.macos-window .recharge-card .recharge-currency-field input:focus {
   background: transparent !important;
   border: 0 !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
+  outline: none !important;
   color: #f1f5f9 !important;
 }
 
@@ -8433,7 +8435,7 @@ summary:focus-visible,
 }
 
 [data-theme="dark"] .dashboard-page.macos-window .macos-input:focus,
-[data-theme="dark"] .dashboard-page.macos-window input:not([type=checkbox]):not([type=radio]):focus,
+[data-theme="dark"] .dashboard-page.macos-window input:not(:is([type="checkbox"], [type="radio"], [type="color"])):focus,
 [data-theme="dark"] .dashboard-page.macos-window select:focus,
 [data-theme="dark"] .dashboard-page.macos-window textarea:focus {
   border-color: rgba(34, 197, 94, 0.52) !important;
@@ -8725,10 +8727,39 @@ summary:focus-visible,
   color: #cbd5e1 !important;
 }
 
-[data-theme="dark"] .dashboard-page.macos-window .settings-tab.active {
+[data-theme="dark"] .dashboard-page.macos-window .settings-tab.macos-control {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: #cbd5e1 !important;
+  box-shadow: none !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .settings-tab.macos-control:hover:not(.active) {
+  background: #182621 !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .settings-tab.active,
+[data-theme="dark"] .dashboard-page.macos-window .settings-tab.macos-control.active {
   background: #166534 !important;
-  border: 1px solid rgba(34, 197, 94, 0.45) !important;
+  border: 1px solid rgba(74, 222, 128, 0.52) !important;
   color: #f0fdf4 !important;
+  box-shadow: 0 2px 10px rgba(22, 101, 52, 0.32) !important;
+}
+
+[data-theme="dark"] .dashboard-page label.toggle-row input[type=checkbox],
+[data-theme="dark"] .settings-card label.toggle-row input[type=checkbox],
+[data-theme="dark"] .finder-form label.toggle-row input[type=checkbox],
+[data-theme="dark"] .auto-leads-modal label.toggle-row input[type=checkbox] {
+  background: #273831 !important;
+  box-shadow: inset 0 0 0 1px rgba(226, 239, 233, 0.22) !important;
+}
+
+[data-theme="dark"] .dashboard-page label.toggle-row input[type=checkbox]:checked,
+[data-theme="dark"] .settings-card label.toggle-row input[type=checkbox]:checked,
+[data-theme="dark"] .finder-form label.toggle-row input[type=checkbox]:checked,
+[data-theme="dark"] .auto-leads-modal label.toggle-row input[type=checkbox]:checked {
+  background: #22c55e !important;
   box-shadow: none !important;
 }
 
@@ -8970,9 +9001,33 @@ summary:focus-visible,
 [data-theme="dark"] .dashboard-page .finder-intro p,
 [data-theme="dark"] .dashboard-page .settings-card p,
 [data-theme="dark"] .dashboard-page .wallet-card p,
-[data-theme="dark"] .dashboard-page .page-hero p,
-[data-theme="dark"] .dashboard-page .insight-foot {
+[data-theme="dark"] .dashboard-page .page-hero p {
   color: #9fb3aa !important;
+}
+
+[data-theme="dark"] .dashboard-page .insight-foot,
+[data-theme="dark"] .dashboard-page .job-state,
+[data-theme="dark"] .dashboard-page .contacted-badge,
+[data-theme="dark"] .dashboard-page .auto-status-badge,
+[data-theme="dark"] .dashboard-page .auto-status-badge.off {
+  background: #182621 !important;
+  border: 1px solid rgba(226, 239, 233, 0.16) !important;
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .dashboard-page .auto-status-badge.off i {
+  background: #9fb3aa !important;
+}
+
+[data-theme="dark"] .dashboard-page .auto-status-badge.on {
+  background: rgba(22, 101, 52, 0.34) !important;
+  border: 1px solid rgba(74, 222, 128, 0.42) !important;
+  color: #86efac !important;
+}
+
+[data-theme="dark"] .dashboard-page .auto-status-badge.on i {
+  background: #22c55e !important;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.24) !important;
 }
 
 [data-theme="dark"] .dashboard-page .activity-list > div,
@@ -9579,21 +9634,27 @@ summary:focus-visible,
   border: 1px solid rgba(226, 239, 233, 0.14) !important;
 }
 
-[data-theme="dark"] .dashboard-page .outreach-subtab {
+[data-theme="dark"] .dashboard-page.macos-window .outreach-subtab,
+[data-theme="dark"] .dashboard-page.macos-window .outreach-subtab.macos-control {
   color: #cbd5e1 !important;
   background: transparent !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
 }
 
-[data-theme="dark"] .dashboard-page .outreach-subtab:hover:not(.active) {
+[data-theme="dark"] .dashboard-page.macos-window .outreach-subtab:hover:not(.active),
+[data-theme="dark"] .dashboard-page.macos-window .outreach-subtab.macos-control:hover:not(.active) {
   background: #182621 !important;
+  border-color: rgba(226, 239, 233, 0.14) !important;
   color: #f1f5f9 !important;
 }
 
-[data-theme="dark"] .dashboard-page .outreach-subtab.active {
+[data-theme="dark"] .dashboard-page.macos-window .outreach-subtab.active,
+[data-theme="dark"] .dashboard-page.macos-window .outreach-subtab.macos-control.active {
   background: #166534 !important;
-  border: 1px solid rgba(74, 222, 128, 0.5) !important;
+  border: 1px solid rgba(74, 222, 128, 0.52) !important;
   color: #f0fdf4 !important;
-  box-shadow: none !important;
+  box-shadow: 0 2px 10px rgba(22, 101, 52, 0.32) !important;
 }
 
 [data-theme="dark"] .dashboard-page .required-attribution {

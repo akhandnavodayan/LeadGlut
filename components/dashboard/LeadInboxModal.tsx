@@ -176,7 +176,7 @@ export function LeadInboxModal({ lead, getToken, onClose, onUpdated, onNotify }:
         </button>
 
         <span className="modal-kicker">2-Way Unibox & Call Logger</span>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", paddingRight: 40 }}>
           <h2 style={{ margin: 0 }}>{lead.name}</h2>
           {telHref && (
             <a href={telHref} className="saved-header-btn macos-control">
