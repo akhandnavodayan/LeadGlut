@@ -11,7 +11,7 @@ import {
 } from "../../lib/seo";
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Free Growth & Outreach Tools for Indian Agencies — LeadGlut",
+  title: "Free Growth & Outreach Tools for Indian Agencies",
   description:
     "Use LeadGlut's 100% free interactive tools: WhatsApp Link & QR Generator, Website Audit Grader, Cold Outreach Scripts, and Agency Lead Gen ROI Calculator.",
   path: "/tools",

@@ -13,7 +13,7 @@ import {
 const PAGE_URL = canonicalUrlForPath("/tools/website-audit-checklist");
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Free Local Business Website & Maps Audit Grader — LeadGlut",
+  title: "Free Local Business Website & Maps Audit Grader",
   description:
     "Score any local business website and Google Business Profile out of 100 in 15 seconds and copy a personalized cold audit pitch for WhatsApp or Email.",
   path: "/tools/website-audit-checklist",

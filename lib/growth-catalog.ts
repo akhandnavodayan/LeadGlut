@@ -388,7 +388,7 @@ export const SOLUTION_PAGES: SolutionPageSpec[] = [
   {
     slug: "whatsapp-outreach-crm-india",
     title: "WhatsApp Outreach & Agency CRM",
-    metaTitle: "WhatsApp Outreach Automation & CRM for Indian Agencies — LeadGlut",
+    metaTitle: "WhatsApp Outreach Automation & CRM for Indian Agencies",
     metaDescription:
       "Link WhatsApp Web via QR code, personalize dynamic outreach templates, track follow-up reminders, and remove branding with ₹1–₹3/mo Growth Plans.",
     kicker: "WhatsApp CRM Automation",
@@ -462,7 +462,7 @@ export const SOLUTION_PAGES: SolutionPageSpec[] = [
   {
     slug: "sim-sms-cold-email-outreach",
     title: "SIM SMS & Email Outreach",
-    metaTitle: "Google Messages SIM SMS & Email Outreach CRM for India — LeadGlut",
+    metaTitle: "Google Messages SIM SMS & Email Outreach CRM for India",
     metaDescription:
       "Reach local B2B decision makers across WhatsApp, Google Messages SIM SMS, and Email templates—all tracked inside LeadGlut's unified CRM.",
     kicker: "Multichannel Outreach",
@@ -499,7 +499,7 @@ export const SOLUTION_PAGES: SolutionPageSpec[] = [
   {
     slug: "agency-team-telecaller-crm",
     title: "Agency & Telecaller CRM",
-    metaTitle: "Agency Team & Telecaller CRM with Role Permissions — LeadGlut",
+    metaTitle: "Agency Team & Telecaller CRM with Role Permissions",
     metaDescription:
       "Invite managers and telecallers with strict RBAC seat controls, assign local leads safely, track due follow-ups, and protect wallet billing access.",
     kicker: "Team Collaboration & RBAC",

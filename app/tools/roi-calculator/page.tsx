@@ -13,7 +13,7 @@ import {
 const PAGE_URL = canonicalUrlForPath("/tools/roi-calculator");
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Agency Lead Generation ROI Calculator (₹1/Lead Economics) — LeadGlut",
+  title: "Agency Lead Generation ROI Calculator (₹1/Lead Economics)",
   description:
     "Calculate your monthly agency profit, cost per acquired client (CAC), and break-even return when unlocking local business leads at ₹1/lead.",
   path: "/tools/roi-calculator",

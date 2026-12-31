@@ -185,6 +185,23 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, unified BrandMark, and 
     fs.readFileSync(path.join(ROOT, "lib/growth-slugs.json"), "utf8"),
   );
 
+  // No non-absolute metadata title should embed trailing '— LeadGlut' (template already adds it)
+  for (const sol of growthCatalog.SOLUTION_PAGES) {
+    assert.equal(sol.metaTitle.endsWith("— LeadGlut"), false, `Duplicate suffix in solution ${sol.slug}`);
+  }
+  for (const rel of [
+    "app/tools/page.tsx",
+    "app/tools/website-audit-checklist/page.tsx",
+    "app/tools/roi-calculator/page.tsx",
+    "app/tools/outreach-templates/page.tsx",
+    "app/tools/whatsapp-link-generator/page.tsx",
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    const m = src.match(/buildPageMetadata\(\{\s*title:\s*"([^"]+)"/);
+    assert.ok(m, `Expected static metadata title in ${rel}`);
+    assert.equal(m[1].endsWith("— LeadGlut"), false, `Duplicate suffix in ${rel}`);
+  }
+
   // Verify shared slug manifest matches TypeScript catalog 1-to-1 (so sitemap & IndexNow stay in sync)
   assert.deepEqual(
     growthCatalog.GROWTH_INDUSTRIES.map((i) => i.slug),
