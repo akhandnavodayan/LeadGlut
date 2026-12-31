@@ -23,7 +23,11 @@ import { withSpan } from "../../../../lib/telemetry";
 import { runWithTimeout } from "../../../../lib/timeout";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { logger } from "../../../../lib/structured-logger";
-import { mapRazorpayGatewayError, sanitizeGatewayText } from "../../../../lib/razorpay-errors";
+import {
+  getRazorpayCredentialEpoch,
+  mapRazorpayGatewayError,
+  sanitizeGatewayText,
+} from "../../../../lib/razorpay-errors";
 import { BillingPlanPostSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 import { reserveWalletOrder } from "../../../../lib/wallet-ledger";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
@@ -36,7 +40,11 @@ async function handleGet(request: NextRequest) {
     const rate = enforceRateLimit(`plans-read:${user.uid}`, 90, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
-        { error: "Too many billing plan requests.", code: "BILLING_PLANS_RATE_LIMITED" },
+        {
+          error: "Too many billing plan requests.",
+          code: "BILLING_PLANS_RATE_LIMITED",
+          retryAfterSec: rate.retryAfter,
+        },
         { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
@@ -70,14 +78,6 @@ async function handleGet(request: NextRequest) {
 async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
-    const rate = enforceRateLimit(`plans-write:${user.uid}`, 20, 60 * 60 * 1000);
-    if (!rate.allowed) {
-      return NextResponse.json(
-        { error: "Plan checkout rate limit reached.", code: "BILLING_PLAN_RATE_LIMITED" },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
-      );
-    }
-
     const parsed = await parseJsonWithSchema(request, BillingPlanPostSchema);
     if (!parsed.ok) return parsed.response;
 
@@ -88,6 +88,17 @@ async function handlePost(request: NextRequest) {
     const data = parsed.data;
 
     if (data.action === "set_low_balance_alert") {
+      const alertRate = enforceRateLimit(`plans-alert:${user.uid}`, 30, 60 * 60 * 1000);
+      if (!alertRate.allowed) {
+        return NextResponse.json(
+          {
+            error: "Alert threshold update limit reached. Please wait a few moments.",
+            code: "BILLING_PLAN_RATE_LIMITED",
+            retryAfterSec: alertRate.retryAfter,
+          },
+          { status: 429, headers: { "Retry-After": String(alertRate.retryAfter), "Cache-Control": "no-store" } },
+        );
+      }
       const nextThreshold = Math.max(0, Math.min(5000, Math.round(Number(data.lowBalanceAlertRupees ?? 50))));
       const current = await loadUserOutreachAutomation(db, ownerUid);
       await saveUserOutreachAutomation(
@@ -112,6 +123,17 @@ async function handlePost(request: NextRequest) {
 
     const plan = getPlanDefinition(data.planId);
     if (plan.id === "payg" || plan.priceInr <= 0) {
+      const switchRate = enforceRateLimit(`plans-write:${user.uid}:payg`, 20, 60 * 60 * 1000);
+      if (!switchRate.allowed) {
+        return NextResponse.json(
+          {
+            error: "Plan checkout rate limit reached. Try again shortly.",
+            code: "BILLING_PLAN_RATE_LIMITED",
+            retryAfterSec: switchRate.retryAfter,
+          },
+          { status: 429, headers: { "Retry-After": String(switchRate.retryAfter), "Cache-Control": "no-store" } },
+        );
+      }
       const updated = await activateWorkspacePlan({ db, userId: ownerUid, planId: "payg" });
       return NextResponse.json(
         { ok: true, freeSwitch: true, activePlan: updated },
@@ -131,7 +153,7 @@ async function handlePost(request: NextRequest) {
     if (profile.phoneVerified !== true || !normalizePhoneToE164(profile.phoneE164)) {
       return NextResponse.json(
         { error: "Verify your +91 mobile number before upgrading your plan." },
-        { status: 403 },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
       );
     }
 
@@ -146,6 +168,20 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json(
         { error: "Razorpay gateway credentials are not configured.", code: "RAZORPAY_NOT_CONFIGURED" },
         { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const credentialEpoch = getRazorpayCredentialEpoch(keyId, keySecret);
+    const rate = enforceRateLimit(`plans-write:${user.uid}:${credentialEpoch}`, 20, 60 * 60 * 1000);
+    if (!rate.allowed) {
+      const waitMins = Math.max(1, Math.ceil(rate.retryAfter / 60));
+      return NextResponse.json(
+        {
+          error: `Plan checkout rate limit reached. Please wait about ${waitMins} minute${waitMins === 1 ? "" : "s"} and try again.`,
+          code: "BILLING_PLAN_RATE_LIMITED",
+          retryAfterSec: rate.retryAfter,
+        },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
 

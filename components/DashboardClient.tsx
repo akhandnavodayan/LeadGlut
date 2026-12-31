@@ -628,10 +628,13 @@ export default function DashboardClient({
   const getStableAuthToken = useCallback(async () => {
     return (await auth.currentUser?.getIdToken()) ?? null;
   }, []);
-  const notifyStableToast = useCallback((message: string) => {
-    if (!message) return;
-    pushAppToast({ type: "info", message });
-  }, []);
+  const notifyStableToast = useCallback(
+    (message: string, options?: { type?: "success" | "error" | "warning" | "info" }) => {
+      if (!message) return;
+      pushAppToast({ type: options?.type || "info", message });
+    },
+    [],
+  );
   const handleWorkspacePlanChange = useCallback(
     (nextPlan: {
       planId: string;
@@ -10079,8 +10082,12 @@ export default function DashboardClient({
                                 }, 15_000);
                                 const parsedVerify = await readApiJson<{ balance?: number; error?: string }>(verification);
                                 if (!parsedVerify.ok || parsedVerify.data.balance === undefined) {
-                                  setPaymentError(sanitizeUiError(parsedVerify.data.error, "Plan payment verification failed."));
-                                  reject(new Error("Verification failed"));
+                                  const errMsg = sanitizeUiError(
+                                    parsedVerify.data.error,
+                                    "Plan payment verification failed.",
+                                  );
+                                  setPaymentError(errMsg);
+                                  reject(new Error(errMsg));
                                   return;
                                 }
                                 setBalance(parsedVerify.data.balance);

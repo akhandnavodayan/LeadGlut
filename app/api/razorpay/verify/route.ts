@@ -18,7 +18,11 @@ import { isTimeoutError, runWithTimeout } from "../../../../lib/timeout";
 import { withSpan } from "../../../../lib/telemetry";
 import { withApiRoute } from "../../../../lib/api-route";
 import { logger } from "../../../../lib/structured-logger";
-import { mapRazorpayGatewayError, sanitizeGatewayText } from "../../../../lib/razorpay-errors";
+import {
+  getRazorpayCredentialEpoch,
+  mapRazorpayGatewayError,
+  sanitizeGatewayText,
+} from "../../../../lib/razorpay-errors";
 import { parseJsonWithSchema, RazorpayVerifySchema } from "../../../../lib/validation-schemas";
 
 async function handlePost(request: NextRequest) {
@@ -27,28 +31,6 @@ async function handlePost(request: NextRequest) {
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
     assertWorkspaceRole(workspace, ["owner"], "verify workspace payments");
-    let durableRate: { allowed: boolean; retryAfter: number };
-    try {
-      durableRate = await enforceFirestoreRateLimit(db, `payment-verify:${user.uid}`, 30, 60 * 60 * 1000);
-    } catch (error) {
-      if (!isQuotaExceededError(error)) throw error;
-      durableRate = enforceRateLimit(`payment-verify:${user.uid}`, 30, 60 * 60 * 1000);
-    }
-    if (!durableRate.allowed) {
-      return NextResponse.json(
-        { error: "Payment verification rate limit reached.", code: "PAYMENT_VERIFY_RATE_LIMITED" },
-        { status: 429, headers: { "Retry-After": String(durableRate.retryAfter), "Cache-Control": "no-store" } },
-      );
-    }
-    const rate = enforceRateLimit(`payment-verify:${user.uid}`, 30, 60 * 60 * 1000);
-    if (!rate.allowed) {
-      await recordSuspiciousActivity(db, user.uid, 5, "Repeated payment verification requests").catch(() => undefined);
-      return NextResponse.json(
-        { error: "Payment verification rate limit reached.", code: "PAYMENT_VERIFY_RATE_LIMITED" },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
-      );
-    }
-
     const parsedBody = await parseJsonWithSchema(request, RazorpayVerifySchema, {
       fallbackMessage: "Incomplete payment verification request.",
     });
@@ -63,13 +45,48 @@ async function handlePost(request: NextRequest) {
       );
     }
 
+    const credentialEpoch = getRazorpayCredentialEpoch(keyId, secret);
+    const rateKey = `payment-verify:${user.uid}:${credentialEpoch}`;
+    let durableRate: { allowed: boolean; retryAfter: number };
+    try {
+      durableRate = await enforceFirestoreRateLimit(db, rateKey, 30, 60 * 60 * 1000);
+    } catch (error) {
+      if (!isQuotaExceededError(error)) throw error;
+      durableRate = enforceRateLimit(rateKey, 30, 60 * 60 * 1000);
+    }
+    if (!durableRate.allowed) {
+      return NextResponse.json(
+        {
+          error: "Payment verification rate limit reached.",
+          code: "PAYMENT_VERIFY_RATE_LIMITED",
+          retryAfterSec: durableRate.retryAfter,
+        },
+        { status: 429, headers: { "Retry-After": String(durableRate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
+    const rate = enforceRateLimit(rateKey, 30, 60 * 60 * 1000);
+    if (!rate.allowed) {
+      await recordSuspiciousActivity(db, user.uid, 5, "Repeated payment verification requests").catch(() => undefined);
+      return NextResponse.json(
+        {
+          error: "Payment verification rate limit reached.",
+          code: "PAYMENT_VERIFY_RATE_LIMITED",
+          retryAfterSec: rate.retryAfter,
+        },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
+
     const expected = crypto.createHmac("sha256", secret)
       .update(`${orderId}|${paymentId}`)
       .digest();
     const received = Buffer.from(signature, "hex");
     if (received.length !== expected.length || !crypto.timingSafeEqual(expected, received)) {
       await recordSuspiciousActivity(adminServices().db, user.uid, 8, "Invalid Razorpay payment signature").catch(() => undefined);
-      return NextResponse.json({ error: "Invalid payment signature." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Invalid payment signature.", code: "INVALID_PAYMENT_SIGNATURE" },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     // Payment timeout reconciliation: if a prior attempt already claimed & credited this paymentId before timing out,
@@ -166,7 +183,10 @@ async function handlePost(request: NextRequest) {
       !Number.isSafeInteger(paymentAmountPaise) ||
       paymentAmountPaise !== orderAmountPaise
     ) {
-      return NextResponse.json({ error: "Payment has not been captured for the expected order amount." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Payment has not been captured for the expected order amount.", code: "PAYMENT_NOT_CAPTURED" },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     const result = await creditVerifiedWalletOrder(db, {
@@ -222,7 +242,7 @@ async function handlePost(request: NextRequest) {
     const resolved = resolveApiError(error, "Unable to verify payment.");
     return NextResponse.json(
       { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
-      { status: resolved.status },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
     );
   }
 }

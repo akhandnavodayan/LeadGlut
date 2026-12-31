@@ -20,7 +20,11 @@ import { runWithTimeout } from "../../../../lib/timeout";
 import { withSpan } from "../../../../lib/telemetry";
 import { withApiRoute } from "../../../../lib/api-route";
 import { logger } from "../../../../lib/structured-logger";
-import { mapRazorpayGatewayError, sanitizeGatewayText } from "../../../../lib/razorpay-errors";
+import {
+  getRazorpayCredentialEpoch,
+  mapRazorpayGatewayError,
+  sanitizeGatewayText,
+} from "../../../../lib/razorpay-errors";
 import { parseJsonWithSchema, RazorpayOrderSchema } from "../../../../lib/validation-schemas";
 
 async function handlePost(request: NextRequest) {
@@ -49,21 +53,39 @@ async function handlePost(request: NextRequest) {
     if (profile.phoneVerified !== true || !normalizePhoneToE164(profile.phoneE164)) {
       return NextResponse.json(
         { error: "Verify your +91 phone number before recharging your wallet." },
-        { status: 403 },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
       );
     }
+
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim() || "";
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || "";
+    if (!keyId || !keySecret) {
+      logger.warn("razorpay.order_missing_keys", {
+        hasKeyId: Boolean(keyId),
+        hasKeySecret: Boolean(keySecret),
+      });
+      return NextResponse.json(
+        { error: "Razorpay is not configured on the server.", code: "RAZORPAY_NOT_CONFIGURED" },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const credentialEpoch = getRazorpayCredentialEpoch(keyId, keySecret);
+    const rateKey = `razorpay-order:${user.uid}:${credentialEpoch}`;
     let rate: { allowed: boolean; retryAfter: number };
     try {
-      rate = await enforceFirestoreRateLimit(db, `razorpay-order:${user.uid}`, 10, 60 * 60 * 1000);
+      rate = await enforceFirestoreRateLimit(db, rateKey, 15, 60 * 60 * 1000);
     } catch (error) {
       if (!isQuotaExceededError(error)) throw error;
-      rate = enforceRateLimit(`razorpay-order:${user.uid}`, 10, 60 * 60 * 1000);
+      rate = enforceRateLimit(rateKey, 15, 60 * 60 * 1000);
     }
     if (!rate.allowed) {
+      const waitMins = Math.max(1, Math.ceil(rate.retryAfter / 60));
       return NextResponse.json(
         {
-          error: "Payment order limit reached. Try again later.",
+          error: `Payment order limit reached. Please wait about ${waitMins} minute${waitMins === 1 ? "" : "s"} and try again.`,
           code: "PAYMENT_ORDER_RATE_LIMITED",
+          retryAfterSec: rate.retryAfter,
         },
         {
           status: 429,
@@ -139,18 +161,6 @@ async function handlePost(request: NextRequest) {
     const discountPaise = Math.floor(topUpPaise * discountPercent / 100);
     const bonusPaise = creditAmount * 100;
     const payableAmountPaise = Math.max(100, topUpPaise - discountPaise);
-    const keyId = process.env.RAZORPAY_KEY_ID?.trim() || "";
-    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || "";
-    if (!keyId || !keySecret) {
-      logger.warn("razorpay.order_missing_keys", {
-        hasKeyId: Boolean(keyId),
-        hasKeySecret: Boolean(keySecret),
-      });
-      return NextResponse.json(
-        { error: "Razorpay is not configured on the server.", code: "RAZORPAY_NOT_CONFIGURED" },
-        { status: 503 },
-      );
-    }
 
     const keyMode = keyId.startsWith("rzp_live_")
       ? "live"
@@ -260,7 +270,7 @@ async function handlePost(request: NextRequest) {
     });
     return NextResponse.json(
       { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
-      { status: resolved.status },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
     );
   }
 }

@@ -407,7 +407,7 @@ export function WorkspacePlansCard({
     keyId: string;
     planName: string;
   }) => Promise<void>;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, options?: { type?: "success" | "error" | "warning" | "info" }) => void;
   onPlanChange?: (plan: {
     planId: string;
     removeWhatsappBranding: boolean;
@@ -420,6 +420,7 @@ export function WorkspacePlansCard({
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [alertRupees, setAlertRupees] = useState("50");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [planError, setPlanError] = useState("");
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
   const onCheckoutOrderRef = useRef(onCheckoutOrder);
@@ -492,6 +493,7 @@ export function WorkspacePlansCard({
 
   const handlePlanSelect = async (plan: PlanViewItem) => {
     if (busyId) return;
+    setPlanError("");
     setBusyId(plan.id);
     try {
       const token = await getTokenRef.current();
@@ -514,7 +516,7 @@ export function WorkspacePlansCard({
           removeWhatsappBranding: false,
           expiresAt: null,
         });
-        onNotifyRef.current("Switched to Pay-As-You-Go plan.");
+        onNotifyRef.current("Switched to Pay-As-You-Go plan.", { type: "success" });
       } else if (data.orderId && data.keyId) {
         await onCheckoutOrderRef.current({
           orderId: data.orderId,
@@ -523,10 +525,13 @@ export function WorkspacePlansCard({
           keyId: data.keyId,
           planName: plan.name,
         });
+        invalidateDedupedRequests("wallet:billing-plans");
         await loadPlans(true);
       }
     } catch (err) {
-      onNotifyRef.current(err instanceof Error ? err.message : "Plan upgrade failed.");
+      const msg = err instanceof Error ? err.message : "Plan upgrade failed.";
+      setPlanError(msg);
+      onNotifyRef.current(msg, { type: "error" });
     } finally {
       setBusyId(null);
     }
@@ -534,6 +539,7 @@ export function WorkspacePlansCard({
 
   const saveAlertThreshold = async () => {
     if (busyId) return;
+    setPlanError("");
     setBusyId("alert");
     try {
       const token = await getTokenRef.current();
@@ -549,9 +555,11 @@ export function WorkspacePlansCard({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not update alert threshold.");
       invalidateDedupedRequests("wallet:billing-plans");
-      onNotifyRef.current(data.message || "Low-balance threshold updated.");
+      onNotifyRef.current(data.message || "Low-balance threshold updated.", { type: "success" });
     } catch (err) {
-      onNotifyRef.current(err instanceof Error ? err.message : "Could not save threshold.");
+      const msg = err instanceof Error ? err.message : "Could not save threshold.";
+      setPlanError(msg);
+      onNotifyRef.current(msg, { type: "error" });
     } finally {
       setBusyId(null);
     }
@@ -598,6 +606,11 @@ export function WorkspacePlansCard({
           </button>
         </div>
       </div>
+      {planError && (
+        <p className="auth-error" role="alert">
+          {planError}
+        </p>
+      )}
       {plans.length > 0 && (
         <div className="plans-tier-grid">
           {plans.map((plan) => {

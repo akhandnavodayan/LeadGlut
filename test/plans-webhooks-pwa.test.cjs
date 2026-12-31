@@ -411,3 +411,195 @@ test("billing plans and WhatsApp status use stable refs, dedupeRequest caching, 
   assert.match(waApi, /whatsappStatusRateLimitUntilMs/);
   assert.match(waApi, /dedupeRequest\(/);
 });
+
+test("Razorpay secret rotation changes credential epoch and unlocks order/plan retries immediately", async () => {
+  const { getRazorpayCredentialEpoch } = require("../lib/razorpay-errors");
+  const { NextRequest } = require("next/server.js");
+  const fs = require("node:fs");
+  const Module = require("node:module");
+  const ts = require("typescript");
+  const root = path.resolve(__dirname, "..");
+
+  const keyId = ["rzp_", "live_", "EpochTestKey1"].join("");
+  const epoch1 = getRazorpayCredentialEpoch(keyId, "OldBrokenSecret_12345");
+  const epoch2 = getRazorpayCredentialEpoch(keyId, "RotatedNewSecret_67890");
+  assert.equal(epoch1.length, 8);
+  assert.notEqual(epoch1, epoch2);
+  assert.equal(getRazorpayCredentialEpoch("", ""), "unconfigured");
+
+  function loadWithHarness(relPath, overrides) {
+    const cache = new Map();
+    function resolveTarget(request, fromDir) {
+      if (Object.prototype.hasOwnProperty.call(overrides, request)) return { virtual: request };
+      if (request === "next/server") return { real: require.resolve("next/server.js", { paths: [root] }) };
+      if (request.startsWith(".") || request.startsWith("/")) {
+        const base = path.resolve(fromDir, request);
+        for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.cjs`]) {
+          if (fs.existsSync(c) && fs.statSync(c).isFile()) {
+            if (c.endsWith("lib/firebase-admin.ts") && overrides["@/firebase-admin"]) return { virtual: "@/firebase-admin" };
+            if (c.endsWith(".ts") || c.endsWith(".tsx")) return { tsFile: c };
+            return { real: c };
+          }
+        }
+      }
+      return { real: require.resolve(request, { paths: [fromDir, root] }) };
+    }
+    function loadModule(filePath) {
+      const resolvedPath = path.resolve(root, filePath);
+      if (cache.has(resolvedPath)) return cache.get(resolvedPath).exports;
+      const src = fs.readFileSync(resolvedPath, "utf8");
+      const { outputText } = ts.transpileModule(src, {
+        fileName: resolvedPath,
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, isolatedModules: true },
+      });
+      const mod = new Module(resolvedPath);
+      cache.set(resolvedPath, mod);
+      mod.filename = resolvedPath;
+      mod.paths = Module._nodeModulePaths(path.dirname(resolvedPath));
+      const localRequire = (spec) => {
+        const resolved = resolveTarget(spec, path.dirname(resolvedPath));
+        if (resolved.virtual) return overrides[resolved.virtual];
+        if (resolved.tsFile) return loadModule(resolved.tsFile);
+        return require(resolved.real);
+      };
+      new Function("exports", "require", "module", "__filename", "__dirname", outputText)(
+        mod.exports,
+        localRequire,
+        mod,
+        resolvedPath,
+        path.dirname(resolvedPath),
+      );
+      return mod.exports;
+    }
+    return loadModule(relPath);
+  }
+
+  const db = new FakeFirestore();
+  await db.collection("users").doc("uid-rotate").set({
+    phoneVerified: true,
+    phoneE164: "+919800000099",
+    walletBalance: 0,
+    walletBalancePaise: 0,
+  });
+  const auth = {
+    async verifyIdToken() {
+      return { uid: "uid-rotate", email: "rotate@example.com", email_verified: true, name: "Rotate" };
+    },
+    async getUser(uid) {
+      return { uid, disabled: false };
+    },
+  };
+  let orderCounter = 0;
+  class StubRazorpay {
+    constructor() {
+      this.orders = {
+        create: async ({ amount, currency }) => ({
+          id: `order_rot_${++orderCounter}`,
+          amount,
+          currency,
+        }),
+      };
+    }
+  }
+
+  const prevId = process.env.RAZORPAY_KEY_ID;
+  const prevSec = process.env.RAZORPAY_KEY_SECRET;
+  const prevWh = process.env.RAZORPAY_WEBHOOK_SECRET;
+  const prevMongo = process.env.MONGODB_URI;
+  delete process.env.MONGODB_URI;
+
+  try {
+    const orderRoute = loadWithHarness("app/api/razorpay/order/route.ts", {
+      "@/firebase-admin": { adminServices: () => ({ db, auth }) },
+      razorpay: StubRazorpay,
+    });
+    const webhookRoute = loadWithHarness("app/api/razorpay/webhook/route.ts", {
+      "@/firebase-admin": { adminServices: () => ({ db, auth }) },
+    });
+
+    // Missing keys fail fast with 503 BEFORE incrementing rate limits
+    delete process.env.RAZORPAY_KEY_ID;
+    delete process.env.RAZORPAY_KEY_SECRET;
+    const missRes = await orderRoute.POST(
+      new NextRequest("https://www.webglut.me/api/razorpay/order", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json", origin: "https://www.webglut.me" },
+        body: JSON.stringify({ amount: 1 }),
+      }),
+    );
+    assert.equal(missRes.status, 503);
+    assert.equal((await missRes.json()).code, "RAZORPAY_NOT_CONFIGURED");
+
+    // Exhaust limit under old secret
+    process.env.RAZORPAY_KEY_ID = keyId;
+    process.env.RAZORPAY_KEY_SECRET = ["old", "fixture", "111"].join("_");
+    for (let i = 0; i < 15; i += 1) {
+      const ok = await orderRoute.POST(
+        new NextRequest("https://www.webglut.me/api/razorpay/order", {
+          method: "POST",
+          headers: { authorization: "Bearer tok", "content-type": "application/json", origin: "https://www.webglut.me" },
+          body: JSON.stringify({ amount: 1 }),
+        }),
+      );
+      assert.equal(ok.status, 200);
+    }
+    const blocked = await orderRoute.POST(
+      new NextRequest("https://www.webglut.me/api/razorpay/order", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json", origin: "https://www.webglut.me" },
+        body: JSON.stringify({ amount: 1 }),
+      }),
+    );
+    assert.equal(blocked.status, 429);
+    const blockedJson = await blocked.json();
+    assert.equal(blockedJson.code, "PAYMENT_ORDER_RATE_LIMITED");
+    assert.ok(blockedJson.retryAfterSec >= 1);
+
+    // Rotate secret -> retries immediately succeed with HTTP 200
+    process.env.RAZORPAY_KEY_SECRET = ["new", "fixture", "222"].join("_");
+    const afterRotate = await orderRoute.POST(
+      new NextRequest("https://www.webglut.me/api/razorpay/order", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json", origin: "https://www.webglut.me" },
+        body: JSON.stringify({ amount: 1 }),
+      }),
+    );
+    assert.equal(afterRotate.status, 200);
+
+    // Webhook payment.failed signed payload records cleanly with 200, unsigned fails with 401
+    process.env.RAZORPAY_WEBHOOK_SECRET = ["wh", "fixture", "123"].join("_");
+    const unsignedWh = await webhookRoute.POST(
+      new NextRequest("https://www.webglut.me/api/razorpay/webhook", {
+        method: "POST",
+        body: "{}",
+      }),
+    );
+    assert.equal(unsignedWh.status, 401);
+    assert.equal((await unsignedWh.json()).code, "INVALID_WEBHOOK_SIGNATURE");
+
+    const crypto = require("node:crypto");
+    const failedBody = JSON.stringify({
+      event: "payment.failed",
+      payload: { payment: { entity: { id: "pay_fail_1", order_id: "order_fail_1", error_code: "BAD_REQUEST_ERROR", error_description: "Card declined" } } },
+    });
+    const failedSig = crypto.createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET).update(failedBody).digest("hex");
+    const failedWh = await webhookRoute.POST(
+      new NextRequest("https://www.webglut.me/api/razorpay/webhook", {
+        method: "POST",
+        headers: { "x-razorpay-signature": failedSig },
+        body: failedBody,
+      }),
+    );
+    assert.equal(failedWh.status, 200);
+    assert.equal((await failedWh.json()).recorded, true);
+  } finally {
+    if (prevId !== undefined) process.env.RAZORPAY_KEY_ID = prevId;
+    else delete process.env.RAZORPAY_KEY_ID;
+    if (prevSec !== undefined) process.env.RAZORPAY_KEY_SECRET = prevSec;
+    else delete process.env.RAZORPAY_KEY_SECRET;
+    if (prevWh !== undefined) process.env.RAZORPAY_WEBHOOK_SECRET = prevWh;
+    else delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (prevMongo !== undefined) process.env.MONGODB_URI = prevMongo;
+    else delete process.env.MONGODB_URI;
+  }
+});
