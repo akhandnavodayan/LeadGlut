@@ -26,31 +26,36 @@ test("createLatestRequestGuard cancels older in-flight controllers and rejects s
 });
 
 test("runIdleChunked keeps each execution slice below 50ms budget cleanly", async () => {
-  const { runIdleChunked, scheduleIdleTask } = await import(
-    pathToFileURL(path.join(__dirname, "../lib/idle-tasks.ts")).href
-  );
-
-  let idleRan = false;
-  await new Promise((resolve) => {
-    scheduleIdleTask(() => {
-      idleRan = true;
-      resolve();
-    });
-  });
-  assert.equal(idleRan, true);
-
-  const visited = [];
-  await new Promise((resolve) => {
-    runIdleChunked(
-      Array.from({ length: 120 }, (_, i) => i),
-      (val) => {
-        visited.push(val);
-      },
-      { sliceBudgetMs: 8, onDone: resolve },
+  const keepAlive = setInterval(() => undefined, 250);
+  try {
+    const { runIdleChunked, scheduleIdleTask } = await import(
+      pathToFileURL(path.join(__dirname, "../lib/idle-tasks.ts")).href
     );
-  });
-  assert.equal(visited.length, 120);
-  assert.equal(visited[119], 119);
+
+    let idleRan = false;
+    await new Promise((resolve) => {
+      scheduleIdleTask(() => {
+        idleRan = true;
+        resolve();
+      });
+    });
+    assert.equal(idleRan, true);
+
+    const visited = [];
+    await new Promise((resolve) => {
+      runIdleChunked(
+        Array.from({ length: 120 }, (_, i) => i),
+        (val) => {
+          visited.push(val);
+        },
+        { sliceBudgetMs: 8, onDone: resolve },
+      );
+    });
+    assert.equal(visited.length, 120);
+    assert.equal(visited[119], 119);
+  } finally {
+    clearInterval(keepAlive);
+  }
 });
 
 test("below-fold sections apply content-visibility: auto while preserving focus-within & first screen", () => {

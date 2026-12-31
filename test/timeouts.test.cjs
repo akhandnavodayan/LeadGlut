@@ -15,28 +15,33 @@ const { resolveApiError } = require("../lib/api-errors");
 const { ClientIntegrationError, sendEmailWithClientIntegration } = require("../lib/client-email");
 
 test("runWithTimeout resolves fast operations and rejects stalled promises with 504 TimeoutError", async () => {
-  const fastResult = await runWithTimeout(async () => "ok", 200, "Should not expire");
-  assert.equal(fastResult, "ok");
+  const keepAlive = setInterval(() => undefined, 250);
+  try {
+    const fastResult = await runWithTimeout(async () => "ok", 200, "Should not expire");
+    assert.equal(fastResult, "ok");
 
-  await assert.rejects(
-    () =>
-      runWithTimeout(
-        () => new Promise(() => undefined),
-        25,
-        "External service took too long.",
-      ),
-    (error) => {
-      assert.ok(error instanceof TimeoutError);
-      assert.equal(error.status, 504);
-      assert.equal(error.code, "GATEWAY_TIMEOUT");
-      assert.equal(error.message, "External service took too long.");
-      const api = resolveApiError(error, "Fallback");
-      assert.equal(api.status, 504);
-      assert.equal(api.code, "GATEWAY_TIMEOUT");
-      assert.equal(api.error, "External service took too long.");
-      return true;
-    },
-  );
+    await assert.rejects(
+      () =>
+        runWithTimeout(
+          () => new Promise(() => undefined),
+          25,
+          "External service took too long.",
+        ),
+      (error) => {
+        assert.ok(error instanceof TimeoutError);
+        assert.equal(error.status, 504);
+        assert.equal(error.code, "GATEWAY_TIMEOUT");
+        assert.equal(error.message, "External service took too long.");
+        const api = resolveApiError(error, "Fallback");
+        assert.equal(api.status, 504);
+        assert.equal(api.code, "GATEWAY_TIMEOUT");
+        assert.equal(api.error, "External service took too long.");
+        return true;
+      },
+    );
+  } finally {
+    clearInterval(keepAlive);
+  }
 });
 
 test("isTimeoutError recognizes AbortSignal timeouts, Mongo maxTimeMS (code 50), and DEADLINE_EXCEEDED", () => {
@@ -73,19 +78,24 @@ test("wrapCollectionWithTimeout injects maxTimeMS on real cursors/queries and bo
     },
   };
 
-  const wrapped = wrapCollectionWithTimeout(fakeRealCollection, 60);
-  const rows = await wrapped.find({ status: "open" }).toArray();
-  assert.deepEqual(rows, [{ _id: "lead-1" }]);
-  assert.equal(capturedFindMaxTime, 60);
+  const keepAlive = setInterval(() => undefined, 250);
+  try {
+    const wrapped = wrapCollectionWithTimeout(fakeRealCollection, 60);
+    const rows = await wrapped.find({ status: "open" }).toArray();
+    assert.deepEqual(rows, [{ _id: "lead-1" }]);
+    assert.equal(capturedFindMaxTime, 60);
 
-  const doc = await wrapped.findOne({ _id: "lead-1" });
-  assert.deepEqual(doc, { _id: "lead-1" });
-  assert.equal(capturedFindOneOptions.options.maxTimeMS, 60);
+    const doc = await wrapped.findOne({ _id: "lead-1" });
+    assert.deepEqual(doc, { _id: "lead-1" });
+    assert.equal(capturedFindOneOptions.options.maxTimeMS, 60);
 
-  await assert.rejects(
-    () => wrapped.countDocuments({ status: "open" }),
-    (err) => err instanceof TimeoutError && err.status === 504,
-  );
+    await assert.rejects(
+      () => wrapped.countDocuments({ status: "open" }),
+      (err) => err instanceof TimeoutError && err.status === 504,
+    );
+  } finally {
+    clearInterval(keepAlive);
+  }
 });
 
 test("sendEmailWithClientIntegration applies SMTP socket timeouts and fails with 504 SMTP_TIMEOUT on hang", async () => {
@@ -105,30 +115,35 @@ test("sendEmailWithClientIntegration applies SMTP socket timeouts and fails with
     },
   };
 
-  await assert.rejects(
-    () =>
-      sendEmailWithClientIntegration({
-        config: {
-          configured: true,
-          host: "smtp.example.com",
-          port: 465,
-          secure: true,
-          fromEmail: "sales@example.com",
-          username: "sales@example.com",
-          password: "secret",
-        },
-        to: "lead@example.com",
-        subject: "Website compliance check",
-        text: "Hello from LeadGlut",
-        nodemailerLib: hangingNodemailer,
-        lookup: async () => [{ address: "93.184.216.34", family: 4 }],
-        timeoutMs: 30,
-      }),
-    (error) =>
-      error instanceof ClientIntegrationError &&
-      error.status === 504 &&
-      error.code === "SMTP_TIMEOUT",
-  );
+  const keepAlive = setInterval(() => undefined, 250);
+  try {
+    await assert.rejects(
+      () =>
+        sendEmailWithClientIntegration({
+          config: {
+            configured: true,
+            host: "smtp.example.com",
+            port: 465,
+            secure: true,
+            fromEmail: "sales@example.com",
+            username: "sales@example.com",
+            password: "secret",
+          },
+          to: "lead@example.com",
+          subject: "Website compliance check",
+          text: "Hello from LeadGlut",
+          nodemailerLib: hangingNodemailer,
+          lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+          timeoutMs: 30,
+        }),
+      (error) =>
+        error instanceof ClientIntegrationError &&
+        error.status === 504 &&
+        error.code === "SMTP_TIMEOUT",
+    );
+  } finally {
+    clearInterval(keepAlive);
+  }
 
   assert.equal(transportConfig.connectionTimeout, 12000);
   assert.equal(transportConfig.greetingTimeout, 12000);
