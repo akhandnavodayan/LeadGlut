@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import { HomeClient } from "../components/pages/HomeClient";
 import { StructuredData } from "../components/seo/StructuredData";
 import { buildHomeJsonLd, buildPageMetadata } from "../lib/seo";
@@ -21,33 +20,11 @@ export const metadata: Metadata = buildPageMetadata({
   ],
 });
 
-type HomeSearchParams = Promise<Record<string, string | string[] | undefined>>;
-
-export default async function HomePage({
-  searchParams,
-}: {
-  searchParams?: HomeSearchParams;
-}) {
-  const [cookieStore, resolvedParams] = await Promise.all([
-    cookies(),
-    searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>),
-  ]);
-
-  const tabParam = typeof resolvedParams?.tab === "string" ? resolvedParams.tab.trim() : "";
-  const hasPublicModalParam =
-    resolvedParams?.auth === "signin" || resolvedParams?.signup === "1";
-
-  const initialSessionHint = Boolean(
-    !hasPublicModalParam &&
-      (cookieStore.has("lg_2fa_session") ||
-        cookieStore.get("leadglut_ui_hint")?.value === "1" ||
-        tabParam),
-  );
-
+export default function HomePage() {
   return (
     <>
       <StructuredData data={buildHomeJsonLd()} />
-      <HomeClient initialSessionHint={initialSessionHint} />
+      <HomeClient />
     </>
   );
 }

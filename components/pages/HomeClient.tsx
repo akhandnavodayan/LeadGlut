@@ -148,10 +148,26 @@ export function HomeClient({
 }) {
   const [view, setView] = useState<View>("landing");
   const [authReady, setAuthReady] = useState(false);
+  const [clientSessionHint, setClientSessionHint] = useState(initialSessionHint);
   const authReadyRef = useRef(false);
   useEffect(() => {
     authReadyRef.current = authReady;
   }, [authReady]);
+
+  useEffect(() => {
+    if (initialSessionHint || typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      const hasTab = Boolean((url.searchParams.get("tab") || "").trim());
+      const hasModalParam = url.searchParams.get("auth") === "signin" || url.searchParams.get("signup") === "1";
+      const hasHintCookie = /(?:^|;\s*)(?:leadglut_ui_hint=1|lg_2fa_session=)/.test(document.cookie || "");
+      if (!hasModalParam && (hasTab || hasHintCookie)) {
+        setClientSessionHint(true);
+      }
+    } catch {
+      // Optional UX hint only
+    }
+  }, [initialSessionHint]);
 
   const [authUid, setAuthUid] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
@@ -791,7 +807,7 @@ export function HomeClient({
     pushAppToast({ type: "info", message: "Signed out of LeadGlut." });
   };
 
-  if (!authReady && initialSessionHint) {
+  if (!authReady && (initialSessionHint || clientSessionHint)) {
     return (
       <main className="auth-loading-screen">
         <div className="preloader-orbit">

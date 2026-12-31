@@ -207,7 +207,8 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, and noindex private lay
     assert.ok(fs.existsSync(path.join(ROOT, rel)), `Missing expected SEO/security file: ${rel}`);
   }
 
-  // Ensure HomeClient renders landing SSR when initialSessionHint is false (crawlers/new visitors)
+  // Ensure HomePage stays statically prerendered (no dynamic cookies() blocking <head> metadata / TTFB)
+  // while HomeClient renders landing SSR when no client session hint exists.
   const layoutSrc = fs.readFileSync(path.join(ROOT, "app/layout.tsx"), "utf8");
   const homePageSrc = fs.readFileSync(path.join(ROOT, "app/page.tsx"), "utf8");
   const homeClientSrc = fs.readFileSync(path.join(ROOT, "components/pages/HomeClient.tsx"), "utf8");
@@ -215,8 +216,29 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, and noindex private lay
   assert.match(layoutSrc, /BING_SITE_VERIFICATION/);
   assert.match(layoutSrc, /msvalidate\.01/);
   assert.doesNotMatch(homePageSrc, /^"use client";/m);
+  assert.doesNotMatch(homePageSrc, /cookies\(/);
   assert.match(homePageSrc, /buildHomeJsonLd/);
-  assert.match(homeClientSrc, /if \(!authReady && initialSessionHint\)/);
+  assert.match(homeClientSrc, /if \(!authReady && \(initialSessionHint \|\| clientSessionHint\)\)/);
   assert.match(homeClientSrc, /AEO_ANSWER_BLOCKS/);
   assert.match(homeClientSrc, /LANDING_FAQS/);
+
+  // Ensure IndexNow key file & submission helper match cleanly
+  const indexNowKey = "1b78dd1c651042cc8c951bd5a5c84852";
+  const indexNowFile = fs.readFileSync(path.join(ROOT, `public/${indexNowKey}.txt`), "utf8").trim();
+  assert.equal(indexNowFile, indexNowKey);
+
+  const { submitIndexNow } = await import(
+    require("node:url").pathToFileURL(path.join(ROOT, "scripts/ping-indexnow.mjs")).href
+  );
+  let postedBody = null;
+  const pingRes = await submitIndexNow({
+    fetchImpl: async (_url, opts) => {
+      postedBody = JSON.parse(opts.body);
+      return new Response("", { status: 200 });
+    },
+  });
+  assert.equal(pingRes.ok, true);
+  assert.equal(postedBody.host, "leadglut.in");
+  assert.equal(postedBody.keyLocation, `https://leadglut.in/${indexNowKey}.txt`);
+  assert.ok(postedBody.urlList.includes("https://leadglut.in/"));
 });
