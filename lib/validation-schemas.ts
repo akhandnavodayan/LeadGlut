@@ -36,6 +36,8 @@ import {
   LeadAuditSchema,
   LeadQuotePostSchema,
   OutreachInboxPostSchema,
+  BillingPlanPostSchema,
+  WebhookPostSchema,
   AdminActionSchema,
   GenericObjectBodySchema,
 } from "./validation-schemas-core";
@@ -76,6 +78,8 @@ export {
   LeadAuditSchema,
   LeadQuotePostSchema,
   OutreachInboxPostSchema,
+  BillingPlanPostSchema,
+  WebhookPostSchema,
   AdminActionSchema,
   GenericObjectBodySchema,
 };

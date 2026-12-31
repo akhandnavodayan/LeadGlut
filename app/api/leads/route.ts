@@ -17,6 +17,7 @@ import {
   updateSavedLeadsCrmWithFallback,
 } from "../../../lib/leads-store";
 import { MAX_DELETE_BATCH_SIZE, isValidLeadId } from "../../../lib/outreach-batch";
+import { dispatchWorkspaceWebhookEvent } from "../../../lib/outbound-webhooks";
 import { resolveWorkspaceForUser } from "../../../lib/team-store";
 import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { projectAvailableLead, projectSavedLeadForRole } from "../../../lib/field-permissions";
@@ -215,6 +216,15 @@ async function handlePatch(request: NextRequest) {
         { error: "No accessible saved leads were found to update." },
         { status: 404, headers: { "Cache-Control": "no-store" } },
       );
+    }
+
+    if (crmStage !== undefined) {
+      void dispatchWorkspaceWebhookEvent({
+        db,
+        userId: workspace.workspaceOwnerUid,
+        event: "lead.stage_changed",
+        payload: { leadIds: result.updatedIds, crmStage, updatedCount: result.updatedCount },
+      }).catch(() => undefined);
     }
 
     return NextResponse.json(

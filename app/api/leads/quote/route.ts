@@ -4,6 +4,7 @@ import { resolveApiError } from "../../../../lib/api-errors";
 import { withApiRoute } from "../../../../lib/api-route";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
+import { dispatchWorkspaceWebhookEvent } from "../../../../lib/outbound-webhooks";
 import { loadUserProfile } from "../../../../lib/profile-store";
 import {
   createWorkspaceQuote,
@@ -97,6 +98,14 @@ async function handlePost(request: NextRequest) {
         token: data.token,
         status: data.action === "mark_paid" ? "paid" : "declined",
       });
+      if (data.action === "mark_paid") {
+        void dispatchWorkspaceWebhookEvent({
+          db,
+          userId: ownerUid,
+          event: "quote.paid",
+          payload: { token: data.token, amountInr: updated?.amountInr, businessName: updated?.businessName },
+        }).catch(() => undefined);
+      }
       return NextResponse.json({ ok: true, quote: updated }, { headers: { "Cache-Control": "no-store" } });
     }
 

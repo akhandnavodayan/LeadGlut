@@ -179,6 +179,14 @@ const ReferralWalletCard = dynamic(
   () => import("../components/dashboard/TeamAndBillingPanels").then((m) => m.ReferralWalletCard),
   { ssr: false },
 );
+const WorkspacePlansCard = dynamic(
+  () => import("../components/dashboard/TeamAndBillingPanels").then((m) => m.WorkspacePlansCard),
+  { ssr: false },
+);
+const OutboundWebhooksCard = dynamic(
+  () => import("../components/dashboard/TeamAndBillingPanels").then((m) => m.OutboundWebhooksCard),
+  { ssr: false },
+);
 const TeamManagementCard = dynamic(
   () => import("../components/dashboard/TeamAndBillingPanels").then((m) => m.TeamManagementCard),
   { ssr: false },
@@ -9503,6 +9511,52 @@ export default function DashboardClient({
                         onCopyCode={copyLeadValue}
                       />
                     </SectionErrorBoundary>
+                    <SectionErrorBoundary sectionName="Workspace Plans">
+                      <WorkspacePlansCard
+                        getToken={async () => (await auth.currentUser?.getIdToken()) ?? null}
+                        onNotify={(msg) => showToast(msg)}
+                        onCheckoutOrder={async (order) => {
+                          const user = auth.currentUser;
+                          if (!user || !window.Razorpay) {
+                            throw new Error("Payment checkout is still loading. Please try again.");
+                          }
+                          const token = await user.getIdToken();
+                          await new Promise<void>((resolve, reject) => {
+                            if (!window.Razorpay) {
+                              reject(new Error("Payment checkout unavailable."));
+                              return;
+                            }
+                            const checkout = new window.Razorpay({
+                              key: order.keyId,
+                              amount: order.amount,
+                              currency: order.currency,
+                              name: "LeadGlut",
+                              description: `${order.planName} Plan Upgrade`,
+                              order_id: order.orderId,
+                              theme: { color: "#17211d" },
+                              handler: async (resp) => {
+                                const verification = await fetchWithTimeout("/api/razorpay/verify", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                                  body: JSON.stringify(resp),
+                                }, 15_000);
+                                const parsedVerify = await readApiJson<{ balance?: number; error?: string }>(verification);
+                                if (!parsedVerify.ok || parsedVerify.data.balance === undefined) {
+                                  setPaymentError(sanitizeUiError(parsedVerify.data.error, "Plan payment verification failed."));
+                                  reject(new Error("Verification failed"));
+                                  return;
+                                }
+                                setBalance(parsedVerify.data.balance);
+                                showToast(`${order.planName} activated and wallet credited.`);
+                                void refreshWallet(token, false, true);
+                                resolve();
+                              },
+                            });
+                            checkout.open();
+                          });
+                        }}
+                      />
+                    </SectionErrorBoundary>
                   </div>
                   {paymentError && (
                     <InlineRetryAlert
@@ -10956,6 +11010,11 @@ export default function DashboardClient({
                           </div>
                         </div>
                       )}
+                      <OutboundWebhooksCard
+                        getToken={async () => (await auth.currentUser?.getIdToken()) ?? null}
+                        isSubAccount={workspaceContext.isSubAccount}
+                        onNotify={(msg) => showToast(msg)}
+                      />
                     </div>
                   )}
                   {integrationError && (

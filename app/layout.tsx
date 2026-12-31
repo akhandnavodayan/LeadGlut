@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { GlobalErrorReporter } from "../components/GlobalErrorReporter";
+import { PwaInstaller } from "../components/PwaInstaller";
 import { ToastViewport } from "../components/ToastViewport";
 import { THEME_INIT_SCRIPT } from "../lib/theme-script";
 import "./globals.css";
@@ -7,6 +8,20 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "LeadGlut — Find your next customer",
   description: "Intent-led leads for ambitious teams.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "LeadGlut",
+  },
+  icons: {
+    icon: "/icon.svg",
+    apple: "/icon.svg",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0f172a",
 };
 
 const themeInitScript = THEME_INIT_SCRIPT;
@@ -24,6 +39,7 @@ export default function RootLayout({
           Skip to main content
         </a>
         <GlobalErrorReporter />
+        <PwaInstaller />
         {children}
         <ToastViewport />
       </body>

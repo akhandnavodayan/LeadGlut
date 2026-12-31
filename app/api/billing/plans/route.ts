@@ -1,0 +1,202 @@
+import { NextRequest, NextResponse } from "next/server";
+import Razorpay from "razorpay";
+import { requireUser } from "../../../../lib/api-auth";
+import {
+  isFirestoreQuotaOpen,
+  isQuotaExceededError,
+  resolveApiError,
+  runFirestoreWithGuard,
+} from "../../../../lib/api-errors";
+import { withApiRoute } from "../../../../lib/api-route";
+import { adminServices } from "../../../../lib/firebase-admin";
+import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
+import {
+  PLAN_CATALOG,
+  activateWorkspacePlan,
+  getPlanDefinition,
+  loadWorkspacePlan,
+} from "../../../../lib/plans-store";
+import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
+import { loadUserOutreachAutomation, saveUserOutreachAutomation } from "../../../../lib/templates-store";
+import { withSpan } from "../../../../lib/telemetry";
+import { runWithTimeout } from "../../../../lib/timeout";
+import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { BillingPlanPostSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
+import { reserveWalletOrder } from "../../../../lib/wallet-ledger";
+import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
+
+export const runtime = "nodejs";
+
+async function handleGet(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`plans-read:${user.uid}`, 90, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many billing plan requests." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
+
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    const ownerUid = workspace.workspaceOwnerUid;
+    const [activePlan, automation] = await Promise.all([
+      loadWorkspacePlan({ db, userId: ownerUid }),
+      loadUserOutreachAutomation(db, ownerUid),
+    ]);
+
+    return NextResponse.json(
+      {
+        plans: PLAN_CATALOG,
+        activePlan,
+        lowBalanceAlertRupees: automation.lowBalanceAlertRupees ?? 50,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    const resolved = resolveApiError(error, "Could not load workspace plans.", 500);
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+
+async function handlePost(request: NextRequest) {
+  try {
+    const user = await requireUser(request, { allowQuotaFallback: true });
+    const rate = enforceRateLimit(`plans-write:${user.uid}`, 20, 60 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Plan checkout rate limit reached." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
+
+    const parsed = await parseJsonWithSchema(request, BillingPlanPostSchema);
+    if (!parsed.ok) return parsed.response;
+
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner"], "manage workspace plans and alerts");
+    const ownerUid = workspace.workspaceOwnerUid;
+    const data = parsed.data;
+
+    if (data.action === "set_low_balance_alert") {
+      const nextThreshold = Math.max(0, Math.min(5000, Math.round(Number(data.lowBalanceAlertRupees ?? 50))));
+      const current = await loadUserOutreachAutomation(db, ownerUid);
+      await saveUserOutreachAutomation(
+        db,
+        ownerUid,
+        { ...current, lowBalanceAlertRupees: nextThreshold },
+        new Date(),
+      );
+      invalidateCachePrefix(`outreach-auto:${ownerUid}`);
+      return NextResponse.json(
+        {
+          ok: true,
+          lowBalanceAlertRupees: nextThreshold,
+          message:
+            nextThreshold > 0
+              ? `Low-balance alert threshold set to ₹${nextThreshold}.`
+              : "Low-balance warning alerts paused.",
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const plan = getPlanDefinition(data.planId);
+    if (plan.id === "payg" || plan.priceInr <= 0) {
+      const updated = await activateWorkspacePlan({ db, userId: ownerUid, planId: "payg" });
+      return NextResponse.json(
+        { ok: true, freeSwitch: true, activePlan: updated },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    let profile: Record<string, unknown> = (await loadMongoWalletAccount(user.uid).catch(() => null)) || {};
+    if (profile.phoneVerified === undefined && !isFirestoreQuotaOpen()) {
+      try {
+        const snap = await runFirestoreWithGuard(() => db.collection("users").doc(user.uid).get(), 3000);
+        profile = (snap.data() || {}) as Record<string, unknown>;
+      } catch (error) {
+        if (!isQuotaExceededError(error)) throw error;
+      }
+    }
+    if (profile.phoneVerified !== true || !normalizePhoneToE164(profile.phoneE164)) {
+      return NextResponse.json(
+        { error: "Verify your +91 mobile number before upgrading your plan." },
+        { status: 403 },
+      );
+    }
+
+    const keyId = process.env.RAZORPAY_KEY_ID;
+    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    if (!keyId || !keySecret) {
+      return NextResponse.json({ error: "Payment gateway is not configured." }, { status: 500 });
+    }
+
+    const payablePaise = plan.priceInr * 100;
+    const creditsPaise = plan.creditsInr * 100;
+    const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
+    const order = await withSpan("external.razorpay.plan_order_create", { kind: "CLIENT" }, () =>
+      runWithTimeout(
+        () =>
+          razorpay.orders.create({
+            amount: payablePaise,
+            currency: "INR",
+            receipt: `lgplan_${plan.id}_${user.uid.slice(0, 10)}_${Date.now()}`,
+            notes: {
+              firebaseUid: user.uid,
+              purpose: "plan_upgrade",
+              planId: plan.id,
+              topUpPaise: String(creditsPaise),
+              discountPaise: "0",
+              bonusPaise: "0",
+            },
+          }),
+        12_000,
+        "Payment gateway timed out while creating your plan order.",
+      ),
+    );
+
+    await reserveWalletOrder(db, {
+      orderId: order.id,
+      uid: user.uid,
+      topUpPaise: creditsPaise,
+      discountPaise: 0,
+      bonusPaise: 0,
+      payableAmountPaise: payablePaise,
+      couponId: null,
+      couponCode: null,
+      canonicalEmail: null,
+      couponDiscountPercent: 0,
+      couponCreditAmount: 0,
+    });
+
+    return NextResponse.json(
+      {
+        orderId: order.id,
+        amount: order.amount,
+        currency: order.currency,
+        keyId,
+        planId: plan.id,
+        planName: plan.name,
+        payableAmount: plan.priceInr,
+        includedCredits: plan.creditsInr,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    const resolved = resolveApiError(error, "Unable to process plan upgrade.", 500);
+    return NextResponse.json(
+      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+
+export const GET = withApiRoute("/api/billing/plans", handleGet);
+export const POST = withApiRoute("/api/billing/plans", handlePost);

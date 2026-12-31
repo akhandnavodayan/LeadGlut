@@ -11,6 +11,7 @@ import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-error
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
+import { activateWorkspacePlan } from "../../../../lib/plans-store";
 import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
 import { isTimeoutError, runWithTimeout } from "../../../../lib/timeout";
 import { withSpan } from "../../../../lib/telemetry";
@@ -125,6 +126,15 @@ async function handlePost(request: NextRequest) {
     });
     if (result.credited) {
       await settleReferralOnFirstTopup(db, user.uid).catch(() => undefined);
+      if (order.notes?.purpose === "plan_upgrade" && typeof order.notes?.planId === "string") {
+        await activateWorkspacePlan({
+          db,
+          userId: user.uid,
+          planId: order.notes.planId,
+          orderId,
+          paymentId,
+        }).catch(() => undefined);
+      }
       await recordAuditEvent({
         actorUid: user.uid,
         actorRole: "user",

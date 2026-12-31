@@ -4,6 +4,7 @@ const crypto = require("node:crypto");
 const { isWithinSendWindow, normalizeOutreachAutomationSettings } = require("../lib/sequence-config");
 const { renderOutreachTemplate } = require("../lib/outreach-templates");
 const { isOptOutMessageText, recordWorkspaceDnd } = require("../lib/dnd-store");
+const { dispatchWorkspaceWebhookEvent } = require("../lib/outbound-webhooks");
 const { enqueueGoogleMessagesJob } = require("./google-messages-queue");
 const { normalizeSmsPhone } = require("./google-messages-service");
 
@@ -188,6 +189,20 @@ async function recordIncomingWhatsAppReply(mongoDb, db, uid, message, now = new 
       },
     },
   ).catch(() => undefined);
+
+  void dispatchWorkspaceWebhookEvent({
+    mongoDb,
+    db,
+    userId: uid,
+    event: optedOut ? "contact.opted_out" : "lead.replied",
+    payload: {
+      channel: "whatsapp",
+      fromPhone: `+${fromDigits}`,
+      leadIds: matchedLeadIds,
+      preview: replyPreview,
+      optedOut,
+    },
+  }).catch(() => undefined);
 
   return { matchedCount: matchedLeads.length, matchedLeadIds, optedOut };
 }

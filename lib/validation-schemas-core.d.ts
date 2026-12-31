@@ -196,6 +196,18 @@ export declare const OutreachInboxPostSchema: z.ZodType<{
   followUpAt?: string | null;
   crmStage?: string;
 }>;
+export declare const BillingPlanPostSchema: z.ZodType<{
+  action: "create_plan_order" | "set_low_balance_alert";
+  planId?: "payg" | "starter" | "pro" | "agency";
+  lowBalanceAlertRupees?: number;
+}>;
+export declare const WebhookPostSchema: z.ZodType<{
+  action: "create" | "test" | "delete";
+  webhookId?: string;
+  name?: string;
+  url?: string;
+  events?: string[];
+}>;
 export declare const OutreachPitchSchema: z.ZodType<{
   leadId?: string;
   channel?: "whatsapp" | "sms" | "email";

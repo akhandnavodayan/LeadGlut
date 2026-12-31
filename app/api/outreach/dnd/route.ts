@@ -8,6 +8,7 @@ import {
   removeWorkspaceDnd,
 } from "../../../../lib/dnd-store";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { dispatchWorkspaceWebhookEvent } from "../../../../lib/outbound-webhooks";
 import { checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { resolveWorkspaceForUser } from "../../../../lib/team-store";
@@ -88,6 +89,12 @@ async function handlePost(request: NextRequest) {
 
     invalidateCachePrefix(`leads:saved:${ownerUid}`);
     invalidateCachePrefix(`outreach:queue:${ownerUid}`);
+    void dispatchWorkspaceWebhookEvent({
+      db,
+      userId: ownerUid,
+      event: "contact.opted_out",
+      payload: { leadId: leadId || null, contactKeys: recorded.contactKeys, reason: reason || "manual_dnd" },
+    }).catch(() => undefined);
     return NextResponse.json({ ok: true, ...recorded }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const resolved = resolveApiError(error, "Could not add contact to DND.", 500);
