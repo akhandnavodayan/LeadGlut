@@ -6076,8 +6076,16 @@ body,
   font-weight: 700;
 }
 
+.skip-link:focus,
 .skip-link:focus-visible {
   left: 14px;
+  outline: 3px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+[data-theme="dark"] .skip-link:focus,
+[data-theme="dark"] .skip-link:focus-visible {
+  outline-color: var(--green);
 }
 
 a:focus-visible,

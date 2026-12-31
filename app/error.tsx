@@ -58,7 +58,7 @@ export default function AppErrorBoundary({
   };
 
   return (
-    <main className="account-blocked-screen">
+    <main id="main-content" tabIndex={-1} className="account-blocked-screen">
       <div className="account-blocked-card">
         <div className="account-blocked-icon">!</div>
         <span className="panel-kicker">

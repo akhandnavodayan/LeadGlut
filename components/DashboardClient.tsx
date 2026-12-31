@@ -7085,7 +7085,7 @@ export default function DashboardClient({
         src="https://checkout.razorpay.com/v1/checkout.js"
         strategy="afterInteractive"
       />
-      <main className="dashboard-page macos-window">
+      <main id="main-content" tabIndex={-1} className="dashboard-page macos-window">
         <aside className="sidebar macos-sidebar">
           <Logo />
           <div className="workspace-switcher">
@@ -7192,7 +7192,7 @@ export default function DashboardClient({
               </button>
             </div>
           </aside>
-          <section className="dashboard-content macos-content" id="main-content" tabIndex={-1}>
+          <section className="dashboard-content macos-content">
             {workspaceResolved && (
               <nav className="mobile-dashboard-nav" aria-label="Mobile navigation">
                 <div className="mobile-nav-brand">

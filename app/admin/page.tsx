@@ -789,7 +789,7 @@ export default function AdminPage() {
 
   if (!authReady) {
     return (
-      <main className="admin-login">
+      <main id="main-content" tabIndex={-1} className="admin-login">
         <ActionFeedback state={actionFeedback} />
         <div className="admin-login-card">
           <div className="logo">
@@ -804,7 +804,7 @@ export default function AdminPage() {
 
   if (!authUser) {
     return (
-      <main className="admin-login">
+      <main id="main-content" tabIndex={-1} className="admin-login">
         <ActionFeedback state={actionFeedback} />
         <div className="admin-login-card">
           <div className="logo">
@@ -839,7 +839,7 @@ export default function AdminPage() {
   };
 
   return (
-    <main className="admin-page">
+    <main id="main-content" tabIndex={-1} className="admin-page">
       <IdleTimeoutWatcher
         enabled={Boolean(authUser)}
         timeoutMs={ADMIN_IDLE_TIMEOUT_MS}

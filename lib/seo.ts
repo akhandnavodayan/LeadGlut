@@ -33,7 +33,6 @@ export const PRIVATE_DISALLOW_PATHS = [
   "/audit/",
   "/quote/",
   "/__/auth/",
-  "/*?tab=*",
 ];
 
 export const LANDING_FAQS = [

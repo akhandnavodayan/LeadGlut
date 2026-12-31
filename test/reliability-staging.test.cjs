@@ -167,6 +167,14 @@ test("app/robots.ts blocks crawlers completely on staging and allows public rout
         `Missing explicit allow rule for ${bot}`,
       );
     }
+    assert.equal(prodRobots.host, undefined, "Non-standard Host directive must be omitted for RFC 9309/Semrush validity");
+    for (const rule of prodRobots.rules) {
+      const disallows = Array.isArray(rule.disallow) ? rule.disallow : [rule.disallow];
+      for (const d of disallows) {
+        assert.ok(typeof d === "string" && d.startsWith("/"), `Invalid disallow prefix: ${d}`);
+        assert.equal(/[*?]/.test(d), false, `Disallow rule should avoid ambiguous wildcards: ${d}`);
+      }
+    }
     assert.equal(prodRobots.sitemap, "https://leadglut.in/sitemap.xml");
   } finally {
     if (prevIsStaging !== undefined) process.env.IS_STAGING = prevIsStaging;

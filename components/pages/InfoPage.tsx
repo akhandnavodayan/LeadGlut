@@ -11,7 +11,7 @@ type InfoPageProps = {
 
 export function InfoPage({ eyebrow, title, intro, children }: InfoPageProps) {
   return (
-    <main className="info-page">
+    <div className="info-page">
       <header className="info-nav">
         <SmartLink className="logo" href="/" aria-label="LeadGlut home">
           <BrandMark size={28} />
@@ -24,15 +24,17 @@ export function InfoPage({ eyebrow, title, intro, children }: InfoPageProps) {
           <SmartLink className="nav-cta" href="/?signup=1">Get started <span>→</span></SmartLink>
         </nav>
       </header>
-      <article className="info-content" id="main-content" tabIndex={-1}>
-        <div className="info-hero">
-          <span className="panel-kicker">{eyebrow}</span>
-          <h1>{title}</h1>
-          <p>{intro}</p>
-          <div className="info-hero-orbit" aria-hidden="true"><span>✦</span><i></i><b>leadglut</b></div>
-        </div>
-        <div className="info-body">{children}</div>
-      </article>
+      <main id="main-content" tabIndex={-1}>
+        <article className="info-content">
+          <div className="info-hero">
+            <span className="panel-kicker">{eyebrow}</span>
+            <h1>{title}</h1>
+            <p>{intro}</p>
+            <div className="info-hero-orbit" aria-hidden="true"><span>✦</span><i></i><b>leadglut</b></div>
+          </div>
+          <div className="info-body">{children}</div>
+        </article>
+      </main>
       <footer className="info-footer">
         <span>© 2026 LeadGlut by Webglut</span>
         <nav aria-label="Footer navigation">
@@ -45,6 +47,6 @@ export function InfoPage({ eyebrow, title, intro, children }: InfoPageProps) {
           <a href="/llms.txt">LLMs.txt</a>
         </nav>
       </footer>
-    </main>
+    </div>
   );
 }

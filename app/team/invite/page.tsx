@@ -180,7 +180,7 @@ function TeamInviteInner() {
   };
 
   return (
-    <main className="team-invite-page">
+    <main id="main-content" tabIndex={-1} className="team-invite-page">
       <div className="team-invite-card macos-card">
         <div className="team-invite-brand">
           <Logo />
@@ -360,7 +360,7 @@ function TeamInviteInner() {
 
 export default function TeamInvitePage() {
   return (
-    <Suspense fallback={<main className="team-invite-page"><div className="team-invite-card macos-card"><p>Loading invitation…</p></div></main>}>
+    <Suspense fallback={<main id="main-content" tabIndex={-1} className="team-invite-page"><div className="team-invite-card macos-card"><p>Loading invitation…</p></div></main>}>
       <TeamInviteInner />
     </Suspense>
   );

@@ -43,7 +43,7 @@ export default function GlobalErrorBoundary({
   return (
     <html lang="en">
       <body>
-        <main className="account-blocked-screen">
+        <main id="main-content" tabIndex={-1} className="account-blocked-screen">
           <div className="account-blocked-card">
             <div className="account-blocked-icon">!</div>
             <span className="panel-kicker">Critical recovery</span>

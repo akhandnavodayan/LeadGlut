@@ -66,7 +66,7 @@ function ResetPasswordForm() {
   const invalidLink = !oobCode;
 
   return (
-    <main className={styles.page}>
+    <main id="main-content" tabIndex={-1} className={styles.page}>
       <section className={styles.card} aria-labelledby="reset-title">
         <Link className={styles.brand} href="/" aria-label="LeadGlut home">
           <BrandMark size={30} />
@@ -170,7 +170,7 @@ export default function ResetPasswordPage() {
   return (
     <Suspense
       fallback={
-        <main className={styles.page}>
+        <main id="main-content" tabIndex={-1} className={styles.page}>
           <section className={styles.card} aria-label="Loading password reset">
             <div className={styles.brand}>
               <BrandMark size={30} />

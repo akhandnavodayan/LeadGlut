@@ -40,6 +40,5 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       })),
     ],
     sitemap: `${origin}/sitemap.xml`,
-    host: origin,
   };
 }

@@ -13,10 +13,12 @@ test("keyboard navigation provides skip link, main landmark, high-contrast globa
     "utf8",
   );
 
-  assert.match(layoutSrc, /className="skip-link"\s+href="#main-content"/);
-  assert.match(dashSrc, /id="main-content"/);
-  assert.match(pageSrc, /id="main-content"/);
-  assert.match(cssSrc, /\.skip-link:focus-visible/);
+  assert.match(layoutSrc, /<body>\s*<a className="skip-link"\s+href="#main-content"/);
+  assert.match(dashSrc, /<main\b[^>]*id="main-content"[^>]*tabIndex=\{-1\}/);
+  assert.match(pageSrc, /<main\b[^>]*id="main-content"[^>]*tabIndex=\{-1\}/);
+  const infoSrc = fs.readFileSync(path.join(__dirname, "../components/pages/InfoPage.tsx"), "utf8");
+  assert.match(infoSrc, /<main\b[^>]*id="main-content"[^>]*tabIndex=\{-1\}/);
+  assert.match(cssSrc, /\.skip-link:focus,\s*\.skip-link:focus-visible/);
   assert.match(cssSrc, /a:focus-visible,\s*button:focus-visible,\s*input:focus-visible/);
   assert.match(hookSrc, /event\.key === "Escape"/);
   assert.match(hookSrc, /previousFocus\.focus\(\)/);

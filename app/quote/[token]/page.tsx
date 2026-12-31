@@ -26,6 +26,8 @@ export default async function PublicQuotePage({
 
   return (
     <main
+      id="main-content"
+      tabIndex={-1}
       style={{
         minHeight: "100vh",
         background: "#f4f6f8",

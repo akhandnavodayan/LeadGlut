@@ -98,7 +98,7 @@ const TwoFactorGateModal = dynamic(
 const DashboardClient = dynamic(() => import("../../components/DashboardClient"), {
   ssr: false,
   loading: () => (
-    <main className="auth-loading-screen">
+    <main id="main-content" tabIndex={-1} className="auth-loading-screen">
       <div className="preloader-orbit">
         <span className="preloader-core"><BrandMark size={58} /></span>
         <i></i>
@@ -830,7 +830,7 @@ export function HomeClient({
 
   if (!authReady && (initialSessionHint || clientSessionHint)) {
     return (
-      <main className="auth-loading-screen">
+      <main id="main-content" tabIndex={-1} className="auth-loading-screen">
         <div className="preloader-orbit">
           <span className="preloader-core"><BrandMark size={58} /></span>
           <i></i>
@@ -851,7 +851,7 @@ export function HomeClient({
 
   if (maintenance.fullWebsite) {
     return (
-      <main className="auth-loading-screen">
+      <main id="main-content" tabIndex={-1} className="auth-loading-screen">
         <div className="preloader-orbit">
           <span className="preloader-core"><BrandMark size={58} /></span>
         </div>
@@ -866,7 +866,7 @@ export function HomeClient({
   if (blockedAccount) {
     const until = blockedAccount.until ? new Date(blockedAccount.until) : null;
     return (
-      <main className="account-blocked-screen">
+      <main id="main-content" tabIndex={-1} className="account-blocked-screen">
         <div className="account-blocked-card">
           <div className="account-blocked-icon">!</div>
           <span className="panel-kicker">Account access</span>
@@ -946,7 +946,7 @@ export function HomeClient({
 
   if (twoFactorRequired && authUid) {
     return (
-      <main className="auth-loading-screen">
+      <main id="main-content" tabIndex={-1} className="auth-loading-screen">
         <TwoFactorGateModal
           open={true}
           userEmail={userEmail}
@@ -1001,7 +1001,7 @@ export function HomeClient({
   return (
     <>
       <ActionFeedback state={authLoading ? "loading" : "idle"} />
-      <main className="landing-page">
+      <div className="landing-page">
         <LandingPage>
           <header>
             <nav className="top-nav" aria-label="Primary navigation">
@@ -1027,7 +1027,8 @@ export function HomeClient({
               </div>
             </nav>
           </header>
-          <section className="hero" id="main-content" tabIndex={-1}>
+          <main id="main-content" tabIndex={-1}>
+            <section className="hero">
             <div className="hero-copy">
               <div className="pill">
                 <span className="pulse-dot"></span> B2B &amp; Local Business Lead Finder
@@ -1473,6 +1474,7 @@ export function HomeClient({
               ))}
             </div>
           </section>
+          </main>
           <footer className="landing-footer below-fold-section" id="about">
             <div className="footer-brand">
               <Logo />
@@ -1816,7 +1818,7 @@ export function HomeClient({
             </div>
           )}
         </LandingPage>
-      </main>
+      </div>
     </>
   );
 }
