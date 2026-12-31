@@ -6,6 +6,8 @@ import os from "node:os";
 import { pathToFileURL } from "node:url";
 
 const FORBIDDEN_PROD_HOSTS = new Set([
+  "leadglut.in",
+  "www.leadglut.in",
   "webglut.me",
   "www.webglut.me",
   "webglut.in",

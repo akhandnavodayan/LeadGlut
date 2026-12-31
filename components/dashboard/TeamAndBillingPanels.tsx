@@ -302,7 +302,11 @@ export function ReferralWalletCard({
   const [friendCode, setFriendCode] = useState("");
   if (!referral) return null;
 
-  const shareUrl = `https://www.webglut.me/?ref=${encodeURIComponent(referral.myCode)}`;
+  const shareOrigin =
+    typeof window !== "undefined" && window.location?.origin
+      ? window.location.origin
+      : (process.env.NEXT_PUBLIC_SITE_URL || "https://leadglut.in").replace(/\/+$/, "");
+  const shareUrl = `${shareOrigin}/?ref=${encodeURIComponent(referral.myCode)}`;
 
   return (
     <div className="wallet-card macos-card referral-card">
