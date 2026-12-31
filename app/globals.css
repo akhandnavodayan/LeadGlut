@@ -6441,12 +6441,243 @@ summary:focus-visible,
   gap: 8px;
 }
 
+.dashboard-page.macos-window .alerts-inbox-panel {
+  padding: 15px 18px;
+}
+
 .alerts-inbox-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.alerts-inbox-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.alerts-head-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid rgba(32, 51, 40, 0.12);
+  background: #eff5f0;
+  color: #2f6338;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.alerts-head-title-line {
+  display: flex;
+  align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.alerts-head-title-line h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: #17211d;
+}
+
+.alerts-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #f3f6f4;
+  color: #59645d;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.alerts-count-pill.has-unread {
+  border-color: rgba(47, 99, 56, 0.24);
+  background: #edf7eb;
+  color: #285b31;
+}
+
+.alerts-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dashboard-page.macos-window .alerts-head-btn.macos-control,
+.dashboard-page.macos-window .alerts-collapse-btn.macos-control {
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #27372d;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.dashboard-page.macos-window .alerts-head-btn.macos-control:hover,
+.dashboard-page.macos-window .alerts-collapse-btn.macos-control:hover {
+  background: #f3f6f4;
+  border-color: rgba(15, 23, 42, 0.2);
+}
+
+.alerts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.workspace-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #fafbfa;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.workspace-alert-row.is-unread {
+  background: #f4faf3;
+  border-color: rgba(47, 99, 56, 0.22);
+  box-shadow: inset 3px 0 0 #3d7a47;
+}
+
+.workspace-alert-row.is-warning.is-unread {
+  background: #fffcf4;
+  border-color: rgba(197, 139, 40, 0.28);
+  box-shadow: inset 3px 0 0 #c58b28;
+}
+
+.workspace-alert-row.is-read {
+  background: rgba(246, 248, 246, 0.72);
+}
+
+.workspace-alert-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.workspace-alert-main .alert-dot {
+  margin-top: 6px;
+}
+
+.workspace-alert-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.workspace-alert-title-row strong {
+  font-size: 13px;
+  font-weight: 650;
+  color: #17211d;
+}
+
+.workspace-alert-row.is-read .workspace-alert-title-row strong {
+  color: #36473d;
+}
+
+.workspace-alert-copy p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #5b6860;
+}
+
+.alert-severity-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #eef2ef;
+  color: #59645d;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.alert-severity-tag.is-warning {
+  border-color: rgba(197, 139, 40, 0.26);
+  background: rgba(245, 158, 11, 0.12);
+  color: #8a5a10;
+}
+
+.workspace-alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.dashboard-page.macos-window .alert-mark-btn.macos-control {
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #49574e;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dashboard-page.macos-window .alert-mark-btn.macos-control:hover {
+  background: #f1f5f2;
+  color: #17211d;
+}
+
+.dashboard-page.macos-window .alert-action-btn.macos-control {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(32, 51, 40, 0.16);
+  border-radius: 8px;
+  background: #edf4ee;
+  color: #203328;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.dashboard-page.macos-window .alert-action-btn.macos-control.is-warning {
+  border-color: rgba(197, 139, 40, 0.3);
+  background: #fef8eb;
+  color: #7c4f0d;
+}
+
+.dashboard-page.macos-window .alert-action-btn.macos-control:hover {
+  background: #e1ede3;
+  border-color: rgba(32, 51, 40, 0.28);
+}
+
+.dashboard-page.macos-window .alert-action-btn.macos-control.is-warning:hover {
+  background: #fdefd4;
 }
 
 .workspace-alert-card.is-read {
@@ -6454,13 +6685,40 @@ summary:focus-visible,
 }
 
 .unread-pill {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(130, 173, 99, 0.22);
-  font-size: 10px;
+  background: rgba(47, 99, 56, 0.14);
+  color: #23572c;
+  font-size: 10.5px;
   font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .workspace-alert-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .workspace-alert-actions {
+    justify-content: flex-start;
+    padding-left: 19px;
+  }
+}
+
+@media (max-width: 600px) {
+  .dashboard-page.macos-window .alerts-head-btn.macos-control,
+  .dashboard-page.macos-window .alerts-collapse-btn.macos-control,
+  .dashboard-page.macos-window .alert-mark-btn.macos-control,
+  .dashboard-page.macos-window .alert-action-btn.macos-control {
+    min-height: 40px;
+  }
+
+  .workspace-alert-actions {
+    padding-left: 0;
+  }
 }
 
 .offline-sync-banner,
@@ -8748,22 +9006,134 @@ summary:focus-visible,
   color: #e2ebe7 !important;
 }
 
-[data-theme="dark"] .dashboard-page .workspace-alert-card.macos-card {
-  background: #131f1b !important;
+[data-theme="dark"] .dashboard-page .workspace-alert-card.macos-card,
+[data-theme="dark"] .dashboard-page.macos-window .alerts-inbox-panel.macos-card {
+  background: #121b18 !important;
   border: 1px solid rgba(226, 239, 233, 0.14) !important;
+}
+
+[data-theme="dark"] .dashboard-page .alerts-head-icon {
+  background: #172721 !important;
+  border-color: rgba(134, 239, 172, 0.22) !important;
+  color: #86efac !important;
+}
+
+[data-theme="dark"] .dashboard-page .alerts-head-title-line h3 {
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .dashboard-page .alerts-count-pill {
+  background: #182621 !important;
+  border-color: rgba(226, 239, 233, 0.14) !important;
+  color: #9fb3aa !important;
+}
+
+[data-theme="dark"] .dashboard-page .alerts-count-pill.has-unread {
+  background: rgba(22, 101, 52, 0.34) !important;
+  border-color: rgba(134, 239, 172, 0.28) !important;
+  color: #86efac !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .alerts-head-btn.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .alerts-collapse-btn.macos-control {
+  background: #182621 !important;
+  border-color: rgba(226, 239, 233, 0.16) !important;
+  color: #e2ebe7 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .alerts-head-btn.macos-control:hover,
+[data-theme="dark"] .dashboard-page.macos-window .alerts-collapse-btn.macos-control:hover {
+  background: #20322b !important;
+  border-color: rgba(226, 239, 233, 0.28) !important;
+}
+
+[data-theme="dark"] .dashboard-page .alerts-list {
+  border-top-color: rgba(226, 239, 233, 0.12) !important;
+}
+
+[data-theme="dark"] .dashboard-page .workspace-alert-row {
+  background: #15221d !important;
+  border-color: rgba(226, 239, 233, 0.12) !important;
+}
+
+[data-theme="dark"] .dashboard-page .workspace-alert-row.is-unread {
+  background: #172922 !important;
+  border-color: rgba(134, 239, 172, 0.26) !important;
+  box-shadow: inset 3px 0 0 #22c55e !important;
+}
+
+[data-theme="dark"] .dashboard-page .workspace-alert-row.is-warning.is-unread {
+  background: #232015 !important;
+  border-color: rgba(250, 204, 21, 0.28) !important;
+  box-shadow: inset 3px 0 0 #eab308 !important;
+}
+
+[data-theme="dark"] .dashboard-page .workspace-alert-row.is-read {
+  background: #121d19 !important;
+  border-color: rgba(226, 239, 233, 0.1) !important;
 }
 
 [data-theme="dark"] .dashboard-page .workspace-alert-copy strong {
   color: #f8fafc !important;
 }
 
+[data-theme="dark"] .dashboard-page .workspace-alert-row.is-read .workspace-alert-title-row strong {
+  color: #dbe7e1 !important;
+}
+
 [data-theme="dark"] .dashboard-page .workspace-alert-copy p {
   color: #9fb3aa !important;
 }
 
+[data-theme="dark"] .dashboard-page .alert-severity-tag {
+  background: #182621 !important;
+  border-color: rgba(226, 239, 233, 0.14) !important;
+  color: #9fb3aa !important;
+}
+
+[data-theme="dark"] .dashboard-page .alert-severity-tag.is-warning {
+  background: rgba(161, 98, 7, 0.22) !important;
+  border-color: rgba(250, 204, 21, 0.28) !important;
+  color: #fde68a !important;
+}
+
 [data-theme="dark"] .dashboard-page .unread-pill {
-  background: rgba(22, 101, 52, 0.34) !important;
+  background: rgba(22, 101, 52, 0.36) !important;
+  border: 1px solid rgba(134, 239, 172, 0.28) !important;
   color: #86efac !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .alert-mark-btn.macos-control {
+  background: #15221d !important;
+  border-color: rgba(226, 239, 233, 0.16) !important;
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .alert-mark-btn.macos-control:hover {
+  background: #1d2f28 !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .alert-action-btn.macos-control {
+  background: #1b2d26 !important;
+  border-color: rgba(134, 239, 172, 0.26) !important;
+  color: #e2ebe7 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .alert-action-btn.macos-control:hover {
+  background: #233b32 !important;
+  border-color: rgba(134, 239, 172, 0.42) !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .alert-action-btn.macos-control.is-warning {
+  background: rgba(161, 98, 7, 0.22) !important;
+  border-color: rgba(250, 204, 21, 0.32) !important;
+  color: #fde68a !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .alert-action-btn.macos-control.is-warning:hover {
+  background: rgba(161, 98, 7, 0.34) !important;
 }
 
 [data-theme="dark"] .dashboard-page .analytics-pill {

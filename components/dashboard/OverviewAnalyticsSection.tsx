@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, Phone } from "lucide-react";
+import { Bell, Calendar, CheckCheck, ChevronDown, ChevronUp, Phone } from "lucide-react";
 import type { OutreachAnalyticsResult } from "../../lib/analytics";
 import { buildTelHref } from "../../lib/lead-crm";
 
@@ -36,6 +36,7 @@ export function OverviewAnalyticsSection({
   onOpenLeadCrm,
 }: Props) {
   const [segmentTab, setSegmentTab] = useState<"categories" | "cities">("categories");
+  const [alertsCollapsed, setAlertsCollapsed] = useState(false);
   if (!analytics && alerts.length === 0) return null;
 
   const readSet = new Set(readAlertIds);
@@ -50,64 +51,115 @@ export function OverviewAnalyticsSection({
   return (
     <div className="overview-analytics-stack">
       {alerts.length > 0 && (
-        <div className="alerts-inbox-wrap">
+        <section
+          className={`panel macos-card alerts-inbox-panel${unreadCount > 0 ? " has-unread" : ""}${alertsCollapsed ? " is-collapsed" : ""}`}
+          aria-label={`Notifications (${unreadCount} unread / ${alerts.length} total)`}
+        >
           <div className="alerts-inbox-head">
-            <span style={{ fontSize: 12.5, fontWeight: 700 }}>
-              Notifications ({unreadCount} unread / {alerts.length} total)
-            </span>
-            {unreadCount > 0 && onMarkAllAlertsRead && (
+            <div className="alerts-inbox-title-group">
+              <span className="alerts-head-icon" aria-hidden="true">
+                <Bell size={15} />
+              </span>
+              <div className="alerts-head-copy">
+                <div className="alerts-head-title-line">
+                  <h3>Notifications</h3>
+                  <span className={`alerts-count-pill${unreadCount > 0 ? " has-unread" : ""}`}>
+                    {unreadCount > 0
+                      ? `${unreadCount} unread · ${alerts.length} total`
+                      : `All caught up · ${alerts.length}`}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="alerts-head-actions">
+              {unreadCount > 0 && onMarkAllAlertsRead && (
+                <button
+                  type="button"
+                  className="alerts-head-btn macos-control"
+                  onClick={onMarkAllAlertsRead}
+                >
+                  <CheckCheck size={13} aria-hidden="true" />
+                  <span>Mark all read</span>
+                </button>
+              )}
               <button
                 type="button"
-                className="text-button macos-control"
-                onClick={onMarkAllAlertsRead}
+                className="alerts-collapse-btn macos-control"
+                aria-expanded={!alertsCollapsed}
+                onClick={() => setAlertsCollapsed((prev) => !prev)}
               >
-                Mark all read
+                {alertsCollapsed ? (
+                  <ChevronDown size={14} aria-hidden="true" />
+                ) : (
+                  <ChevronUp size={14} aria-hidden="true" />
+                )}
+                <span>{alertsCollapsed ? `Show (${alerts.length})` : "Hide"}</span>
               </button>
-            )}
+            </div>
           </div>
-          <div className="alerts-banner-grid">
-            {alerts.map((alert) => {
-              const isRead = readSet.has(alert.id);
-              return (
-                <div
-                  className={`workspace-alert-card macos-card${isRead ? " is-read" : " is-unread"}`}
-                  key={alert.id}
-                >
-                  <span className={`alert-dot ${alert.severity}`} aria-hidden="true" />
-                  <div className="workspace-alert-copy">
-                    <strong>
-                      {alert.title} {!isRead && <small className="unread-pill">Unread</small>}
-                    </strong>
-                    <p>{alert.description}</p>
+
+          {!alertsCollapsed && (
+            <div className="alerts-list" role="list">
+              {alerts.map((alert) => {
+                const isRead = readSet.has(alert.id);
+                const severityLabel =
+                  alert.severity === "warning"
+                    ? "Action needed"
+                    : alert.severity === "success"
+                      ? "Reply"
+                      : "Update";
+                return (
+                  <div
+                    role="listitem"
+                    className={`workspace-alert-row is-${alert.severity}${isRead ? " is-read" : " is-unread"}`}
+                    key={alert.id}
+                  >
+                    <div className="workspace-alert-main">
+                      <span className={`alert-dot ${alert.severity}`} aria-hidden="true" />
+                      <div className="workspace-alert-copy">
+                        <div className="workspace-alert-title-row">
+                          <strong>{alert.title}</strong>
+                          {!isRead ? (
+                            <span className="unread-pill">Unread</span>
+                          ) : (
+                            <span className={`alert-severity-tag is-${alert.severity}`}>
+                              {severityLabel}
+                            </span>
+                          )}
+                        </div>
+                        <p>{alert.description}</p>
+                      </div>
+                    </div>
+                    <div className="workspace-alert-actions">
+                      {!isRead && onMarkAlertRead && (
+                        <button
+                          type="button"
+                          className="alert-mark-btn macos-control"
+                          onClick={() => onMarkAlertRead(alert.id)}
+                        >
+                          Mark read
+                        </button>
+                      )}
+                      {alert.actionLabel && alert.actionTarget && (
+                        <button
+                          type="button"
+                          className={`alert-action-btn macos-control is-${alert.severity}`}
+                          onClick={() => {
+                            onMarkAlertRead?.(alert.id);
+                            onAlertAction(alert.actionTarget);
+                          }}
+                        >
+                          <span>{alert.actionLabel}</span>
+                          <span aria-hidden="true">→</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                    {!isRead && onMarkAlertRead && (
-                      <button
-                        type="button"
-                        className="text-button macos-control"
-                        onClick={() => onMarkAlertRead(alert.id)}
-                      >
-                        Mark read
-                      </button>
-                    )}
-                    {alert.actionLabel && alert.actionTarget && (
-                      <button
-                        type="button"
-                        className="text-button macos-control"
-                        onClick={() => {
-                          onMarkAlertRead?.(alert.id);
-                          onAlertAction(alert.actionTarget);
-                        }}
-                      >
-                        {alert.actionLabel} →
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
 
       {analytics && funnel && (

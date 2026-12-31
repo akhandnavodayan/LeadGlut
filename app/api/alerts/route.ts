@@ -138,7 +138,7 @@ async function handleGet(request: NextRequest) {
             severity: "info",
             title: `Nightly workspace report ready (${nightly.dateKey})`,
             description: `${nightly.funnel.contactedAny} leads contacted, ${nightly.funnel.repliedCount} WhatsApp replies, and ${nightly.funnel.wonCount} won deal(s).`,
-            actionLabel: nightly.funnel.repliedCount > 0 ? "View Hot Leads" : "Open Overview",
+            actionLabel: nightly.funnel.repliedCount > 0 ? "View Hot Leads" : "Open Wallet",
             actionTarget: nightly.funnel.repliedCount > 0 ? "saved_replied" : "wallet",
           });
         }

@@ -58,6 +58,9 @@ test("Dark mode covers Saved leads, sidebar, cards, modals & landing with cohesi
   assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.team-member-row\s*\{[\s\S]*#15221d/);
   assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.wallet-card\.macos-card\.phone-verification-card/);
   assert.match(css, /\[data-theme="dark"\]\s+\.inbox-msg-bubble/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.alerts-inbox-panel\.macos-card[\s\S]*#121b18[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.14\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.workspace-alert-row\s*\{[\s\S]*#15221d/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.alert-action-btn\.macos-control[\s\S]*#1b2d26[\s\S]*#e2ebe7/);
 
   // Inline white background regression checks across components
   assert.doesNotMatch(inboxSrc, /background:\s*item\.direction|#eef6ef|#ffffff/);
