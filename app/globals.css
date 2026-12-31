@@ -7064,6 +7064,263 @@ summary:focus-visible,
   color: #86efac;
 }
 
+.team-invite-page {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 28px 18px;
+  background:
+    radial-gradient(ellipse at 18% 18%, rgba(205, 226, 190, 0.62), transparent 38%),
+    radial-gradient(ellipse at 85% 78%, rgba(195, 220, 218, 0.55), transparent 42%),
+    #f2f5f0;
+}
+
+.team-invite-page::before,
+.team-invite-page::after {
+  position: absolute;
+  z-index: -1;
+  width: 360px;
+  height: 360px;
+  border: 1px solid rgba(75, 105, 78, 0.08);
+  border-radius: 50%;
+  content: "";
+  pointer-events: none;
+}
+
+.team-invite-page::before {
+  top: -225px;
+  right: -120px;
+  box-shadow: 0 0 0 28px rgba(255, 255, 255, 0.13), 0 0 0 56px rgba(255, 255, 255, 0.1);
+}
+
+.team-invite-page::after {
+  bottom: -270px;
+  left: -135px;
+  width: 430px;
+  height: 430px;
+}
+
+.team-invite-card.macos-card {
+  width: min(100%, 480px);
+  padding: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 28px 80px rgba(37, 55, 39, 0.15), 0 3px 12px rgba(37, 55, 39, 0.05);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.team-invite-brand {
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(37, 55, 39, 0.08);
+}
+
+.team-invite-brand .panel-kicker {
+  color: #7a897d;
+  font: 600 9px "DM Mono", monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.team-invite-review {
+  text-align: center;
+}
+
+.team-invite-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  margin: 0 auto 13px;
+  border: 1px solid #dfe9d9;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #f1f7ed, #e5efdf);
+  color: #52774e;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.team-invite-review h1,
+.team-invite-signin h1 {
+  margin: 0 0 10px;
+  color: #202820;
+  font-size: clamp(22px, 5vw, 27px);
+  font-weight: 680;
+  letter-spacing: -0.9px;
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+}
+
+.team-invite-review > p,
+.team-invite-signin > p {
+  max-width: 390px;
+  margin: 0 auto;
+  color: #6f7d71;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.team-invite-review > p strong {
+  color: #46564a;
+  font-weight: 650;
+}
+
+.team-invite-scope-box {
+  margin: 18px 0 0;
+  padding: 15px 17px;
+  border-color: #e4ebe1;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #f5f8f3, #f1f5ef);
+  text-align: left;
+}
+
+.team-invite-scope-box p {
+  color: #69776b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.team-invite-scope-box p strong {
+  color: #455b47;
+}
+
+.team-invite-scope-box small {
+  display: block;
+  padding-top: 9px;
+  border-top: 1px solid rgba(65, 91, 67, 0.1);
+  color: #7f8a80;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.team-invite-actions {
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.team-invite-actions .primary-button {
+  min-height: 42px;
+  padding: 11px 17px;
+  border: 1px solid #25392b;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #314a38, #203328);
+  box-shadow: 0 7px 16px rgba(32, 51, 40, 0.18);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+
+.team-invite-actions .primary-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: linear-gradient(135deg, #3d5943, #2a4032);
+  box-shadow: 0 10px 20px rgba(32, 51, 40, 0.22);
+}
+
+.team-invite-actions .text-button {
+  min-height: 40px;
+  padding: 9px 12px;
+  border-radius: 999px;
+  color: #5d765e;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.team-invite-actions button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.team-invite-alert {
+  border-radius: 14px;
+  line-height: 1.55;
+}
+
+@media (max-width: 520px) {
+  .team-invite-page {
+    align-items: flex-start;
+    padding: 18px 12px;
+  }
+
+  .team-invite-card.macos-card {
+    margin: auto 0;
+    padding: 23px 19px;
+    border-radius: 20px;
+  }
+
+  .team-invite-brand {
+    margin-bottom: 21px;
+  }
+
+  .team-invite-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .team-invite-actions > * {
+    width: 100%;
+  }
+}
+
+[data-theme="dark"] .team-invite-page {
+  background:
+    radial-gradient(ellipse at 18% 18%, rgba(59, 83, 56, 0.5), transparent 38%),
+    radial-gradient(ellipse at 85% 78%, rgba(44, 75, 72, 0.45), transparent 42%),
+    #111914;
+}
+
+[data-theme="dark"] .team-invite-card.macos-card {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(25, 34, 28, 0.94);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.34);
+}
+
+[data-theme="dark"] .team-invite-brand {
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+[data-theme="dark"] .team-invite-brand .panel-kicker,
+[data-theme="dark"] .team-invite-review > p,
+[data-theme="dark"] .team-invite-signin > p {
+  color: #a4b0a5;
+}
+
+[data-theme="dark"] .team-invite-review h1,
+[data-theme="dark"] .team-invite-signin h1 {
+  color: #f0f3ef;
+}
+
+[data-theme="dark"] .team-invite-review > p strong {
+  color: #d3ddd2;
+}
+
+[data-theme="dark"] .team-invite-icon {
+  border-color: #354739;
+  background: linear-gradient(145deg, #26382a, #1d2b21);
+  color: #b6d2a8;
+}
+
+[data-theme="dark"] .team-invite-scope-box {
+  border-color: #344438;
+  background: linear-gradient(145deg, #202b23, #1b261e);
+}
+
+[data-theme="dark"] .team-invite-scope-box p,
+[data-theme="dark"] .team-invite-scope-box small {
+  color: #b0bcb1;
+}
+
+[data-theme="dark"] .team-invite-scope-box p strong {
+  color: #d4e0d1;
+}
+
+[data-theme="dark"] .team-invite-scope-box small {
+  border-top-color: rgba(255, 255, 255, 0.09);
+}
+
 /* Polished Wallet Hero, Tab Nav Bar & Recharge Studio Card */
 .wallet-hero-copy {
   display: grid;

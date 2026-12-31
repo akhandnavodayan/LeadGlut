@@ -3,6 +3,7 @@
 import { ChangeEvent, FormEvent, Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { UsersRound } from "lucide-react";
 import {
   browserLocalPersistence,
   onAuthStateChanged,
@@ -280,6 +281,9 @@ function TeamInviteInner() {
 
         {authReady && rawToken && user && !loadingInvite && !completedMessage && preview && (
           <div className="team-invite-review">
+            <div className="team-invite-icon" aria-hidden="true">
+              <UsersRound size={21} strokeWidth={1.8} />
+            </div>
             <h1>Join {preview.invite.workspaceName}</h1>
             <p>
               <strong>{preview.invite.inviterName || preview.invite.inviterEmail || "Workspace owner"}</strong>
