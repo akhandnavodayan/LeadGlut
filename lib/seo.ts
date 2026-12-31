@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 
 export const PRIMARY_CANONICAL_ORIGIN = "https://leadglut.in";
+export const HOME_PAGE_TITLE = "LeadGlut — B2B Lead Generation & WhatsApp CRM India";
+export const HOME_PAGE_DESCRIPTION =
+  "Find verified local business leads in India from ₹1/lead. Search Google Maps businesses, manage CRM follow-ups, and automate WhatsApp outreach.";
 export const OPERATOR_NAME = "Webglut";
 export const OPERATOR_URL = "https://webglut.in";
 export const FOUNDER_NAME = "Akhand Pratap Singh";

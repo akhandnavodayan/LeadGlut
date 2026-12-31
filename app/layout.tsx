@@ -2,7 +2,11 @@ import type { Metadata, Viewport } from "next";
 import { GlobalErrorReporter } from "../components/GlobalErrorReporter";
 import { PwaInstaller } from "../components/PwaInstaller";
 import { ToastViewport } from "../components/ToastViewport";
-import { resolveCanonicalOrigin } from "../lib/seo";
+import {
+  HOME_PAGE_DESCRIPTION,
+  HOME_PAGE_TITLE,
+  resolveCanonicalOrigin,
+} from "../lib/seo";
 import { THEME_INIT_SCRIPT } from "../lib/theme-script";
 import "./globals.css";
 
@@ -26,11 +30,10 @@ export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
   applicationName: "LeadGlut",
   title: {
-    default: "LeadGlut — B2B Lead Generation India, Google Maps Leads & WhatsApp CRM",
+    default: HOME_PAGE_TITLE,
     template: "%s — LeadGlut",
   },
-  description:
-    "Find verified B2B and local business leads in India from ₹1 per lead. Google Maps lead finder, agency CRM pipeline, and WhatsApp, SMS & Email outreach automation.",
+  description: HOME_PAGE_DESCRIPTION,
   keywords: [
     "B2B lead generation India",
     "local business leads",
@@ -50,15 +53,13 @@ export const metadata: Metadata = {
     type: "website",
     locale: "en_IN",
     siteName: "LeadGlut",
-    title: "LeadGlut — B2B Lead Generation India, Google Maps Leads & WhatsApp CRM",
-    description:
-      "Find verified B2B and local business leads in India from ₹1 per lead. Google Maps lead finder, CRM pipeline, and WhatsApp, SMS & Email outreach.",
+    title: HOME_PAGE_TITLE,
+    description: HOME_PAGE_DESCRIPTION,
   },
   twitter: {
     card: "summary_large_image",
-    title: "LeadGlut — B2B Lead Generation India, Google Maps Leads & WhatsApp CRM",
-    description:
-      "Find verified B2B and local business leads in India from ₹1 per lead. Google Maps lead finder, CRM pipeline, and WhatsApp, SMS & Email outreach.",
+    title: HOME_PAGE_TITLE,
+    description: HOME_PAGE_DESCRIPTION,
   },
   ...(googleVerification || bingVerification
     ? {

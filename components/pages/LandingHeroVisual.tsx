@@ -60,7 +60,7 @@ export function LandingHeroVisual() {
           <Sparkles size={14} />
         </span>
         <span>
-          <b>New lead match</b>
+          <span className="font-semibold">New lead match</span>
           <small>Ready to review</small>
         </span>
         <span className="match">High intent</span>
@@ -73,7 +73,7 @@ export function LandingHeroVisual() {
           <BadgeCheck size={16} />
         </span>
         <span>
-          <b>Workspace ready</b>
+          <span className="font-semibold">Workspace ready</span>
           <small>Start reviewing leads</small>
         </span>
       </motion.div>

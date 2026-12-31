@@ -216,7 +216,20 @@
 .landing-page .story-card{border-color:#e5e8e2;border-radius:15px;background:rgba(255,255,255,.76);box-shadow:0 8px 26px #26352608;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
 .landing-page .story-card:hover{transform:translateY(-3px);box-shadow:0 16px 36px #26352610}
 .landing-page .story-card.raised,.landing-page .story-card.raised:hover{transform:translateY(0);border-color:#e0e8dc;background:#f0f4ed}
-.landing-page .story-number,.landing-page .benefit-grid strong{color:#7d9a77}
+.landing-page .story-number,.landing-page .benefit-grid .benefit-number{color:#7d9a77}
+.landing-page .font-semibold{font-weight:600}
+.landing-page .font-bold{font-weight:700}
+.landing-page .feature-strip .font-semibold,
+.landing-page .feature-strip small{display:block}
+.landing-page .feature-strip .font-semibold{font-size:13px}
+.landing-page .preview-window-more{font-size:12px;letter-spacing:2px}
+.landing-page .testimonial-grid footer .font-semibold{
+  display:block;
+  color:var(--ink);
+  font-size:12px;
+}
+.landing-page .preview-credit-detail .font-semibold{color:#5d705e}
+.landing-page .preview-signal-card .font-semibold{color:#39473b;font-size:10px}
 .landing-page .integrations-section{min-height:0;padding:72px;border:1px solid #e2e7df;border-radius:24px;background:rgba(255,255,255,.7);color:#20241f;box-shadow:0 20px 60px #25342a0b;backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}
 .landing-page .integrations-section::before,.landing-page .integrations-section::after{border-color:#e1e8dd}
 .landing-page .integrations-section .panel-kicker{color:#718b70}

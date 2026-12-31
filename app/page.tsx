@@ -1,13 +1,17 @@
 import type { Metadata } from "next";
 import { HomeClient } from "../components/pages/HomeClient";
 import { StructuredData } from "../components/seo/StructuredData";
-import { buildHomeJsonLd, buildPageMetadata } from "../lib/seo";
+import {
+  buildHomeJsonLd,
+  buildPageMetadata,
+  HOME_PAGE_DESCRIPTION,
+  HOME_PAGE_TITLE,
+} from "../lib/seo";
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "LeadGlut — B2B Lead Generation India, Google Maps Leads & WhatsApp CRM",
+  title: HOME_PAGE_TITLE,
   absoluteTitle: true,
-  description:
-    "Find verified B2B & local business leads in India from ₹1 per lead. Search Google Maps businesses, track CRM follow-ups, and automate WhatsApp, SMS & Email outreach.",
+  description: HOME_PAGE_DESCRIPTION,
   path: "/",
   keywords: [
     "B2B lead generation India",

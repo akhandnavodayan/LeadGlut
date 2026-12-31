@@ -1010,8 +1010,8 @@ export function HomeClient({
                 <a href="#how">How it works</a>
                 <SmartLink href="/leads">Lead Directory</SmartLink>
                 <SmartLink href="/tools">Free Tools</SmartLink>
-                <a href="#pricing">Pricing</a>
-                <a href="#faq">FAQ</a>
+                <a href="#pricing">Plans &amp; pricing</a>
+                <a href="#faq">FAQ answers</a>
               </div>
               <div className="nav-actions">
                 <ThemeToggleButton className="icon-button" />
@@ -1065,10 +1065,10 @@ export function HomeClient({
               <div className="trusted">
                 <span>Trusted by ambitious Indian agencies</span>
                 <div className="trust-logos">
-                  <b>northstar</b>
-                  <b>LOOM</b>
-                  <b className="serif">arc.</b>
-                  <b>◒ notion</b>
+                  <span className="font-bold">northstar</span>
+                  <span className="font-bold">LOOM</span>
+                  <span className="font-bold serif">arc.</span>
+                  <span className="font-bold">◒ notion</span>
                 </div>
               </div>
             </div>
@@ -1079,21 +1079,21 @@ export function HomeClient({
             <div>
               <span className="feature-number">01</span>
               <span>
-                <b>Precision matching</b>
+                <span className="font-semibold">Precision matching</span>
                 <small>Verified Google Maps &amp; B2B criteria.</small>
               </span>
             </div>
             <div>
               <span className="feature-number">02</span>
               <span>
-                <b>Pay for intent</b>
+                <span className="font-semibold">Pay for intent</span>
                 <small>Just ₹1 for every qualified lead unlocked.</small>
               </span>
             </div>
             <div>
               <span className="feature-number">03</span>
               <span>
-                <b>WhatsApp &amp; SMS ready</b>
+                <span className="font-semibold">WhatsApp &amp; SMS ready</span>
                 <small>Reach out directly from one CRM workspace.</small>
               </span>
             </div>
@@ -1223,7 +1223,7 @@ export function HomeClient({
                   <i></i>
                 </span>
                 <small>leadglut / integrations</small>
-                <b>•••</b>
+                <span className="font-bold preview-window-more">•••</span>
               </div>
               <div className="preview-body">
                 <div className="preview-sidebar">
@@ -1262,7 +1262,7 @@ export function HomeClient({
                     <span>
                       <i className="status-dot"></i> 4 sources synced
                     </span>
-                    <b>+28 this week</b>
+                    <span className="font-semibold">+28 this week</span>
                   </div>
                 </div>
               </div>
@@ -1279,7 +1279,7 @@ export function HomeClient({
             </div>
             <div className="benefit-grid">
               <div>
-                <strong>01</strong>
+                <span className="benefit-number font-bold">01</span>
                 <h3>Save hours every week</h3>
                 <p>
                   Stop manual searching across directories and focus on
@@ -1287,7 +1287,7 @@ export function HomeClient({
                 </p>
               </div>
               <div>
-                <strong>02</strong>
+                <span className="benefit-number font-bold">02</span>
                 <h3>Spend with confidence</h3>
                 <p>
                   At ₹1 per qualified lead, your acquisition cost stays predictable and
@@ -1295,7 +1295,7 @@ export function HomeClient({
                 </p>
               </div>
               <div>
-                <strong>03</strong>
+                <span className="benefit-number font-bold">03</span>
                 <h3>Grow with your team</h3>
                 <p>
                   Invite managers or telecallers with role-based permissions and scale outreach smoothly.
@@ -1332,7 +1332,7 @@ export function HomeClient({
                     your offer.
                   </small>
                 </span>
-                <b>01</b>
+                <span className="font-bold">01</span>
               </div>
               <div>
                 <span className="why-point-icon">₹</span>
@@ -1342,7 +1342,7 @@ export function HomeClient({
                     Every qualified lead costs just ₹1. Start Pay-As-You-Go or unlock white-label Growth plans from ₹1/mo.
                   </small>
                 </span>
-                <b>02</b>
+                <span className="font-bold">02</span>
               </div>
               <div>
                 <span className="why-point-icon">↗</span>
@@ -1352,7 +1352,7 @@ export function HomeClient({
                     Generate audit links, send proposals, and message prospects on WhatsApp or SMS in one workspace.
                   </small>
                 </span>
-                <b>03</b>
+                <span className="font-bold">03</span>
               </div>
             </div>
           </section>
@@ -1437,7 +1437,7 @@ export function HomeClient({
                 “LeadGlut helped us stop guessing and start having conversations
                 with the right prospects.”
                 <footer>
-                  <b>Riya Mehta</b>
+                  <span className="font-semibold">Riya Mehta</span>
                   <small>Growth lead, Northstar</small>
                 </footer>
               </blockquote>
@@ -1445,7 +1445,7 @@ export function HomeClient({
                 “The ₹1 pricing is refreshingly simple. We can test new
                 audiences without risking our budget.”
                 <footer>
-                  <b>Arjun Kapoor</b>
+                  <span className="font-semibold">Arjun Kapoor</span>
                   <small>Founder, Arc Studio</small>
                 </footer>
               </blockquote>
@@ -1453,7 +1453,7 @@ export function HomeClient({
                 “Everything feels focused, from discovery to follow-up. Our team
                 finally works from the same list.”
                 <footer>
-                  <b>Neha Sharma</b>
+                  <span className="font-semibold">Neha Sharma</span>
                   <small>Sales manager, Loom</small>
                 </footer>
               </blockquote>
@@ -1511,7 +1511,7 @@ export function HomeClient({
                 </button>
                 <button onClick={() => openAuth("signin")}>Sign in</button>
                 <a href="#pricing">Pricing (₹1/lead)</a>
-                <a href="#faq">FAQ</a>
+                <a href="#faq">Frequently asked questions</a>
               </div>
             </div>
             <div className="footer-bottom">

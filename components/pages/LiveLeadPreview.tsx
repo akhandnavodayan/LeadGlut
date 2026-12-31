@@ -155,11 +155,11 @@ export function LiveLeadPreview() {
             <div className="preview-credit-rule" />
             <div className="preview-credit-detail">
               <span>Lead match</span>
-              <b>1 credit</b>
+              <span className="font-semibold">1 credit</span>
             </div>
             <div className="preview-credit-detail">
               <span>Hidden fees</span>
-              <b>None</b>
+              <span className="font-semibold">None</span>
             </div>
           </motion.aside>
 
@@ -174,7 +174,7 @@ export function LiveLeadPreview() {
               <span />
             </span>
             <div>
-              <b>Intent signal detected</b>
+              <span className="font-semibold">Intent signal detected</span>
               <small>Looking for new wellness suppliers</small>
             </div>
             <span className="signal-check">
