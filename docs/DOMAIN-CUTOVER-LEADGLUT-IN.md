@@ -22,26 +22,19 @@ node scripts/verify-domain-cutover.mjs --domain leadglut.in --ip 98.70.48.223
 
 ## 2. Azure VM Nginx & Let's Encrypt SSL (`leadglut-vm`)
 
-1. Expand Nginx `server_name` in `/etc/nginx/sites-available/leadglut` to include `leadglut.in www.leadglut.in webglut.me www.webglut.me`.
-2. Obtain & install HTTPS certificate cleanly:
+Run the prepared idempotent SSL installer (uses webroot HTTP-01 + creates an isolated `--cert-name leadglut.in` cert so renewals never break if `webglut.me` expires later):
 ```bash
-sudo certbot --nginx -d leadglut.in -d www.leadglut.in -d webglut.me -d www.webglut.me --expand
-sudo nginx -t && sudo systemctl reload nginx
+ssh -t leadglut-vm "sudo bash ~/LeadGlut/webglut-site/scripts/apply-leadglut-in-ssl.sh"
 ```
-3. Optional: Once HTTPS on `leadglut.in` is confirmed green, add a `301` redirect block in Nginx from `webglut.me` / `www.webglut.me` (keeping `/api/razorpay/webhook` accessible or updating Razorpay first) -> `https://leadglut.in$request_uri`.
+(Add `--redirect-legacy` once verified to `301`-redirect `webglut.me` -> `https://leadglut.in`.)
 
-## 3. Environment Variables (`/home/azureuser/LeadGlut/.env`)
+## 3. Environment Variables (`/home/azureuser/LeadGlut/.env`) & Selective Rebuild
 
-Update ONLY after DNS + SSL verify `200`:
-- `APP_URL=https://leadglut.in` (or `https://www.leadglut.in` if using `www` canonical)
-- `NEXT_PUBLIC_WHATSAPP_SERVER_URL=https://leadglut.in`
-- `FRONTEND_ORIGINS=https://leadglut.in,https://www.leadglut.in,https://www.webglut.me,https://webglut.me`
-- Keep `AUTH_EMAIL_FROM=contact@webglut.in` until Zoho Mail domain verification (MX/SPF/DKIM) is completed for `leadglut.in`.
-
-Then rebuild & selectively reload `leadglut-web`:
+After `https://leadglut.in/api/health/live` returns HTTP `200`, switch `.env` URLs safely (backing up `.env`, leaving secrets & `AUTH_EMAIL_FROM=contact@webglut.in` intact, and rebuilding/reloading ONLY `leadglut-web` without touching `leadglut-whatsapp`):
 ```bash
-TARGET_PM2_APP="leadglut-web" bash ~/LeadGlut/webglut-site/scripts/vm-release.sh
+ssh leadglut-vm "bash ~/LeadGlut/webglut-site/scripts/switch-primary-domain.sh https://leadglut.in"
 ```
+- Note: Keep `AUTH_EMAIL_FROM=contact@webglut.in` until Zoho Mail domain verification (MX/SPF/DKIM) is completed for `leadglut.in`.
 
 ## 4. External Dashboards Checklist
 

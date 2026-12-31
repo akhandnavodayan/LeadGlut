@@ -9,6 +9,8 @@ const { pathToFileURL } = require("node:url");
 const { verifySameOriginCsrf } = require("../lib/csrf");
 const { resolveFirebaseAuthDomain } = require("../lib/firebase-auth-config");
 const { resolveRpContext } = require("../lib/webauthn");
+const { execFileSync } = require("node:child_process");
+const os = require("node:os");
 
 test("CSRF, WebAuthn RP ID, and Firebase same-origin auth accept leadglut.in and www.leadglut.in alongside webglut.me", () => {
   const apexCsrf = verifySameOriginCsrf({
@@ -97,4 +99,56 @@ test("Referral share link, staging prod-guards, Nginx template, and domain cutov
     fetchImpl: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
   });
   assert.equal(httpsOk.allHealthy, true);
+});
+
+test("switch-primary-domain.sh updates URL env keys cleanly without modifying secrets", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "leadglut-switch-"));
+  const envPath = path.join(tmpDir, ".env");
+  fs.writeFileSync(
+    envPath,
+    [
+      "NODE_ENV=production",
+      "APP_URL=https://www.webglut.me",
+      "NEXT_PUBLIC_WHATSAPP_SERVER_URL=https://www.webglut.me",
+      "FRONTEND_ORIGINS=https://www.webglut.me,https://webglut.me",
+      "RAZORPAY_KEY_SECRET=keep-me-secret",
+      "AUTH_EMAIL_FROM=contact@webglut.in",
+    ].join("\n") + "\n",
+  );
+
+  try {
+    execFileSync(
+      "bash",
+      [path.join(__dirname, "../scripts/switch-primary-domain.sh"), "https://leadglut.in"],
+      {
+        env: {
+          ...process.env,
+          ROOT_DIR: tmpDir,
+          ENV_FILE: envPath,
+          TARGET_PM2_APP: "none",
+          SKIP_HTTPS_CHECK: "1",
+        },
+        encoding: "utf8",
+      },
+    );
+    const updated = fs.readFileSync(envPath, "utf8");
+    assert.match(updated, /^APP_URL=https:\/\/leadglut\.in$/m);
+    assert.match(updated, /^NEXT_PUBLIC_WHATSAPP_SERVER_URL=https:\/\/leadglut\.in$/m);
+    assert.match(updated, /^FRONTEND_ORIGINS=https:\/\/leadglut\.in,https:\/\/www\.leadglut\.in,https:\/\/www\.webglut\.me,https:\/\/webglut\.me$/m);
+    assert.match(updated, /^RAZORPAY_KEY_SECRET=keep-me-secret$/m);
+    assert.match(updated, /^AUTH_EMAIL_FROM=contact@webglut\.in$/m);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("apply-leadglut-in-ssl.sh contains isolated certbot webroot flow and never uses duplicate ipv6only=on", () => {
+  const sslScript = fs.readFileSync(
+    path.join(__dirname, "../scripts/apply-leadglut-in-ssl.sh"),
+    "utf8",
+  );
+  assert.match(sslScript, /certonly[\s\S]*--cert-name "\$TARGET_DOMAIN"/);
+  assert.match(sslScript, /listen \[::\]:443 ssl http2 ipv6only=on;[\s\S]*listen \[::\]:443 ssl http2;/);
+  assert.equal((sslScript.match(/ipv6only=on/g) || []).length, 1);
+  assert.doesNotMatch(sslScript, /leadglut-whatsapp/);
 });
