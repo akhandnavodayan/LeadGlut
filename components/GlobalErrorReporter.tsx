@@ -33,12 +33,28 @@ function sendErrorBeacon(payload: {
   }
 }
 
+export function isBenignBrowserError(message: string, reason?: unknown): boolean {
+  if (!message) return true;
+  if (/ResizeObserver loop/i.test(message)) return true;
+  if (/signal is aborted without reason|the user aborted a request|operation was aborted|Request was cancelled/i.test(message)) {
+    return true;
+  }
+  if (/Error creating WebGL context|webglcontextlost/i.test(message)) {
+    return true;
+  }
+  if (reason && typeof reason === "object" && "name" in reason) {
+    const name = String((reason as { name?: unknown }).name || "");
+    if (name === "AbortError") return true;
+  }
+  return false;
+}
+
 export function GlobalErrorReporter() {
   useEffect(() => {
     const reported = new Set<string>();
     const onError = (event: ErrorEvent) => {
       const msg = String(event.message || event.error?.message || "");
-      if (!msg || /ResizeObserver loop/i.test(msg)) return;
+      if (isBenignBrowserError(msg, event.error)) return;
       if (reported.has(msg)) return;
       reported.add(msg);
       sendErrorBeacon({
@@ -55,7 +71,7 @@ export function GlobalErrorReporter() {
           : typeof reason === "string"
             ? reason
             : "Unhandled promise rejection";
-      if (!msg || reported.has(msg)) return;
+      if (isBenignBrowserError(msg, reason) || reported.has(msg)) return;
       reported.add(msg);
       sendErrorBeacon({
         message: msg,

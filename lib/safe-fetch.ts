@@ -6,6 +6,27 @@ export const QUOTA_ERROR_PATTERN =
 const RAW_JSON_ERROR_PATTERN =
   /Unexpected token|not valid JSON|JSON\.parse|Unexpected end of JSON|non-JSON response|invalid JSON/i;
 
+const ABORT_ERROR_PATTERN =
+  /AbortError|signal is aborted without reason|the user aborted a request|operation was aborted|CLIENT_ABORT/i;
+
+const TIMEOUT_ERROR_PATTERN =
+  /TimeoutError|timed out|request took too long/i;
+
+export function isAbortLikeError(raw: unknown): boolean {
+  if (!raw) return false;
+  if (typeof raw === "object" && "name" in raw) {
+    const name = String((raw as { name?: unknown }).name || "");
+    if (name === "AbortError" || name === "TimeoutError") return true;
+  }
+  const message =
+    raw instanceof Error
+      ? raw.message
+      : typeof raw === "string"
+        ? raw
+        : "";
+  return ABORT_ERROR_PATTERN.test(message) || TIMEOUT_ERROR_PATTERN.test(message);
+}
+
 export function isQuotaErrorText(raw: unknown): boolean {
   const message =
     raw instanceof Error ? raw.message : typeof raw === "string" ? raw : "";
@@ -27,25 +48,50 @@ export function sanitizeUiError(
   if (RAW_JSON_ERROR_PATTERN.test(message)) {
     return "Server response was interrupted or timed out. Please try again in a moment.";
   }
+  if (TIMEOUT_ERROR_PATTERN.test(message) || (raw && typeof raw === "object" && "name" in raw && (raw as { name?: unknown }).name === "TimeoutError")) {
+    return "Server took too long to respond. Please tap Retry in a moment.";
+  }
+  if (ABORT_ERROR_PATTERN.test(message) || (raw && typeof raw === "object" && "name" in raw && (raw as { name?: unknown }).name === "AbortError")) {
+    return suppressQuota ? "" : (fallback || "Request was interrupted. Please try again.");
+  }
+  if (message === "[object Object]") {
+    return fallback;
+  }
   return message || fallback;
+}
+
+function makeAbortReason(message: string, name: "TimeoutError" | "AbortError") {
+  if (typeof DOMException === "function") {
+    return new DOMException(message, name);
+  }
+  const err = new Error(message);
+  err.name = name;
+  return err;
 }
 
 export async function fetchWithTimeout(
   input: RequestInfo | URL,
   init: RequestInit = {},
-  timeoutMs = 10_000,
+  timeoutMs = 15_000,
 ): Promise<Response> {
   const controller = new AbortController();
   const externalSignal = init.signal;
-  const abortFromExternal = () => controller.abort();
+  const abortFromExternal = () => {
+    controller.abort(
+      externalSignal?.reason ?? makeAbortReason("Request was cancelled", "AbortError"),
+    );
+  };
   if (externalSignal) {
     if (externalSignal.aborted) {
-      controller.abort();
+      abortFromExternal();
     } else {
       externalSignal.addEventListener("abort", abortFromExternal, { once: true });
     }
   }
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const timer = window.setTimeout(
+    () => controller.abort(makeAbortReason("Request timed out", "TimeoutError")),
+    timeoutMs,
+  );
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } finally {

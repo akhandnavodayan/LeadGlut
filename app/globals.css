@@ -95,8 +95,9 @@
 .landing-page .hero h1{letter-spacing:-5px}
 .landing-orb-visual{isolation:isolate;overflow:visible}
 .landing-orb-visual .glow{z-index:-1;background:radial-gradient(circle,#e5f0df 0,#eaf1e4 48%,transparent 72%)}
-.orb-canvas{position:relative;z-index:1;width:min(100%,480px);height:100%;filter:drop-shadow(0 26px 28px #5b80602b)}
+.orb-canvas{position:relative;z-index:1;width:min(100%,480px);height:100%;display:grid;place-items:center;filter:drop-shadow(0 26px 28px #5b80602b)}
 .orb-canvas canvas{display:block}
+.sage-orb-fallback{width:min(310px,78%);aspect-ratio:1/1;border-radius:50%;background:radial-gradient(circle at 32% 28%,#eefadf 0%,#bfdcba 44%,#7aa883 84%,#4c7a62 100%);box-shadow:inset -22px -24px 44px rgba(56,98,77,.42),inset 16px 18px 28px rgba(255,255,255,.55),0 24px 60px rgba(90,128,96,.25);border:1px solid rgba(255,255,255,.65);animation:float 5s ease-in-out infinite}
 .landing-orb-visual .orb-word{position:absolute;z-index:2;display:block;font-size:39px;line-height:.9;color:#f5f8e9;letter-spacing:-2px;text-shadow:0 2px 12px #497c6250;transform:none;pointer-events:none}
 .landing-orb-visual .glass-status-card{z-index:3;gap:11px;padding:14px 16px;border:1px solid #ffffffb8;border-radius:13px;background:rgba(255,255,255,.68);box-shadow:0 18px 46px #3c5a4116, inset 0 1px #ffffffd9;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);animation:glass-card-drift 5.2s ease-in-out infinite}
 .landing-orb-visual .card-bottom{animation-delay:-2.6s}

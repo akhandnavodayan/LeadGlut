@@ -2,8 +2,53 @@
 
 import { Float } from "@react-three/drei";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Mesh } from "three";
+
+export function detectWebGLSupport(): boolean {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return false;
+  }
+  try {
+    const canvas = document.createElement("canvas");
+    const gl =
+      canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext("webgl", { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext("experimental-webgl");
+    if (!gl) return false;
+    const loseExt = (gl as WebGLRenderingContext).getExtension?.("WEBGL_lose_context");
+    loseExt?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+class WebGLErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode; onError?: () => void },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch() {
+    this.props.onError?.();
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
+function SageOrbFallback() {
+  return <div className="sage-orb-fallback" aria-hidden="true" />;
+}
 
 function Orb({ reducedMotion }: { reducedMotion: boolean }) {
   const orb = useRef<Mesh>(null);
@@ -49,8 +94,10 @@ function Orb({ reducedMotion }: { reducedMotion: boolean }) {
 
 export default function SageOrbCanvas() {
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [webglReady, setWebglReady] = useState<boolean | null>(null);
 
   useEffect(() => {
+    setWebglReady(detectWebGLSupport());
     if (typeof window === "undefined" || !window.matchMedia) return;
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const update = () => setReducedMotion(mq.matches);
@@ -59,19 +106,40 @@ export default function SageOrbCanvas() {
     return () => mq.removeEventListener?.("change", update);
   }, []);
 
+  if (webglReady !== true) {
+    return <SageOrbFallback />;
+  }
+
   return (
-    <Canvas
-      camera={{ position: [0, 0, 4.8], fov: 42 }}
-      dpr={[1, 1.5]}
-      gl={{ alpha: true, antialias: true }}
-      aria-hidden="true"
-    >
-      <ambientLight intensity={1.6} />
-      <directionalLight position={[3, 4, 5]} intensity={3} color="#fff9ed" />
-      <pointLight position={[-3, -2, 2]} intensity={2} color="#91c89f" />
-      <Suspense fallback={null}>
-        <Orb reducedMotion={reducedMotion} />
-      </Suspense>
-    </Canvas>
+    <WebGLErrorBoundary fallback={<SageOrbFallback />} onError={() => setWebglReady(false)}>
+      <Canvas
+        camera={{ position: [0, 0, 4.8], fov: 42 }}
+        dpr={[1, 1.5]}
+        gl={{
+          alpha: true,
+          antialias: true,
+          powerPreference: "default",
+          failIfMajorPerformanceCaveat: false,
+        }}
+        onCreated={({ gl }) => {
+          gl.domElement?.addEventListener?.(
+            "webglcontextlost",
+            (event) => {
+              event.preventDefault();
+              setWebglReady(false);
+            },
+            { once: true },
+          );
+        }}
+        aria-hidden="true"
+      >
+        <ambientLight intensity={1.6} />
+        <directionalLight position={[3, 4, 5]} intensity={3} color="#fff9ed" />
+        <pointLight position={[-3, -2, 2]} intensity={2} color="#91c89f" />
+        <Suspense fallback={null}>
+          <Orb reducedMotion={reducedMotion} />
+        </Suspense>
+      </Canvas>
+    </WebGLErrorBoundary>
   );
 }
