@@ -21,7 +21,10 @@ const { FakeFirestore } = require("./fake-firestore.cjs");
 test("workspace plans resolve server-side pricing, activate for 30 days, and fall back when expired", async () => {
   const db = new FakeFirestore();
   assert.ok(PLAN_CATALOG.length >= 4);
-  assert.equal(getPlanDefinition("pro").priceInr, 1499);
+  assert.equal(getPlanDefinition("payg").priceInr, 0);
+  assert.equal(getPlanDefinition("starter").priceInr, 1);
+  assert.equal(getPlanDefinition("pro").priceInr, 2);
+  assert.equal(getPlanDefinition("agency").priceInr, 3);
   assert.equal(getPlanDefinition("unknown_plan").id, "payg");
 
   const t0 = new Date("2026-12-01T00:00:00.000Z");

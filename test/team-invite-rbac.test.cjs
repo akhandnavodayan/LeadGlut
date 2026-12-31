@@ -752,10 +752,10 @@ test("end-to-end team invite consent lifecycle & strict 403 route guards", async
         _id: "order_plan_wh_1",
         uid: "uid-owner",
         status: "created",
-        topUpPaise: 99900,
+        topUpPaise: 100,
         discountPaise: 0,
         bonusPaise: 0,
-        payableAmountPaise: 99900,
+        payableAmountPaise: 100,
       });
       const planBody = JSON.stringify({
         event: "payment.captured",
@@ -764,7 +764,7 @@ test("end-to-end team invite consent lifecycle & strict 403 route guards", async
             entity: {
               id: "pay_plan_wh_1",
               order_id: "order_plan_wh_1",
-              amount: 99900,
+              amount: 100,
               currency: "INR",
               status: "captured",
               notes: { firebaseUid: "uid-owner", purpose: "plan_upgrade", planId: "starter" },

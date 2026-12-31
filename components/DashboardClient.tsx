@@ -6543,9 +6543,9 @@ export default function DashboardClient({
       setActiveNav("Wallet");
       return;
     }
-    if (!Number.isInteger(topUpAmount) || topUpAmount < 100 || topUpAmount > 10000) {
-      setTopUpError("Enter a whole rupee amount between ₹100 and ₹10,000.");
-      setPaymentError("Recharge must be between ₹100 and ₹10,000.");
+    if (!Number.isInteger(topUpAmount) || topUpAmount < 1 || topUpAmount > 10000) {
+      setTopUpError("Enter a whole rupee amount between ₹1 and ₹10,000.");
+      setPaymentError("Recharge must be between ₹1 and ₹10,000.");
       return;
     }
     setTopUpError("");
@@ -7701,12 +7701,12 @@ export default function DashboardClient({
                       <span>
                         <strong>Add money to wallet</strong>
                         <small>
-                          Recharge from ₹100 · Secure Razorpay checkout.
+                          Recharge from ₹1 · Secure Razorpay checkout.
                         </small>
                       </span>
                       <input
                         aria-label="Top-up amount"
-                        min="100"
+                        min="1"
                         max="10000"
                         step="1"
                         type="number"
@@ -9867,7 +9867,7 @@ export default function DashboardClient({
                       <div>
                         <input
                           className={topUpError ? "macos-input input-invalid" : "macos-input"}
-                          min="100"
+                          min="1"
                           max="10000"
                           step="1"
                           type="number"
@@ -9888,8 +9888,8 @@ export default function DashboardClient({
                       {topUpError && <p className="field-error-text">{topUpError}</p>}
                       <small>
                         {phoneVerified
-                          ? "Phone verified ✓ · ₹100 minimum"
-                          : "Verify your phone first · ₹100 minimum"}
+                          ? "Phone verified ✓ · ₹1 minimum"
+                          : "Verify your phone first · ₹1 minimum"}
                       </small>
                     </form>
                     <form

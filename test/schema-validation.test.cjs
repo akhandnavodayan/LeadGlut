@@ -22,6 +22,12 @@ function walkRouteFiles(dir) {
 test("Zod schemas validate server API payloads and reject bad types / unknown keys", () => {
   const schemaMod = require("../lib/validation-schemas-core");
 
+  const validMinOrder = schemaMod.RazorpayOrderSchema.safeParse({ amount: 1 });
+  assert.equal(validMinOrder.success, true);
+
+  const belowMinOrder = schemaMod.RazorpayOrderSchema.safeParse({ amount: 0 });
+  assert.equal(belowMinOrder.success, false);
+
   const validOrder = schemaMod.RazorpayOrderSchema.safeParse({ amount: 500, couponCode: "SAVE10" });
   assert.equal(validOrder.success, true);
 

@@ -25,7 +25,7 @@ async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const parsedBody = await parseJsonWithSchema(request, RazorpayOrderSchema, {
-      fallbackMessage: "Recharge must be between ₹100 and ₹10,000.",
+      fallbackMessage: "Recharge must be between ₹1 and ₹10,000.",
     });
     if (!parsedBody.ok) return parsedBody.response;
     const { amount, couponCode } = parsedBody.data;
