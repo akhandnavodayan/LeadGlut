@@ -8,6 +8,7 @@ const test = require("node:test");
 const ts = require("typescript");
 
 const { MongoClient } = require("mongodb");
+const crypto = require("node:crypto");
 const { NextRequest } = require("next/server.js");
 const { FakeFirestore } = require("./fake-firestore.cjs");
 const { clearCache } = require("../lib/ttl-cache");
@@ -166,6 +167,16 @@ function createStatefulFakeMongo(initialDocsByCollection = {}) {
             return { matchedCount: 0, modifiedCount: 0, upsertedCount: 1 };
           }
           return { matchedCount: 0, modifiedCount: 0, upsertedCount: 0 };
+        },
+        async findOneAndUpdate(filter = {}, update = {}, opts = {}) {
+          for (const [id, doc] of colMap.entries()) {
+            if (matchesFilter(doc, filter)) {
+              const updated = applyUpdate(doc, update);
+              colMap.set(id, updated);
+              return opts.returnDocument === "after" ? structuredClone(updated) : structuredClone(doc);
+            }
+          }
+          return null;
         },
       };
     },
@@ -526,6 +537,11 @@ test("end-to-end team invite consent lifecycle & strict 403 route guards", async
     const leadsRoute = harness.loadModule("app/api/leads/route.ts");
     const automationRoute = harness.loadModule("app/api/leads/automation/route.ts");
     const walletInitRoute = harness.loadModule("app/api/wallet/initialize/route.ts");
+    const walletCouponRoute = harness.loadModule("app/api/wallet/coupon/route.ts");
+    const walletInvoiceRoute = harness.loadModule("app/api/wallet/invoice/route.ts");
+    const walletReferralRoute = harness.loadModule("app/api/wallet/referral/route.ts");
+    const razorpayVerifyRoute = harness.loadModule("app/api/razorpay/verify/route.ts");
+    const razorpayWebhookRoute = harness.loadModule("app/api/razorpay/webhook/route.ts");
     const plansRoute = harness.loadModule("app/api/billing/plans/route.ts");
     const discoverRoute = harness.loadModule("app/api/leads/discover/route.ts");
     const sequencesRoute = harness.loadModule("app/api/sequences/route.ts");
@@ -658,6 +674,10 @@ test("end-to-end team invite consent lifecycle & strict 403 route guards", async
       ["GET /api/leads/automation", () => automationRoute.GET(buildReq("https://www.webglut.me/api/leads/automation", "GET", { token: "tok-rep" }))],
       ["GET /api/wallet/initialize", () => walletInitRoute.GET(buildReq("https://www.webglut.me/api/wallet/initialize", "GET", { token: "tok-rep" }))],
       ["POST /api/wallet/initialize", () => walletInitRoute.POST(buildReq("https://www.webglut.me/api/wallet/initialize", "POST", { token: "tok-rep" }))],
+      ["POST /api/wallet/coupon", () => walletCouponRoute.POST(buildReq("https://www.webglut.me/api/wallet/coupon", "POST", { token: "tok-rep", body: { code: "LEAD100" } }))],
+      ["GET /api/wallet/invoice", () => walletInvoiceRoute.GET(buildReq("https://www.webglut.me/api/wallet/invoice?txId=x", "GET", { token: "tok-rep" }))],
+      ["GET /api/wallet/referral", () => walletReferralRoute.GET(buildReq("https://www.webglut.me/api/wallet/referral", "GET", { token: "tok-rep" }))],
+      ["POST /api/razorpay/verify", () => razorpayVerifyRoute.POST(buildReq("https://www.webglut.me/api/razorpay/verify", "POST", { token: "tok-rep", body: { razorpay_order_id: "o1", razorpay_payment_id: "p1", razorpay_signature: "a".repeat(64) } }))],
       ["GET /api/billing/plans", () => plansRoute.GET(buildReq("https://www.webglut.me/api/billing/plans", "GET", { token: "tok-rep" }))],
       ["GET /api/leads/discover", () => discoverRoute.GET(buildReq("https://www.webglut.me/api/leads/discover", "GET", { token: "tok-rep" }))],
       ["GET /api/sequences", () => sequencesRoute.GET(buildReq("https://www.webglut.me/api/sequences", "GET", { token: "tok-rep" }))],
@@ -700,6 +720,87 @@ test("end-to-end team invite consent lifecycle & strict 403 route guards", async
     ).json();
     assert.equal(postRevokeStatus.workspace.role, "owner");
     assert.equal(postRevokeStatus.workspace.isSubAccount, false);
+
+    // Razorpay webhook signature + plan upgrade parity + idempotency + bad JSON check
+    const origWhSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    process.env.RAZORPAY_WEBHOOK_SECRET = "whsec_live_audit_test_secret";
+    try {
+      const missingSigRes = await razorpayWebhookRoute.POST(
+        new NextRequest("https://www.webglut.me/api/razorpay/webhook", {
+          method: "POST",
+          body: "{}",
+        }),
+      );
+      assert.equal(missingSigRes.status, 401);
+
+      const badJsonBody = "{not-valid-json";
+      const badJsonSig = crypto
+        .createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET)
+        .update(badJsonBody)
+        .digest("hex");
+      const badJsonRes = await razorpayWebhookRoute.POST(
+        new NextRequest("https://www.webglut.me/api/razorpay/webhook", {
+          method: "POST",
+          headers: { "x-razorpay-signature": badJsonSig },
+          body: badJsonBody,
+        }),
+      );
+      assert.equal(badJsonRes.status, 400);
+
+      const planCol = fakeMongo.getCollection("wallet_orders");
+      await planCol.insertOne({
+        _id: "order_plan_wh_1",
+        uid: "uid-owner",
+        status: "created",
+        topUpPaise: 99900,
+        discountPaise: 0,
+        bonusPaise: 0,
+        payableAmountPaise: 99900,
+      });
+      const planBody = JSON.stringify({
+        event: "payment.captured",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_plan_wh_1",
+              order_id: "order_plan_wh_1",
+              amount: 99900,
+              currency: "INR",
+              status: "captured",
+              notes: { firebaseUid: "uid-owner", purpose: "plan_upgrade", planId: "starter" },
+            },
+          },
+        },
+      });
+      const planSig = crypto
+        .createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET)
+        .update(planBody)
+        .digest("hex");
+      const planWhRes = await razorpayWebhookRoute.POST(
+        new NextRequest("https://www.webglut.me/api/razorpay/webhook", {
+          method: "POST",
+          headers: { "x-razorpay-signature": planSig, "content-type": "application/json" },
+          body: planBody,
+        }),
+      );
+      assert.equal(planWhRes.status, 200);
+      assert.equal((await planWhRes.json()).credited, true);
+      const savedPlan = await fakeMongo.getCollection("workspace_plans").findOne({ _id: "uid-owner" });
+      assert.equal(savedPlan?.planId, "starter");
+
+      const replayPlanRes = await razorpayWebhookRoute.POST(
+        new NextRequest("https://www.webglut.me/api/razorpay/webhook", {
+          method: "POST",
+          headers: { "x-razorpay-signature": planSig, "content-type": "application/json" },
+          body: planBody,
+        }),
+      );
+      assert.equal(replayPlanRes.status, 200);
+      assert.equal((await replayPlanRes.json()).credited, false);
+    } finally {
+      if (origWhSecret !== undefined) process.env.RAZORPAY_WEBHOOK_SECRET = origWhSecret;
+      else delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    }
 
     // Create a fresh invite and backdate its expiry to test 410 Gone
     await teamRoute.POST(

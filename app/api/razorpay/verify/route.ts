@@ -12,6 +12,7 @@ import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-cli
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { activateWorkspacePlan } from "../../../../lib/plans-store";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
 import { isTimeoutError, runWithTimeout } from "../../../../lib/timeout";
 import { withSpan } from "../../../../lib/telemetry";
@@ -22,6 +23,8 @@ async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner"], "verify workspace payments");
     let durableRate: { allowed: boolean; retryAfter: number };
     try {
       durableRate = await enforceFirestoreRateLimit(db, `payment-verify:${user.uid}`, 30, 60 * 60 * 1000);

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { resolveApiError } from "../../../../lib/api-errors";
+import { activateWorkspacePlan } from "../../../../lib/plans-store";
 import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
@@ -46,7 +47,7 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json({ error: "Invalid webhook signature." }, { status: 401 });
     }
 
-    const payload = JSON.parse(rawBody) as {
+    let payload: {
       event?: string;
       payload?: {
         payment?: {
@@ -61,6 +62,11 @@ async function handlePost(request: NextRequest) {
         };
       };
     };
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+    }
 
     if (payload.event !== "payment.captured" && payload.event !== "order.paid") {
       return NextResponse.json({ ok: true, ignored: true });
@@ -97,6 +103,18 @@ async function handlePost(request: NextRequest) {
 
     if (result.credited) {
       await settleReferralOnFirstTopup(db, uid).catch(() => undefined);
+      if (
+        payment?.notes?.purpose === "plan_upgrade" &&
+        typeof payment?.notes?.planId === "string"
+      ) {
+        await activateWorkspacePlan({
+          db,
+          userId: uid,
+          planId: payment.notes.planId,
+          orderId,
+          paymentId,
+        }).catch(() => undefined);
+      }
     }
     invalidateCachePrefix("admin:");
 
