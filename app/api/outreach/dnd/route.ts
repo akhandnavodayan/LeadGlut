@@ -57,7 +57,8 @@ async function handlePost(request: NextRequest) {
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
     const ownerUid = workspace.workspaceOwnerUid;
-    let { phone, email, instagram, leadId, reason } = parsed.data;
+    const { leadId, reason } = parsed.data;
+    let { phone, email, instagram } = parsed.data;
 
     if (leadId) {
       const ownership = await checkLeadOwnershipWithFallback(db, ownerUid, leadId);
