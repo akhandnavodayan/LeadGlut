@@ -105,7 +105,7 @@ async function sendSingleEmailLead(params: {
   try {
     const token = createUnsubscribeToken({ userId, email: recipient, leadId });
     if (token) {
-      const origin = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://webglut.me").replace(/\/+$/, "");
+      const origin = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://leadglut.in").replace(/\/+$/, "");
       unsubUrl = `${origin}/api/outreach/unsubscribe?token=${encodeURIComponent(token)}`;
     }
   } catch {

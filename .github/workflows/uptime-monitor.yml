@@ -15,6 +15,6 @@ jobs:
           node-version: "22"
       - name: Probe live endpoint externally (alerts after 2 consecutive failures)
         env:
-          UPTIME_TARGET_URL: ${{ vars.UPTIME_TARGET_URL || 'https://www.webglut.me/api/health/live' }}
+          UPTIME_TARGET_URL: ${{ vars.UPTIME_TARGET_URL || 'https://leadglut.in/api/health/live' }}
           UPTIME_ALERT_WEBHOOK_URL: ${{ secrets.UPTIME_ALERT_WEBHOOK_URL }}
         run: node scripts/external-uptime-probe.mjs

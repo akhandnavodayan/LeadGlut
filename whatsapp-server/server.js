@@ -101,7 +101,7 @@ const waLogger = createLogger("leadglut-whatsapp");
 const mongoUri = process.env.MONGODB_URI;
 const mongoDb = process.env.MONGODB_DB || "leadglut";
 const authPath = process.cwd();
-const allowedOrigins = (process.env.FRONTEND_ORIGINS || "https://www.webglut.me")
+const allowedOrigins = (process.env.FRONTEND_ORIGINS || "https://leadglut.in,https://www.leadglut.in")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);

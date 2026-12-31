@@ -36,7 +36,7 @@ export async function probeHealthOnce(url, fetchImpl = fetch, timeoutMs = 8000) 
 }
 
 export async function evaluateExternalUptime({
-  url = process.env.UPTIME_TARGET_URL || "https://www.webglut.me/api/health/live",
+  url = process.env.UPTIME_TARGET_URL || "https://leadglut.in/api/health/live",
   retryDelayMs = 15_000,
   threshold = 2,
   stateFile = null,

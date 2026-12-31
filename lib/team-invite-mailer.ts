@@ -29,7 +29,7 @@ export function resolvePublicAppOrigin(explicitBaseUrl?: string): string {
     explicitBaseUrl,
     process.env.APP_URL,
     process.env.NEXT_PUBLIC_APP_URL,
-    "https://www.webglut.me",
+    "https://leadglut.in",
   ];
   for (const raw of candidates) {
     if (typeof raw !== "string" || !raw.trim()) continue;
@@ -38,7 +38,7 @@ export function resolvePublicAppOrigin(explicitBaseUrl?: string): string {
       return cleaned.replace(/\/+$/, "");
     }
   }
-  return "https://www.webglut.me";
+  return "https://leadglut.in";
 }
 
 export function buildTeamInviteEmailContent(payload: TeamInviteEmailPayload): {

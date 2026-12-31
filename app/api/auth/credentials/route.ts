@@ -37,7 +37,7 @@ async function sendVerificationEmailBestEffort(auth: ReturnType<typeof adminServ
       8_000,
       "Verification link generation timed out.",
     );
-    const safeLink = escapeHtml(safeHttpUrl(verifyLink, { fallback: "https://www.webglut.me" }));
+    const safeLink = escapeHtml(safeHttpUrl(verifyLink, { fallback: (process.env.APP_URL || "https://leadglut.in").replace(/\/+$/, "") }));
     const transporter = nodemailer.createTransport({
       host: "smtp.zoho.in",
       port: 465,

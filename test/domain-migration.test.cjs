@@ -152,3 +152,19 @@ test("apply-leadglut-in-ssl.sh contains isolated certbot webroot flow and never 
   assert.equal((sslScript.match(/ipv6only=on/g) || []).length, 1);
   assert.doesNotMatch(sslScript, /leadglut-whatsapp/);
 });
+
+test("primary mail, audit, uptime, and CI defaults point to https://leadglut.in", () => {
+  const uptimeSrc = fs.readFileSync(path.join(__dirname, "../.github/workflows/uptime-monitor.yml"), "utf8");
+  const ciSrc = fs.readFileSync(path.join(__dirname, "../.github/workflows/ci.yml"), "utf8");
+  const probeSrc = fs.readFileSync(path.join(__dirname, "../scripts/external-uptime-probe.mjs"), "utf8");
+  const mailerSrc = fs.readFileSync(path.join(__dirname, "../lib/team-invite-mailer.ts"), "utf8");
+  const sendMailSrc = fs.readFileSync(path.join(__dirname, "../app/api/auth/send-mail/route.ts"), "utf8");
+  const layoutSrc = fs.readFileSync(path.join(__dirname, "../app/layout.tsx"), "utf8");
+
+  assert.match(uptimeSrc, /https:\/\/leadglut\.in\/api\/health\/live/);
+  assert.match(ciSrc, /NEXT_PUBLIC_SITE_URL:\s*"https:\/\/leadglut\.in"/);
+  assert.match(probeSrc, /https:\/\/leadglut\.in\/api\/health\/live/);
+  assert.match(mailerSrc, /https:\/\/leadglut\.in/);
+  assert.match(sendMailSrc, /https:\/\/leadglut\.in/);
+  assert.match(layoutSrc, /metadataBase:/);
+});

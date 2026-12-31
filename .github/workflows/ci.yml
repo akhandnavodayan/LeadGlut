@@ -55,7 +55,7 @@ jobs:
       - name: Production Next.js build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
-          NEXT_PUBLIC_SITE_URL: "https://www.webglut.me"
+          NEXT_PUBLIC_SITE_URL: "https://leadglut.in"
         run: npm run build
 
       - name: Secret scan (built bundles)

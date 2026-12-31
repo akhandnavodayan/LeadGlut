@@ -1000,7 +1000,7 @@ async function runOpenStreetMapProvider(db, job, leaseId, search, { fetchImpl = 
   nominatimUrl.searchParams.set("limit", "1");
 
   const geoRes = await fetchImpl(nominatimUrl.toString(), {
-    headers: { "User-Agent": "LeadGlutDiscovery/1.0 (https://webglut.in)" },
+    headers: { "User-Agent": "LeadGlutDiscovery/1.0 (https://leadglut.in)" },
     signal: AbortSignal.timeout(10000),
   });
   if (!geoRes.ok) {
@@ -1024,7 +1024,7 @@ async function runOpenStreetMapProvider(db, job, leaseId, search, { fetchImpl = 
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
-      "User-Agent": "LeadGlutDiscovery/1.0 (https://webglut.in)",
+      "User-Agent": "LeadGlutDiscovery/1.0 (https://leadglut.in)",
     },
     body: `data=${encodeURIComponent(overpassQuery)}`,
     signal: AbortSignal.timeout(12000),

@@ -5,7 +5,17 @@ import { ToastViewport } from "../components/ToastViewport";
 import { THEME_INIT_SCRIPT } from "../lib/theme-script";
 import "./globals.css";
 
+function resolveMetadataBase() {
+  const raw = process.env.APP_URL || process.env.NEXT_PUBLIC_SITE_URL || "https://leadglut.in";
+  try {
+    return new URL(raw);
+  } catch {
+    return new URL("https://leadglut.in");
+  }
+}
+
 export const metadata: Metadata = {
+  metadataBase: resolveMetadataBase(),
   title: "LeadGlut — Find your next customer",
   description: "Intent-led leads for ambitious teams.",
   manifest: "/manifest.webmanifest",

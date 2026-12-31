@@ -93,15 +93,16 @@ async function handlePost(request: NextRequest) {
       8000,
       "Authentication link generation timed out. Please try again later.",
     );
+    const fallbackOrigin = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://leadglut.in").replace(/\/+$/, "");
     const actionLink =
       type === "reset"
         ? firebaseLink.replace(
             "https://leadglut.firebaseapp.com/__/auth/action",
-            `${(process.env.APP_URL || "https://www.webglut.me").replace(/\/+$/, "")}/reset-password`,
+            `${fallbackOrigin}/reset-password`,
           )
         : firebaseLink;
 
-    const safeActionLink = escapeHtml(safeHttpUrl(actionLink, { fallback: "https://www.webglut.me" }));
+    const safeActionLink = escapeHtml(safeHttpUrl(actionLink, { fallback: fallbackOrigin }));
     const isReset = type === "reset";
     const subject = isReset
       ? "🔐 Reset your LeadGlut password"
