@@ -43,6 +43,7 @@ import { pushAppToast } from "../components/ToastViewport";
 import { LandingPage } from "../components/pages/LandingPage";
 import { SmartLink } from "../components/SmartLink";
 import { useDialogEscapeAndFocus } from "../components/useDialogEscapeAndFocus";
+import { isChunkLoadError, refreshPoisonedChunkAndReload } from "../lib/chunk-recovery";
 import type {
   DashboardMaintenanceSettings,
   InitialWorkspaceState,
@@ -179,16 +180,33 @@ export default function Home() {
 
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.get("auth") !== "signin") return;
-
-    setAuthMode("signin");
-    setAuthOpen(true);
-    url.searchParams.delete("auth");
+    let mutated = false;
+    if (url.searchParams.has("_cr")) {
+      url.searchParams.delete("_cr");
+      mutated = true;
+    }
+    if (url.searchParams.get("auth") === "signin") {
+      setAuthMode("signin");
+      setAuthOpen(true);
+      url.searchParams.delete("auth");
+      mutated = true;
+    }
+    if (!mutated) return;
     window.history.replaceState(
       window.history.state,
       "",
       `${url.pathname}${url.search}${url.hash}`,
     );
+  }, []);
+
+  useEffect(() => {
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (isChunkLoadError(event.reason)) {
+        void refreshPoisonedChunkAndReload(event.reason, { throttleMs: 15_000 });
+      }
+    };
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    return () => window.removeEventListener("unhandledrejection", onUnhandledRejection);
   }, []);
 
   useEffect(() => {

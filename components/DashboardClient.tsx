@@ -147,6 +147,7 @@ import {
 } from "../components/BrandGlyphs";
 import { registerPushNotifications } from "../lib/push-notifications";
 import { sendCustomAuthEmail } from "../lib/custom-auth-email";
+import { isChunkLoadError, refreshPoisonedChunkAndReload } from "../lib/chunk-recovery";
 
 const LeadCrmModal = dynamic(
   () => import("../components/dashboard/LeadCrmModal").then((m) => m.LeadCrmModal),
@@ -2008,8 +2009,17 @@ export default function DashboardClient({
         setCommandPaletteOpen((prev) => !prev);
       }
     };
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (isChunkLoadError(event.reason)) {
+        void refreshPoisonedChunkAndReload(event.reason, { throttleMs: 15_000 });
+      }
+    };
     window.addEventListener("keydown", onGlobalKeyDown);
-    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    return () => {
+      window.removeEventListener("keydown", onGlobalKeyDown);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+    };
   }, []);
 
   // Clamp active tab & settings sub-tab immediately once workspace role resolves

@@ -1,6 +1,7 @@
 "use client";
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { isChunkLoadError, refreshPoisonedChunkAndReload } from "../lib/chunk-recovery";
 
 type SectionErrorBoundaryProps = {
   sectionName: string;
@@ -48,6 +49,10 @@ export class SectionErrorBoundary extends Component<
   }
 
   handleRetry = () => {
+    if (isChunkLoadError(this.state.errorMessage)) {
+      void refreshPoisonedChunkAndReload(this.state.errorMessage, { force: true });
+      return;
+    }
     this.setState({ hasError: false, errorMessage: "" });
     this.props.onRetry?.();
   };

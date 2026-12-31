@@ -61,7 +61,7 @@ export function buildDashboardUrlSearch(
   state: DashboardFilterState,
 ): string {
   const params = new URLSearchParams(currentSearch.startsWith("?") ? currentSearch.slice(1) : currentSearch);
-  const managedKeys = ["tab", "q", "filter", "category", "stage"];
+  const managedKeys = ["tab", "q", "filter", "category", "stage", "_cr"];
   for (const key of managedKeys) params.delete(key);
 
   const normalizedTab = normalizeDashboardTab(state.tab);
