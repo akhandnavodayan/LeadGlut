@@ -21,18 +21,23 @@ test("isExplicitWhatsAppLogoutReason distinguishes phone logouts from transient 
 });
 
 test("runWithBoundedTimeout rejects and invokes cleanup when startup hangs", async () => {
-  let cleanedUp = false;
-  const neverResolves = new Promise(() => {});
-  await assert.rejects(
-    runWithBoundedTimeout(neverResolves, 25, "Custom init timeout", () => {
-      cleanedUp = true;
-    }),
-    (err) => err?.code === "WA_INIT_TIMEOUT" && err?.message === "Custom init timeout",
-  );
-  assert.equal(cleanedUp, true);
+  const keepAlive = setInterval(() => undefined, 250);
+  try {
+    let cleanedUp = false;
+    const neverResolves = new Promise(() => {});
+    await assert.rejects(
+      runWithBoundedTimeout(neverResolves, 25, "Custom init timeout", () => {
+        cleanedUp = true;
+      }),
+      (err) => err?.code === "WA_INIT_TIMEOUT" && err?.message === "Custom init timeout",
+    );
+    assert.equal(cleanedUp, true);
 
-  const fastResult = await runWithBoundedTimeout(Promise.resolve("ok"), 1000, "unused");
-  assert.equal(fastResult, "ok");
+    const fastResult = await runWithBoundedTimeout(Promise.resolve("ok"), 1000, "unused");
+    assert.equal(fastResult, "ok");
+  } finally {
+    clearInterval(keepAlive);
+  }
 });
 
 test("findStuckWhatsAppUids detects unscheduled startup/reconnecting runtimes past threshold", () => {
