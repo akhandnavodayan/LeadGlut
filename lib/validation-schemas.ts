@@ -35,6 +35,7 @@ import {
   DndActionSchema,
   LeadAuditSchema,
   LeadQuotePostSchema,
+  OutreachInboxPostSchema,
   AdminActionSchema,
   GenericObjectBodySchema,
 } from "./validation-schemas-core";
@@ -74,6 +75,7 @@ export {
   DndActionSchema,
   LeadAuditSchema,
   LeadQuotePostSchema,
+  OutreachInboxPostSchema,
   AdminActionSchema,
   GenericObjectBodySchema,
 };

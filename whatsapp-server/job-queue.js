@@ -66,7 +66,7 @@ async function releaseContactReservationMongo(mongoDb, job, now) {
   ).catch(() => undefined);
 }
 
-async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idempotencyKey, normalizeNumber, now = new Date() }) {
+async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idempotencyKey, normalizeNumber, reply = false, now = new Date() }) {
   const jobsCol = mongoDb.collection("whatsapp_send_jobs");
   const walletCol = mongoDb.collection("wallet_accounts");
   const savedCol = mongoDb.collection("saved_leads");
@@ -115,7 +115,7 @@ async function enqueueWhatsAppJobMongo(mongoDb, { userId, leadId, message, idemp
     err.code = "CONTACT_OPTED_OUT";
     throw err;
   }
-  if (ownedLead.contactedAt || ownedLead.contactStatus === "sent") {
+  if (!reply && (ownedLead.contactedAt || ownedLead.contactStatus === "sent")) {
     const err = new Error("This lead has already been contacted.");
     err.status = 409;
     throw err;

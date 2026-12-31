@@ -140,6 +140,7 @@ async function sendSingleEmailLead(params: {
     provider: "smtp",
     messageId: result.messageId ? String(result.messageId) : null,
     subject,
+    text,
     savedFields: updateFields,
     now,
   });

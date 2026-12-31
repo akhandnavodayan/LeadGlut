@@ -5,7 +5,7 @@ import { invalidateCachePrefix } from "./ttl-cache";
 
 type FirestoreDb = ReturnType<typeof adminServices>["db"];
 
-export type OutreachChannel = "email" | "sms" | "whatsapp" | "instagram";
+export type OutreachChannel = "email" | "sms" | "whatsapp" | "instagram" | "call";
 
 function ownsLeadRecord(lead: Record<string, unknown> | null | undefined, uid: string) {
   if (!lead) return false;
@@ -94,6 +94,8 @@ export async function recordOutreachEvent(
     messageId?: string | null;
     jobId?: string | null;
     subject?: string | null;
+    text?: string | null;
+    outcome?: string | null;
     error?: string | null;
     savedFields?: Record<string, unknown>;
     now?: Date;
@@ -130,6 +132,8 @@ export async function recordOutreachEvent(
           messageId: params.messageId || null,
           jobId: params.jobId || null,
           subject: params.subject || null,
+          text: params.text ? String(params.text).slice(0, 600) : null,
+          outcome: params.outcome || null,
           error: params.error || null,
           sentAt: now,
           createdAt: now,

@@ -249,6 +249,7 @@ async function dispatchSingleSmsLead(params: {
       recipient,
       provider: "google_messages",
       jobId: workerResult.jobId || null,
+      text,
       savedFields: {
         smsStatus: workerResult.status || "queued",
         smsProvider: "google_messages",

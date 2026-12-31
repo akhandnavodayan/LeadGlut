@@ -143,6 +143,10 @@ const LeadAuditQuoteModal = dynamic(
   () => import("../components/dashboard/LeadAuditQuoteModal").then((m) => m.LeadAuditQuoteModal),
   { ssr: false },
 );
+const LeadInboxModal = dynamic(
+  () => import("../components/dashboard/LeadInboxModal").then((m) => m.LeadInboxModal),
+  { ssr: false },
+);
 const OutreachQueueModal = dynamic(
   () => import("../components/dashboard/OutreachQueueModal").then((m) => m.OutreachQueueModal),
   { ssr: false },
@@ -743,6 +747,7 @@ export default function DashboardClient({
   const [savedPageSize, setSavedPageSize] = useState(25);
   const [crmModalLead, setCrmModalLead] = useState<Lead | null>(null);
   const [auditQuoteLead, setAuditQuoteLead] = useState<Lead | null>(null);
+  const [inboxModalLead, setInboxModalLead] = useState<Lead | null>(null);
   const [crmSaving, setCrmSaving] = useState(false);
   const [crmConflict, setCrmConflict] = useState<CrmConflictState | null>(null);
   const [isOffline, setIsOffline] = useState(() => isBrowserOffline());
@@ -8733,6 +8738,13 @@ export default function DashboardClient({
                               <div className="lead-reply-snippet">
                                 <MessageCircle size={12} />{" "}
                                 <strong>Reply:</strong> &ldquo;{lead.lastReplyText}&rdquo;
+                                <button
+                                  type="button"
+                                  className="variable-chip-btn"
+                                  onClick={() => setInboxModalLead(lead)}
+                                >
+                                  Open Inbox →
+                                </button>
                               </div>
                             )}
                             {lead.crmNotes && (
@@ -9026,6 +9038,16 @@ export default function DashboardClient({
                                     }}
                                   >
                                     <Globe size={13} strokeWidth={1.8} /> Website Audit & UPI Quote
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenLeadMenuId(null);
+                                      setInboxModalLead(lead);
+                                    }}
+                                  >
+                                    <MessageSquare size={13} strokeWidth={1.8} /> 2-Way Inbox & Call Log
                                   </button>
                                   <button
                                     type="button"
@@ -11766,6 +11788,296 @@ export default function DashboardClient({
                       type="button"
                       role="tab"
                       aria-selected={phonePopupTab === "login"}
+                      className={`phone-popup-tab${phonePopupTab === "login" ? " active" : ""}`}
+                      onClick={() => {
+                        setPhonePopupTab("login");
+                        setPhoneVerificationError("");
+                        setPhonePopupLoginError("");
+                      }}
+                    >
+                      Log in
+                    </button>
+                  </div>
+                  </div>
+
+                  {phonePopupTab === "verify" ? (
+                    <>
+                      <span className="modal-kicker">
+                        {phoneOtpSent ? "Step 2 of 2 · SMS OTP" : "One-time mobile check · ₹10 Bonus"}
+                      </span>
+                      <h2 id="phone-verify-modal-title">
+                        {phoneOtpSent
+                          ? "Enter 6-digit OTP"
+                          : "Verify your mobile number"}
+                      </h2>
+                      <p className="phone-popup-subtitle">
+                        {phoneOtpSent
+                          ? `Enter the 6-digit SMS code sent to ${formatPhoneForDisplay(phoneOtpSentTo || phoneInput)}.`
+                          : "Verify your +91 mobile number now to unlock wallet recharges and qualify for the ₹10 first-recharge bonus, or skip for later."}
+                      </p>
+
+                      {!phoneOtpSent ? (
+                        <form className="phone-popup-form" onSubmit={sendPhoneOtp}>
+                          <div className="phone-input-field">
+                            <span className="phone-prefix-chip" aria-hidden="true">
+                              {phoneInput.trim().startsWith("+") ? "IN" : "+91"}
+                            </span>
+                            <input
+                              autoFocus
+                              className="macos-input phone-number-input"
+                              aria-label="Indian mobile number"
+                              autoComplete="tel"
+                              inputMode="tel"
+                              placeholder="98765 43210"
+                              required
+                              type="tel"
+                              value={phoneInput}
+                              onChange={(event) => {
+                                setPhoneInput(event.target.value);
+                                if (phoneVerificationError) setPhoneVerificationError("");
+                              }}
+                            />
+                          </div>
+                          {phoneVerificationError && (
+                            <p className="auth-error phone-card-error" role="alert">
+                              {phoneVerificationError}
+                            </p>
+                          )}
+                          <button
+                            type="submit"
+                            className="primary-button full"
+                            disabled={phoneVerificationLoading}
+                          >
+                            {phoneVerificationLoading ? "Sending OTP..." : "Send OTP"}{" "}
+                            {!phoneVerificationLoading && <span>→</span>}
+                          </button>
+                        </form>
+                      ) : (
+                        <form className="phone-popup-form" onSubmit={verifyPhoneOtp}>
+                          <input
+                            autoFocus
+                            className="macos-input phone-otp-input"
+                            aria-label="6-digit OTP verification code"
+                            autoComplete="one-time-code"
+                            inputMode="numeric"
+                            maxLength={6}
+                            pattern="[0-9]{6}"
+                            placeholder="Enter 6-digit OTP"
+                            required
+                            type="text"
+                            value={phoneOtp}
+                            onChange={(event) => {
+                              setPhoneOtp(normalizeOtpCode(event.target.value));
+                              if (phoneVerificationError) setPhoneVerificationError("");
+                            }}
+                          />
+                          {phoneVerificationMessage && !phoneVerificationError && (
+                            <p className="phone-otp-success" role="status">
+                              {phoneVerificationMessage}
+                            </p>
+                          )}
+                          {phoneVerificationError && (
+                            <p className="auth-error phone-card-error" role="alert">
+                              {phoneVerificationError}
+                            </p>
+                          )}
+                          <button
+                            type="submit"
+                            className="primary-button full"
+                            disabled={phoneVerificationLoading || !isValidOtpCode(phoneOtp)}
+                          >
+                            {phoneVerificationLoading ? "Verifying..." : "Verify phone"}{" "}
+                            {!phoneVerificationLoading && <span>✓</span>}
+                          </button>
+                          <div className="phone-otp-meta">
+                            <button
+                              type="button"
+                              className="phone-link-action"
+                              disabled={phoneVerificationLoading || phoneResendCooldown > 0}
+                              onClick={() => void sendPhoneOtp()}
+                            >
+                              {phoneResendCooldown > 0
+                                ? `Resend OTP in ${phoneResendCooldown}s`
+                                : "Resend OTP"}
+                            </button>
+                            <span className="phone-meta-dot" aria-hidden="true">
+                              ·
+                            </span>
+                            <button
+                              type="button"
+                              className="phone-link-action"
+                              disabled={phoneVerificationLoading}
+                              onClick={resetPhoneOtpFlow}
+                            >
+                              Change number
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      <div className="phone-popup-footer">
+                        <button
+                          type="button"
+                          className="phone-popup-skip"
+                          disabled={phoneVerificationLoading}
+                          onClick={dismissPhonePopup}
+                        >
+                          Skip for now
+                        </button>
+                        <button
+                          type="button"
+                          className="phone-link-action"
+                          disabled={phoneVerificationLoading}
+                          onClick={() => {
+                            setPhonePopupTab("login");
+                            setPhoneVerificationError("");
+                            setPhonePopupLoginError("");
+                          }}
+                        >
+                          Already verified? Log in →
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <span className="modal-kicker">Switch or sign in</span>
+                      <h2 id="phone-verify-modal-title">Log in to LeadGlut</h2>
+                      <p className="phone-popup-subtitle">
+                        {phonePopupLoginMethod === "phone"
+                          ? "Sign in with a +91 number already linked to an existing LeadGlut account."
+                          : "Use Email, Google, Facebook, or switch directly to Phone OTP login."}
+                      </p>
+
+                      {phonePopupLoginMethod === "account" ? (
+                        <form
+                          className="phone-popup-form"
+                          onSubmit={loginFromPhonePopupWithEmail}
+                        >
+                          <label>
+                            Email address
+                            <input
+                              required
+                              type="email"
+                              value={phonePopupEmail}
+                              onChange={(event) => setPhonePopupEmail(event.target.value)}
+                              placeholder="you@company.com"
+                            />
+                          </label>
+                          <label>
+                            Password
+                            <PasswordInput
+                              required
+                              minLength={6}
+                              value={phonePopupPassword}
+                              onChange={(event) => setPhonePopupPassword(event.target.value)}
+                              placeholder="••••••••"
+                            />
+                          </label>
+                          {phonePopupLoginError && (
+                            <p className="auth-error phone-card-error" role="alert">
+                              {phonePopupLoginError}
+                            </p>
+                          )}
+                          {phonePopupLoginMessage && (
+                            <p className="phone-otp-success" role="status">
+                              {phonePopupLoginMessage}
+                            </p>
+                          )}
+                          <button
+                            type="submit"
+                            className="primary-button full"
+                            disabled={phonePopupLoginLoading}
+                          >
+                            {phonePopupLoginLoading ? "Signing in..." : "Log in"}{" "}
+                            {!phonePopupLoginLoading && <span>→</span>}
+                          </button>
+                          <div className="auth-divider">
+                            <span>or</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="google-button"
+                            disabled={phonePopupLoginLoading}
+                            onClick={() =>
+                              void loginFromPhonePopupWithSocial(
+                                new GoogleAuthProvider(),
+                                "Google",
+                              )
+                            }
+                          >
+                            <span className="google-mark">G</span>Continue with Google
+                          </button>
+                          <button
+                            type="button"
+                            className="facebook-button"
+                            disabled={phonePopupLoginLoading}
+                            onClick={() => {
+                              const provider = new FacebookAuthProvider();
+                              provider.addScope("email");
+                              return void loginFromPhonePopupWithSocial(
+                                provider,
+                                "Facebook",
+                              );
+                            }}
+                          >
+                            <span className="facebook-mark">f</span>Continue with Facebook
+                          </button>
+                          <button
+                            type="button"
+                            className="google-button"
+                            disabled={phonePopupLoginLoading}
+                            onClick={() => void loginFromPhonePopupWithPasskey()}
+                          >
+                            Sign in with Passkey
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button phone-popup-method-toggle"
+                            disabled={phonePopupLoginLoading}
+                            onClick={() => {
+                              setPhonePopupLoginMethod("phone");
+                              setPhonePopupLoginError("");
+                              setPhonePopupLoginMessage("");
+                            }}
+                          >
+                            Sign in with verified mobile OTP →
+                          </button>
+                        </form>
+                      ) : !phonePopupLoginOtpSent ? (
+                        <form
+                          className="phone-popup-form"
+                          onSubmit={sendPopupLoginPhoneOtp}
+                        >
+                          <div className="phone-input-field">
+                            <span className="phone-prefix-chip" aria-hidden="true">
+                              {phonePopupLoginPhone.trim().startsWith("+") ? "IN" : "+91"}
+                            </span>
+                            <input
+                              autoFocus
+                              className="macos-input phone-number-input"
+                              aria-label="Linked Indian mobile number"
+                              autoComplete="tel"
+                              inputMode="tel"
+                              placeholder="98765 43210"
+                              required
+                              type="tel"
+                              value={phonePopupLoginPhone}
+                              onChange={(event) => {
+                                setPhonePopupLoginPhone(event.target.value);
+                                if (phonePopupLoginError) setPhonePopupLoginError("");
+                              }}
+                            />
+                          </div>
+                          {phonePopupLoginError && (
+                            <p className="auth-error phone-card-error" role="alert">
+                              {phonePopupLoginError}
+                            </p>
+                          )}
+                          <button
+                            type="submit"
+                            className="primary-button full"
+                            disabled={phonePopupLoginLoading}
+                          >
                             {phonePopupLoginLoading ? "Sending OTP..." : "Send login OTP"}{" "}
                             {!phonePopupLoginLoading && <span>→</span>}
                           </button>
@@ -11952,6 +12264,19 @@ export default function DashboardClient({
                 if (!auditQuoteLead?.id) return;
                 setSavedLeads((cur) =>
                   cur.map((item) => (item?.id === auditQuoteLead.id ? { ...item, ...patch } : item)),
+                );
+              }}
+            />
+            <LeadInboxModal
+              key={inboxModalLead?.id || "closed-inbox"}
+              lead={inboxModalLead}
+              getToken={async () => (await auth.currentUser?.getIdToken()) ?? null}
+              onClose={() => setInboxModalLead(null)}
+              onNotify={(msg) => showToast(msg)}
+              onUpdated={(patch) => {
+                if (!inboxModalLead?.id) return;
+                setSavedLeads((cur) =>
+                  cur.map((item) => (item?.id === inboxModalLead.id ? { ...item, ...patch } : item)),
                 );
               }}
             />

@@ -97,8 +97,9 @@ async function enqueueWhatsAppLead(params: {
   leadId: string;
   message: string;
   idempotencyKey: string;
+  reply?: boolean;
 }): Promise<WorkerWhatsAppResponse> {
-  const { db, userId, url, apiKey, leadId, message, idempotencyKey } = params;
+  const { db, userId, url, apiKey, leadId, message, idempotencyKey, reply = false } = params;
   const result = await serviceRequest(`${url}/api/whatsapp/send`, apiKey, {
     method: "POST",
     body: JSON.stringify({
@@ -106,6 +107,7 @@ async function enqueueWhatsAppLead(params: {
       leadId,
       message,
       idempotencyKey,
+      ...(reply ? { reply: true } : {}),
     }),
   });
   await recordOutreachEvent(db, {
@@ -115,6 +117,7 @@ async function enqueueWhatsAppLead(params: {
     status: result.status || "queued",
     provider: "whatsapp-web",
     jobId: result.jobId || null,
+    text: message,
     savedFields: {
       contactStatus: result.status || "queued",
       contactJobId: result.jobId || null,
@@ -247,6 +250,7 @@ async function handlePost(request: NextRequest) {
       message?: string;
       leadId?: string;
       idempotencyKey?: string;
+      reply?: boolean;
       items?: unknown;
     };
     const workspace = await resolveWorkspaceForUser(db, user);
@@ -489,6 +493,7 @@ async function handlePost(request: NextRequest) {
       leadId: cleanLeadId,
       message: body.message.trim(),
       idempotencyKey: body.idempotencyKey,
+      reply: Boolean(body.reply),
     });
     return NextResponse.json(result, { status: 202 });
     } finally {

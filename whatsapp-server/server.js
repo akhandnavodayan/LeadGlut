@@ -1138,7 +1138,7 @@ app.post("/api/whatsapp/send", async (request, response) => {
     return response.status(401).json({ error: "Unauthorized." });
   }
 
-  const { userId, leadId, message, idempotencyKey } = request.body || {};
+  const { userId, leadId, message, idempotencyKey, reply } = request.body || {};
   if (
     typeof userId !== "string" ||
     !userId ||
@@ -1164,6 +1164,7 @@ app.post("/api/whatsapp/send", async (request, response) => {
         message,
         idempotencyKey,
         normalizeNumber,
+        reply: Boolean(reply),
       });
       scheduleNextWhatsAppPoll(200);
       return response.status(202).json(result);
@@ -1201,7 +1202,7 @@ app.post("/api/whatsapp/send", async (request, response) => {
       }
 
       const saved = savedSnapshot.data() || {};
-      if (saved.contactedAt || saved.contactStatus === "sent") {
+      if (!reply && (saved.contactedAt || saved.contactStatus === "sent")) {
         throw httpError("This lead has already been contacted.", 409, false);
       }
       if (saved.contactStatus === "uncertain") {

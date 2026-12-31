@@ -188,6 +188,14 @@ export declare const LeadQuotePostSchema: z.ZodType<{
   notes?: string;
   validDays?: number;
 }>;
+export declare const OutreachInboxPostSchema: z.ZodType<{
+  action: "mark_read" | "log_call";
+  leadId: string;
+  outcome?: string;
+  notes?: string;
+  followUpAt?: string | null;
+  crmStage?: string;
+}>;
 export declare const OutreachPitchSchema: z.ZodType<{
   leadId?: string;
   channel?: "whatsapp" | "sms" | "email";
