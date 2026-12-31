@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { BrandMark } from "../../../components/BrandGlyphs";
 import { adminServices } from "../../../lib/firebase-admin";
 import { getQuoteByToken } from "../../../lib/quotes-store";
 
@@ -138,6 +140,35 @@ export default async function PublicQuotePage({
             )}
           </section>
         )}
+        <div
+          style={{
+            marginTop: 22,
+            paddingTop: 12,
+            borderTop: "1px dashed #e2e8f0",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 10,
+            fontSize: 12,
+            color: "#64748b",
+          }}
+        >
+          <Link
+            href="/?ref=quote"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+              color: "#0f172a",
+              fontWeight: 600,
+              textDecoration: "none",
+            }}
+          >
+            <BrandMark size={20} />
+            <span>Powered by LeadGlut · Find &amp; close B2B leads from ₹1</span>
+          </Link>
+        </div>
       </article>
     </main>
   );

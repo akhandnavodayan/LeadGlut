@@ -138,7 +138,10 @@ async function handlePost(request: NextRequest) {
             subject,
             text: `Hello,\n\n${actionDescription}\n\nIf the button isn't available, open this email in an HTML-capable email client. ${ignoreDescription}`,
             html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 30px; border: 1px solid #eaeaea; border-radius: 12px; background-color: #ffffff;">
-  <h2 style="color: #000000; font-size: 24px; font-weight: 800; margin: 0 0 20px; letter-spacing: -0.5px;">LeadGlut</h2>
+  <div style="margin: 0 0 20px;">
+    <img src="https://leadglut.in/icon.svg" alt="LeadGlut" width="28" height="28" style="display:inline-block;vertical-align:middle;border-radius:7px;margin-right:8px;" />
+    <span style="color: #0f172a; font-size: 20px; font-weight: 800; letter-spacing: -0.5px; vertical-align: middle;">leadglut</span>
+  </div>
   <p style="color: #333333; font-size: 16px; line-height: 1.6; margin: 0 0 24px;">Hello,<br><br>${actionDescription}</p>
   <a href="${safeActionLink}" style="display: inline-block; background-color: #1a1a1a; color: #ffffff; padding: 14px 28px; text-decoration: none; font-size: 15px; font-weight: 600; border-radius: 8px; margin-bottom: 24px;">${buttonLabel}</a>
   <p style="color: #666666; font-size: 14px; line-height: 1.5; margin: 0;">${ignoreDescription}</p>

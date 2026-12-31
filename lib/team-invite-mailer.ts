@@ -97,6 +97,10 @@ export function buildTeamInviteEmailContent(payload: TeamInviteEmailPayload): {
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #d9e4dc;border-radius:14px;overflow:hidden;">
       <tr>
         <td style="padding:24px 28px;border-bottom:1px solid #ebf1ed;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
+            <img src="https://leadglut.in/icon.svg" alt="LeadGlut" width="24" height="24" style="display:inline-block;vertical-align:middle;border-radius:6px;" />
+            <span style="font-size:15px;font-weight:700;color:#0f172a;letter-spacing:-0.02em;vertical-align:middle;">leadglut</span>
+          </div>
           <span style="display:inline-block;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#1b6b3a;background:#e8f6ec;padding:4px 10px;border-radius:999px;">Team Seat Invitation</span>
           <h1 style="margin:12px 0 6px;font-size:20px;line-height:1.3;color:#111a14;">Join ${safeWorkspace}</h1>
           <p style="margin:0;font-size:14px;line-height:1.5;color:#4a5a50;">

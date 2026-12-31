@@ -26,19 +26,49 @@ export function renderSocialCardImage() {
           <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
             <div
               style={{
-                width: "48px",
-                height: "48px",
+                width: "52px",
+                height: "52px",
                 borderRadius: "14px",
-                background: "#bbef75",
-                color: "#121c16",
+                background: "#0f172a",
+                border: "1px solid rgba(255, 255, 255, 0.16)",
                 display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: "28px",
-                fontWeight: 800,
+                position: "relative",
               }}
             >
-              L
+              <div
+                style={{
+                  position: "absolute",
+                  left: "15px",
+                  top: "14px",
+                  width: "7px",
+                  height: "24px",
+                  background: "#ffffff",
+                  display: "flex",
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  left: "15px",
+                  top: "32px",
+                  width: "22px",
+                  height: "6px",
+                  background: "#ffffff",
+                  display: "flex",
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  left: "31px",
+                  top: "13px",
+                  width: "8px",
+                  height: "8px",
+                  borderRadius: "999px",
+                  background: "#22c55e",
+                  display: "flex",
+                }}
+              />
             </div>
             <span style={{ fontSize: "30px", fontWeight: 700, letterSpacing: "-0.03em" }}>
               leadglut

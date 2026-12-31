@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { confirmPasswordReset } from "firebase/auth";
 import { PasswordInput } from "../../components/PasswordInput";
+import { BrandMark } from "../../components/BrandGlyphs";
 import { auth } from "../../lib/firebase";
 import styles from "./page.module.css";
 
@@ -68,7 +69,7 @@ function ResetPasswordForm() {
     <main className={styles.page}>
       <section className={styles.card} aria-labelledby="reset-title">
         <Link className={styles.brand} href="/" aria-label="LeadGlut home">
-          <span className={styles.brandMark}>L</span>
+          <BrandMark size={30} />
           <span>LeadGlut</span>
         </Link>
 
@@ -172,7 +173,7 @@ export default function ResetPasswordPage() {
         <main className={styles.page}>
           <section className={styles.card} aria-label="Loading password reset">
             <div className={styles.brand}>
-              <span className={styles.brandMark}>L</span>
+              <BrandMark size={30} />
               <span>LeadGlut</span>
             </div>
             <p className={styles.description}>Loading secure password reset…</p>

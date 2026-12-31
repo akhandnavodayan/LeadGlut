@@ -36,9 +36,19 @@ export function middleware(request: NextRequest) {
 
     const response = NextResponse.next();
     response.headers.set("x-request-id", requestId);
+    const isCanonicalPublicPage =
+      pathname === "/" ||
+      pathname === "/our-story" ||
+      pathname === "/contact" ||
+      pathname === "/privacy" ||
+      pathname === "/leads" ||
+      pathname.startsWith("/leads/") ||
+      pathname === "/tools" ||
+      pathname.startsWith("/tools/") ||
+      pathname.startsWith("/solutions/");
     if (isStagingEnvironmentOrHost(host)) {
       response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    } else if (pathname === "/" || pathname === "/our-story" || pathname === "/contact" || pathname === "/privacy") {
+    } else if (isCanonicalPublicPage) {
       response.headers.set("Link", `<${canonicalUrlForPath(pathname)}>; rel="canonical"`);
     }
     return response;
@@ -78,6 +88,11 @@ export const config = {
     "/our-story",
     "/contact",
     "/privacy",
+    "/leads",
+    "/leads/:path*",
+    "/tools",
+    "/tools/:path*",
+    "/solutions/:path*",
     "/sitemap.xml",
     "/llms.txt",
     "/llms-full.txt",

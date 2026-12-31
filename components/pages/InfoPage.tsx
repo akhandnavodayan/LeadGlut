@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { BrandMark } from "../BrandGlyphs";
 import { SmartLink } from "../SmartLink";
 
 type InfoPageProps = {
@@ -13,11 +14,13 @@ export function InfoPage({ eyebrow, title, intro, children }: InfoPageProps) {
     <main className="info-page">
       <header className="info-nav">
         <SmartLink className="logo" href="/" aria-label="LeadGlut home">
-          <span className="logo-mark">L</span>
+          <BrandMark size={28} />
           <span>leadglut</span>
         </SmartLink>
         <nav className="info-nav-actions" aria-label="Primary navigation">
-          <SmartLink className="info-back" href="/">Back to home</SmartLink>
+          <SmartLink className="info-back" href="/leads">Find leads</SmartLink>
+          <SmartLink className="info-back" href="/tools">Free tools</SmartLink>
+          <SmartLink className="info-back" href="/">Home</SmartLink>
           <SmartLink className="nav-cta" href="/?signup=1">Get started <span>→</span></SmartLink>
         </nav>
       </header>
@@ -34,6 +37,8 @@ export function InfoPage({ eyebrow, title, intro, children }: InfoPageProps) {
         <span>© 2026 LeadGlut by Webglut</span>
         <nav aria-label="Footer navigation">
           <SmartLink href="/">Home</SmartLink>
+          <SmartLink href="/leads">Lead Directory</SmartLink>
+          <SmartLink href="/tools">Free Tools</SmartLink>
           <SmartLink href="/our-story">Our story</SmartLink>
           <SmartLink href="/contact">Contact</SmartLink>
           <SmartLink href="/privacy">Privacy</SmartLink>

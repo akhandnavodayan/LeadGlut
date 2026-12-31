@@ -930,6 +930,43 @@ export default function DashboardClient({
   const [finderMode, setFinderMode] = useState<"manual" | "auto">("manual");
   const [discoveryCategory, setDiscoveryCategory] = useState("");
   const [discoveryCity, setDiscoveryCity] = useState("");
+  const pendingFinderPrefillRef = useRef(false);
+  useEffect(() => {
+    try {
+      const searchParams = new URLSearchParams(window.location.search);
+      const urlNiche = (searchParams.get("niche") || "").trim();
+      const urlCity = (searchParams.get("city") || "").trim();
+      const rawStored = window.localStorage.getItem("leadglut-discovery-prefill");
+      let storedCategory = "";
+      let storedLocation = "";
+      if (rawStored) {
+        const parsed = JSON.parse(rawStored) as { category?: string; location?: string };
+        storedCategory = (parsed?.category || "").trim();
+        storedLocation = (parsed?.location || "").trim();
+        window.localStorage.removeItem("leadglut-discovery-prefill");
+      }
+      const nextCategory = urlNiche || storedCategory;
+      const nextCity = urlCity || storedLocation;
+      if (nextCategory || nextCity) {
+        if (nextCategory) setDiscoveryCategory(nextCategory);
+        if (nextCity) setDiscoveryCity(nextCity);
+        pendingFinderPrefillRef.current = true;
+      }
+    } catch {
+      // Optional onboarding prefill only
+    }
+  }, []);
+  useEffect(() => {
+    if (!workspaceResolved || !pendingFinderPrefillRef.current) return;
+    pendingFinderPrefillRef.current = false;
+    const urlFilters = parseDashboardUrlFilters(window.location.search);
+    if (urlFilters.tab) return;
+    const candidate = clampTabForWorkspace("Find leads", workspaceContext, "Saved leads");
+    if (candidate.tab === "Find leads") {
+      setActiveNav("Find leads");
+      window.localStorage.setItem("leadglut-active-nav", "Find leads");
+    }
+  }, [workspaceResolved, workspaceContext]);
   const [discoveryLimit, setDiscoveryLimit] = useState(20);
   const [discoveryJob, setDiscoveryJob] = useState<DiscoveryJob | null>(null);
   const [discoveryStarting, setDiscoveryStarting] = useState<

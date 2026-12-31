@@ -36,7 +36,8 @@ import {
   sanitizeUiError,
 } from "../../lib/safe-fetch";
 import { ActionFeedback } from "../../components/ActionFeedback";
-import { Logo } from "../../components/BrandGlyphs";
+import { BrandMark, Logo } from "../../components/BrandGlyphs";
+import { ShareActions } from "../../components/seo/ShareActions";
 import { PasswordInput } from "../../components/PasswordInput";
 import { ThemeToggleButton } from "../../components/ThemeToggle";
 import { pushAppToast } from "../../components/ToastViewport";
@@ -99,7 +100,7 @@ const DashboardClient = dynamic(() => import("../../components/DashboardClient")
   loading: () => (
     <main className="auth-loading-screen">
       <div className="preloader-orbit">
-        <span className="preloader-core">L</span>
+        <span className="preloader-core"><BrandMark size={58} /></span>
         <i></i>
         <i></i>
         <i></i>
@@ -222,6 +223,26 @@ export function HomeClient({
     if (url.searchParams.has("_cr")) {
       url.searchParams.delete("_cr");
       mutated = true;
+    }
+    const intentNiche = (url.searchParams.get("niche") || "").trim();
+    const intentCity = (url.searchParams.get("city") || "").trim();
+    if (intentNiche || intentCity) {
+      try {
+        window.localStorage.setItem(
+          "leadglut-discovery-prefill",
+          JSON.stringify({ category: intentNiche, location: intentCity }),
+        );
+      } catch {
+        // Optional onboarding handoff only
+      }
+      if (url.searchParams.has("niche")) {
+        url.searchParams.delete("niche");
+        mutated = true;
+      }
+      if (url.searchParams.has("city")) {
+        url.searchParams.delete("city");
+        mutated = true;
+      }
     }
     if (url.searchParams.get("auth") === "signin") {
       setAuthMode("signin");
@@ -811,7 +832,7 @@ export function HomeClient({
     return (
       <main className="auth-loading-screen">
         <div className="preloader-orbit">
-          <span className="preloader-core">L</span>
+          <span className="preloader-core"><BrandMark size={58} /></span>
           <i></i>
           <i></i>
           <i></i>
@@ -832,7 +853,7 @@ export function HomeClient({
     return (
       <main className="auth-loading-screen">
         <div className="preloader-orbit">
-          <span className="preloader-core">L</span>
+          <span className="preloader-core"><BrandMark size={58} /></span>
         </div>
         <div className="preloader-brand">LeadGlut</div>
         <h1>We&apos;ll be back soon.</h1>
@@ -987,8 +1008,8 @@ export function HomeClient({
               <Logo />
               <div className="nav-links">
                 <a href="#how">How it works</a>
-                <a href="#features">Features</a>
-                <a href="#integrations">Integrations</a>
+                <SmartLink href="/leads">Lead Directory</SmartLink>
+                <SmartLink href="/tools">Free Tools</SmartLink>
                 <a href="#pricing">Pricing</a>
                 <a href="#faq">FAQ</a>
               </div>
@@ -1462,14 +1483,19 @@ export function HomeClient({
                 </a>
                 .
               </p>
+              <ShareActions
+                url="https://leadglut.in/"
+                title="LeadGlut — Verified Local Business Leads in India from ₹1"
+                text="Discover Google Maps business leads across India & automate WhatsApp/SMS outreach from ₹1/lead:"
+              />
             </div>
             <div className="footer-links">
               <div>
                 <strong>Product</strong>
-                <a href="#how">How it works</a>
-                <a href="#answers">Quick answers</a>
-                <a href="#pricing">Pricing</a>
-                <a href="#faq">FAQ</a>
+                <SmartLink href="/leads">100+ Lead Markets</SmartLink>
+                <SmartLink href="/tools">Free Growth Tools</SmartLink>
+                <SmartLink href="/solutions/google-maps-lead-finder-india">Maps Lead Finder</SmartLink>
+                <SmartLink href="/solutions/whatsapp-outreach-crm-india">WhatsApp CRM</SmartLink>
               </div>
               <div>
                 <strong>Company</strong>
@@ -1484,6 +1510,8 @@ export function HomeClient({
                   Create account
                 </button>
                 <button onClick={() => openAuth("signin")}>Sign in</button>
+                <a href="#pricing">Pricing (₹1/lead)</a>
+                <a href="#faq">FAQ</a>
               </div>
             </div>
             <div className="footer-bottom">

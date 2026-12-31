@@ -1,0 +1,47 @@
+{
+  "corePaths": [
+    { "path": "/", "changeFrequency": "weekly", "priority": 1.0 },
+    { "path": "/leads", "changeFrequency": "weekly", "priority": 0.9 },
+    { "path": "/tools", "changeFrequency": "weekly", "priority": 0.9 },
+    { "path": "/our-story", "changeFrequency": "monthly", "priority": 0.8 },
+    { "path": "/contact", "changeFrequency": "monthly", "priority": 0.7 },
+    { "path": "/privacy", "changeFrequency": "yearly", "priority": 0.5 }
+  ],
+  "toolSlugs": [
+    "whatsapp-link-generator",
+    "website-audit-checklist",
+    "outreach-templates",
+    "roi-calculator"
+  ],
+  "solutionSlugs": [
+    "google-maps-lead-finder-india",
+    "whatsapp-outreach-crm-india",
+    "local-businesses-without-website",
+    "sim-sms-cold-email-outreach",
+    "agency-team-telecaller-crm"
+  ],
+  "industrySlugs": [
+    "dentists",
+    "real-estate",
+    "restaurants",
+    "salons-spas",
+    "gyms-fitness",
+    "clinics-healthcare",
+    "coaching-institutes",
+    "interior-designers",
+    "home-services",
+    "ca-legal-firms"
+  ],
+  "citySlugs": [
+    "delhi-ncr",
+    "mumbai",
+    "bengaluru",
+    "hyderabad",
+    "pune",
+    "chennai",
+    "ahmedabad",
+    "jaipur",
+    "kolkata",
+    "chandigarh"
+  ]
+}

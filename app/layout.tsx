@@ -75,8 +75,11 @@ export const metadata: Metadata = {
     title: "LeadGlut",
   },
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    shortcut: "/icon.svg",
+    apple: "/apple-icon",
   },
 };
 

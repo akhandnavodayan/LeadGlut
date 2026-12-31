@@ -153,6 +153,11 @@ export function resolveSecondaryDomainRedirect(params: {
     pathname === "/our-story" ||
     pathname === "/contact" ||
     pathname === "/privacy" ||
+    pathname === "/leads" ||
+    pathname.startsWith("/leads/") ||
+    pathname === "/tools" ||
+    pathname.startsWith("/tools/") ||
+    pathname.startsWith("/solutions/") ||
     pathname === "/sitemap.xml" ||
     pathname === "/llms.txt" ||
     pathname === "/llms-full.txt";

@@ -8,6 +8,7 @@ import {
 } from "firebase/auth";
 import { auth, createGoogleAuthProvider, signInWithSocialPopup } from "../../lib/firebase";
 import { isPopupDismissedCode, mapSocialAuthError } from "../../lib/auth-error-copy";
+import { BrandMark } from "../../components/BrandGlyphs";
 import { ActionFeedback } from "../../components/ActionFeedback";
 import { ThemeToggleButton } from "../../components/ThemeToggle";
 import { pushAppToast } from "../../components/ToastViewport";
@@ -792,7 +793,7 @@ export default function AdminPage() {
         <ActionFeedback state={actionFeedback} />
         <div className="admin-login-card">
           <div className="logo">
-            <span className="logo-mark">L</span>
+            <BrandMark size={28} />
             <span>leadglut</span>
           </div>
           <p>Checking admin session...</p>
@@ -807,7 +808,7 @@ export default function AdminPage() {
         <ActionFeedback state={actionFeedback} />
         <div className="admin-login-card">
           <div className="logo">
-            <span className="logo-mark">L</span>
+            <BrandMark size={28} />
             <span>leadglut</span>
           </div>
           <span className="panel-kicker">Admin console</span>
@@ -869,7 +870,7 @@ export default function AdminPage() {
       <ActionFeedback state={actionFeedback} />
       <header className="admin-header">
         <div className="logo">
-          <span className="logo-mark">L</span>
+          <BrandMark size={28} />
           <span>
             leadglut <small>admin</small>
           </span>

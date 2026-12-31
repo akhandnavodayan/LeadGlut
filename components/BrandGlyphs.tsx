@@ -103,10 +103,27 @@ export function getTimeGreeting(hour = new Date().getHours()) {
   return "Good night";
 }
 
+export function BrandMark({ size = 28, className }: CustomIconProps) {
+  return (
+    <svg
+      className={className ? `brand-mark-svg ${className}` : "brand-mark-svg"}
+      width={size}
+      height={size}
+      viewBox="0 0 128 128"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect width="128" height="128" rx="28" fill="#0f172a" />
+      <path d="M36 34h18v44h38v16H36V34z" fill="#ffffff" />
+      <circle cx="86" cy="42" r="10" fill="#22c55e" />
+    </svg>
+  );
+}
+
 export function Logo() {
   return (
     <div className="logo" aria-label="LeadGlut home">
-      <span className="logo-mark">L</span>
+      <BrandMark size={28} />
       <span>leadglut</span>
     </div>
   );

@@ -149,9 +149,28 @@ test("middleware issues 301 canonical redirects on secondary public domains with
   const primaryRes = middleware(primaryReq);
   assert.equal(primaryRes.status, 200);
   assert.equal(primaryRes.headers.get("link"), '<https://leadglut.in/contact>; rel="canonical"');
+
+  const leadMarketRedirect = middleware(
+    new NextRequest("https://webglut.me/leads/dentists-in-mumbai", {
+      headers: { host: "webglut.me" },
+    }),
+  );
+  assert.equal(leadMarketRedirect.status, 301);
+  assert.equal(leadMarketRedirect.headers.get("location"), "https://leadglut.in/leads/dentists-in-mumbai");
+
+  const canonicalToolRes = middleware(
+    new NextRequest("https://leadglut.in/tools/roi-calculator", {
+      headers: { host: "leadglut.in" },
+    }),
+  );
+  assert.equal(canonicalToolRes.status, 200);
+  assert.equal(
+    canonicalToolRes.headers.get("link"),
+    '<https://leadglut.in/tools/roi-calculator>; rel="canonical"',
+  );
 });
 
-test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, and noindex private layouts exist with accurate content", async () => {
+test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, unified BrandMark, and growth routes match accurately", async () => {
   let hostHeader = "leadglut.in";
   const harness = createTsHarness({
     "next/headers": {
@@ -161,6 +180,29 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, and noindex private lay
     },
   });
   const sitemapMod = harness.loadModule("app/sitemap.ts");
+  const growthCatalog = harness.loadModule("lib/growth-catalog.ts");
+  const slugManifest = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "lib/growth-slugs.json"), "utf8"),
+  );
+
+  // Verify shared slug manifest matches TypeScript catalog 1-to-1 (so sitemap & IndexNow stay in sync)
+  assert.deepEqual(
+    growthCatalog.GROWTH_INDUSTRIES.map((i) => i.slug),
+    slugManifest.industrySlugs,
+  );
+  assert.deepEqual(
+    growthCatalog.GROWTH_CITIES.map((c) => c.slug),
+    slugManifest.citySlugs,
+  );
+  assert.deepEqual(
+    growthCatalog.SOLUTION_PAGES.map((s) => s.slug),
+    slugManifest.solutionSlugs,
+  );
+  assert.deepEqual(
+    growthCatalog.FREE_GROWTH_TOOLS.map((t) => t.slug),
+    slugManifest.toolSlugs,
+  );
+
   const prevStaging = process.env.IS_STAGING;
   const prevDb = process.env.MONGODB_DB;
   delete process.env.IS_STAGING;
@@ -169,12 +211,24 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, and noindex private lay
   try {
     const entries = await sitemapMod.default();
     const urls = entries.map((e) => e.url);
-    assert.deepEqual(urls, [
+    assert.equal(urls.length, 115);
+    for (const expectedUrl of [
       "https://leadglut.in/",
+      "https://leadglut.in/leads",
+      "https://leadglut.in/tools",
+      "https://leadglut.in/tools/whatsapp-link-generator",
+      "https://leadglut.in/tools/website-audit-checklist",
+      "https://leadglut.in/tools/outreach-templates",
+      "https://leadglut.in/tools/roi-calculator",
+      "https://leadglut.in/solutions/google-maps-lead-finder-india",
+      "https://leadglut.in/leads/dentists-in-mumbai",
+      "https://leadglut.in/leads/ca-legal-firms-in-chandigarh",
       "https://leadglut.in/our-story",
       "https://leadglut.in/contact",
       "https://leadglut.in/privacy",
-    ]);
+    ]) {
+      assert.ok(urls.includes(expectedUrl), `Missing sitemap URL: ${expectedUrl}`);
+    }
 
     process.env.IS_STAGING = "1";
     hostHeader = "staging.leadglut.in";
@@ -191,21 +245,45 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, and noindex private lay
   const llmsFull = fs.readFileSync(path.join(ROOT, "public/llms-full.txt"), "utf8");
   for (const txt of [llms, llmsFull]) {
     assert.match(txt, /LeadGlut/);
-    assert.match(txt, /https:\/\/leadglut\.in/);
-    assert.match(txt, /https:\/\/webglut\.in/);
+    assert.match(txt, /https:\/\/leadglut\.in\/tools/);
     assert.match(txt, /Akhand Pratap Singh/);
     assert.match(txt, /₹1/);
   }
 
+  // Verify unified BrandMark (exact icon.svg visual) across all shells and no stale logo-mark L boxes
+  const iconSvg = fs.readFileSync(path.join(ROOT, "public/icon.svg"), "utf8");
+  assert.match(iconSvg, /#0f172a/i);
+  assert.match(iconSvg, /#22c55e/i);
+  const brandGlyphsSrc = fs.readFileSync(path.join(ROOT, "components/BrandGlyphs.tsx"), "utf8");
+  assert.match(brandGlyphsSrc, /export function BrandMark/);
+  assert.match(brandGlyphsSrc, /#0f172a/i);
+  assert.match(brandGlyphsSrc, /#22c55e/i);
+
   for (const rel of [
+    "app/apple-icon.tsx",
     "app/opengraph-image.tsx",
     "app/twitter-image.tsx",
     "app/admin/layout.tsx",
     "app/reset-password/layout.tsx",
     "app/team/invite/layout.tsx",
+    "app/leads/page.tsx",
+    "app/leads/[slug]/page.tsx",
+    "app/solutions/[slug]/page.tsx",
+    "app/tools/page.tsx",
+    "app/tools/whatsapp-link-generator/page.tsx",
+    "app/tools/website-audit-checklist/page.tsx",
+    "app/tools/outreach-templates/page.tsx",
+    "app/tools/roi-calculator/page.tsx",
   ]) {
-    assert.ok(fs.existsSync(path.join(ROOT, rel)), `Missing expected SEO/security file: ${rel}`);
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), `Missing expected SEO/growth file: ${rel}`);
   }
+
+  const adminSrc = fs.readFileSync(path.join(ROOT, "app/admin/page.tsx"), "utf8");
+  const resetSrc = fs.readFileSync(path.join(ROOT, "app/reset-password/page.tsx"), "utf8");
+  assert.equal(adminSrc.includes('className="logo-mark"'), false);
+  assert.equal(resetSrc.includes('styles.brandMark'), false);
+  assert.match(adminSrc, /<BrandMark/);
+  assert.match(resetSrc, /<BrandMark/);
 
   // Ensure HomePage stays statically prerendered (no dynamic cookies() blocking <head> metadata / TTFB)
   // while HomeClient renders landing SSR when no client session hint exists.
@@ -215,6 +293,7 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, and noindex private lay
   assert.match(layoutSrc, /GOOGLE_SITE_VERIFICATION/);
   assert.match(layoutSrc, /BING_SITE_VERIFICATION/);
   assert.match(layoutSrc, /msvalidate\.01/);
+  assert.match(layoutSrc, /apple:\s*"\/apple-icon"/);
   assert.doesNotMatch(homePageSrc, /^"use client";/m);
   assert.doesNotMatch(homePageSrc, /cookies\(/);
   assert.match(homePageSrc, /buildHomeJsonLd/);
@@ -222,7 +301,7 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, and noindex private lay
   assert.match(homeClientSrc, /AEO_ANSWER_BLOCKS/);
   assert.match(homeClientSrc, /LANDING_FAQS/);
 
-  // Ensure IndexNow key file & submission helper match cleanly
+  // Ensure IndexNow key file & 115-URL submission helper match cleanly
   const indexNowKey = "1b78dd1c651042cc8c951bd5a5c84852";
   const indexNowFile = fs.readFileSync(path.join(ROOT, `public/${indexNowKey}.txt`), "utf8").trim();
   assert.equal(indexNowFile, indexNowKey);
@@ -238,7 +317,11 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, and noindex private lay
     },
   });
   assert.equal(pingRes.ok, true);
+  assert.equal(pingRes.submittedCount, 115);
   assert.equal(postedBody.host, "leadglut.in");
   assert.equal(postedBody.keyLocation, `https://leadglut.in/${indexNowKey}.txt`);
+  assert.equal(postedBody.urlList.length, 115);
   assert.ok(postedBody.urlList.includes("https://leadglut.in/"));
+  assert.ok(postedBody.urlList.includes("https://leadglut.in/leads/dentists-in-mumbai"));
+  assert.ok(postedBody.urlList.includes("https://leadglut.in/tools/whatsapp-link-generator"));
 });
