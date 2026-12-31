@@ -18,17 +18,15 @@ export function dedupeRequest<T>(
   const ttlMs = Math.max(0, Number(options?.ttlMs ?? 1200));
   const now = Date.now();
 
-  if (!options?.bypass) {
-    if (ttlMs > 0) {
-      const cached = shortCache.get(key) as CacheEntry<T> | undefined;
-      if (cached && now - cached.storedAtMs <= ttlMs) {
-        return Promise.resolve(cached.value);
-      }
+  if (!options?.bypass && ttlMs > 0) {
+    const cached = shortCache.get(key) as CacheEntry<T> | undefined;
+    if (cached && now - cached.storedAtMs <= ttlMs) {
+      return Promise.resolve(cached.value);
     }
-    const existing = inflightMap.get(key) as Promise<T> | undefined;
-    if (existing) {
-      return existing;
-    }
+  }
+  const existing = inflightMap.get(key) as Promise<T> | undefined;
+  if (existing) {
+    return existing;
   }
 
   const promise = Promise.resolve()

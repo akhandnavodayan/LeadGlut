@@ -265,6 +265,9 @@ test("POST /api/billing/plans create_plan_order returns clear non-leaky status c
           if (nextBehavior === "live_restricted") {
             throw { statusCode: 403, error: { code: "BAD_REQUEST_ERROR", description: "Live mode disabled until KYC approved" } };
           }
+          if (nextBehavior === "rate_limited") {
+            throw { statusCode: 429, error: { code: "RATE_LIMIT_EXCEEDED", description: "Too many requests" } };
+          }
           return { id: "order_plan_ok_1", amount: 100, currency: "INR" };
         },
       };
@@ -332,6 +335,18 @@ test("POST /api/billing/plans create_plan_order returns clear non-leaky status c
     assert.equal(liveRes.status, 403);
     assert.equal((await liveRes.json()).code, "RAZORPAY_LIVE_RESTRICTED");
 
+    nextBehavior = "rate_limited";
+    const gatewayLimitedRes = await plansRoute.POST(
+      new NextRequest("https://www.webglut.me/api/billing/plans", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json", origin: "https://www.webglut.me" },
+        body: JSON.stringify({ action: "create_plan_order", planId: "starter" }),
+      }),
+    );
+    assert.equal(gatewayLimitedRes.status, 429);
+    assert.equal((await gatewayLimitedRes.json()).code, "RAZORPAY_RATE_LIMITED");
+    assert.equal(gatewayLimitedRes.headers.get("retry-after"), "30");
+
     nextBehavior = "ok";
     const okRes = await plansRoute.POST(
       new NextRequest("https://www.webglut.me/api/billing/plans", {
@@ -345,6 +360,25 @@ test("POST /api/billing/plans create_plan_order returns clear non-leaky status c
     assert.equal(okBody.orderId, "order_plan_ok_1");
     assert.equal(okBody.amount, 100);
     assert.equal(okBody.payableAmount, 1);
+
+    const limitedHarness = createTsHarness({
+      "@/firebase-admin": { adminServices: () => ({ db, auth }) },
+      "razorpay": MockRazorpay,
+      "../../../../lib/rate-limit": {
+        enforceRateLimit: () => ({ allowed: false, retryAfter: 42 }),
+      },
+    });
+    const limitedPlansRoute = limitedHarness.loadModule("app/api/billing/plans/route.ts");
+    const limitedRes = await limitedPlansRoute.POST(
+      new NextRequest("https://www.webglut.me/api/billing/plans", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json", origin: "https://www.webglut.me" },
+        body: JSON.stringify({ action: "create_plan_order", planId: "starter" }),
+      }),
+    );
+    assert.equal(limitedRes.status, 429);
+    assert.equal((await limitedRes.json()).code, "BILLING_PLAN_RATE_LIMITED");
+    assert.equal(limitedRes.headers.get("retry-after"), "42");
   } finally {
     if (prevId !== undefined) process.env.RAZORPAY_KEY_ID = prevId;
     else delete process.env.RAZORPAY_KEY_ID;
@@ -363,13 +397,16 @@ test("billing plans and WhatsApp status use stable refs, dedupeRequest caching, 
 
   assert.match(panels, /dedupeRequest\(/);
   assert.match(panels, /billingPlansRateLimitedUntilMs/);
+  assert.match(panels, /Number\(res\.headers\.get\("retry-after"\)\)/);
   assert.match(panels, /const getTokenRef = useRef\(getToken\)/);
-  assert.match(panels, /const loadPlans = useCallback\(async \(bypass = false\) =>[\s\S]*\}, \[\]\);/);
+  assert.match(panels, /const loadPlans = useCallback\(async \(refreshAfterCheckout = false\) =>[\s\S]*\}, \[\]\);/);
 
   assert.match(dash, /getStableAuthToken/);
   assert.match(dash, /handleWorkspacePlanChange/);
-  assert.match(dash, /initialRestoreDone/);
+  assert.match(dash, /let restoreRequested = false/);
   assert.match(dash, /rateWaitSec/);
+  assert.match(dash, /const shouldRestore = !restoreRequested/);
+  assert.match(waApi, /shouldRetry:\s*\(error\)\s*=>[\s\S]*status\?: number[\s\S]*!== 429/);
 
   assert.match(waApi, /whatsappStatusRateLimitUntilMs/);
   assert.match(waApi, /dedupeRequest\(/);

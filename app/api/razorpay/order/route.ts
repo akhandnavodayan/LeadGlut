@@ -61,8 +61,14 @@ async function handlePost(request: NextRequest) {
     }
     if (!rate.allowed) {
       return NextResponse.json(
-        { error: "Payment order limit reached. Try again later." },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
+        {
+          error: "Payment order limit reached. Try again later.",
+          code: "PAYMENT_ORDER_RATE_LIMITED",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" },
+        },
       );
     }
     const normalizedCoupon = typeof couponCode === "string" ? couponCode.trim().toUpperCase() : "";
@@ -198,11 +204,22 @@ async function handlePost(request: NextRequest) {
       });
       return NextResponse.json(
         { error: mapped.message, code: mapped.code },
-        { status: mapped.status, headers: { "Cache-Control": "no-store" } },
+        {
+          status: mapped.status,
+          headers: {
+            "Cache-Control": "no-store",
+            ...(mapped.status === 429 ? { "Retry-After": "30" } : {}),
+          },
+        },
       );
     }
-    if (order.amount !== payableAmountPaise || order.currency !== "INR") {
-      throw new Error("Razorpay returned an order with an unexpected amount or currency.");
+    const gatewayAmountPaise = Number(order.amount);
+    if (!Number.isSafeInteger(gatewayAmountPaise) || gatewayAmountPaise !== payableAmountPaise || order.currency !== "INR") {
+      logger.error("razorpay.order_invalid_gateway_response", { keyMode });
+      return NextResponse.json(
+        { error: "Payment gateway returned an invalid order. Please try again.", code: "RAZORPAY_INVALID_ORDER_RESPONSE" },
+        { status: 502, headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     const couponIdResolved = typeof mongoCoupon?._id === "string"
@@ -226,7 +243,7 @@ async function handlePost(request: NextRequest) {
 
     return NextResponse.json({
       orderId: order.id,
-      amount: order.amount,
+      amount: gatewayAmountPaise,
       currency: order.currency,
       keyId,
       walletAmount: amount,

@@ -36,16 +36,16 @@ async function handlePost(request: NextRequest) {
     }
     if (!durableRate.allowed) {
       return NextResponse.json(
-        { error: "Payment verification rate limit reached." },
-        { status: 429, headers: { "Retry-After": String(durableRate.retryAfter) } },
+        { error: "Payment verification rate limit reached.", code: "PAYMENT_VERIFY_RATE_LIMITED" },
+        { status: 429, headers: { "Retry-After": String(durableRate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
     const rate = enforceRateLimit(`payment-verify:${user.uid}`, 30, 60 * 60 * 1000);
     if (!rate.allowed) {
       await recordSuspiciousActivity(db, user.uid, 5, "Repeated payment verification requests").catch(() => undefined);
       return NextResponse.json(
-        { error: "Payment verification rate limit reached." },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfter) } },
+        { error: "Payment verification rate limit reached.", code: "PAYMENT_VERIFY_RATE_LIMITED" },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
 
@@ -57,7 +57,10 @@ async function handlePost(request: NextRequest) {
     const secret = process.env.RAZORPAY_KEY_SECRET?.trim() || "";
     const keyId = process.env.RAZORPAY_KEY_ID?.trim() || "";
     if (!secret || !keyId) {
-      return NextResponse.json({ error: "Incomplete payment verification request.", code: "RAZORPAY_NOT_CONFIGURED" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Razorpay is not configured on the server.", code: "RAZORPAY_NOT_CONFIGURED" },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     const expected = crypto.createHmac("sha256", secret)
@@ -140,7 +143,13 @@ async function handlePost(request: NextRequest) {
       });
       return NextResponse.json(
         { error: mapped.message, code: mapped.code },
-        { status: mapped.status, headers: { "Cache-Control": "no-store" } },
+        {
+          status: mapped.status,
+          headers: {
+            "Cache-Control": "no-store",
+            ...(mapped.status === 429 ? { "Retry-After": "30" } : {}),
+          },
+        },
       );
     }
     const orderAmountPaise = Number(order.amount);

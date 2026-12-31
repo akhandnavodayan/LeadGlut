@@ -17,21 +17,24 @@ async function handlePost(request: NextRequest) {
     const rate = enforceRateLimit(`razorpay-webhook:${ip}`, 180, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
-        { error: "Too many webhook requests." },
+        { error: "Too many webhook requests.", code: "RAZORPAY_WEBHOOK_RATE_LIMITED" },
         { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
     const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim() || "";
     if (!webhookSecret) {
       return NextResponse.json(
-        { error: "Razorpay webhook secret is not configured." },
-        { status: 503 },
+        { error: "Razorpay webhook secret is not configured.", code: "RAZORPAY_WEBHOOK_NOT_CONFIGURED" },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
       );
     }
 
     const signature = request.headers.get("x-razorpay-signature")?.trim() || "";
     if (!/^[a-f\d]{64}$/i.test(signature)) {
-      return NextResponse.json({ error: "Invalid webhook signature." }, { status: 401 });
+      return NextResponse.json(
+        { error: "Invalid webhook signature.", code: "INVALID_WEBHOOK_SIGNATURE" },
+        { status: 401, headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     const rawBody = await request.text();
@@ -44,7 +47,10 @@ async function handlePost(request: NextRequest) {
       expectedDigest.length !== receivedDigest.length ||
       !crypto.timingSafeEqual(expectedDigest, receivedDigest)
     ) {
-      return NextResponse.json({ error: "Invalid webhook signature." }, { status: 401 });
+      return NextResponse.json(
+        { error: "Invalid webhook signature.", code: "INVALID_WEBHOOK_SIGNATURE" },
+        { status: 401, headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     let payload: {

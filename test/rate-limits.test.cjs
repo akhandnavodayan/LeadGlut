@@ -38,4 +38,11 @@ test("every 429 response across app/api sets a Retry-After header and covers pub
       );
     }
   }
+
+  const orderRoute = fs.readFileSync(path.join(apiDir, "razorpay/order/route.ts"), "utf8");
+  assert.match(orderRoute, /PAYMENT_ORDER_RATE_LIMITED/);
+  assert.match(orderRoute, /Retry-After/);
+  const plansRoute = fs.readFileSync(path.join(apiDir, "billing/plans/route.ts"), "utf8");
+  assert.match(plansRoute, /BILLING_PLANS_RATE_LIMITED/);
+  assert.match(plansRoute, /BILLING_PLAN_RATE_LIMITED/);
 });

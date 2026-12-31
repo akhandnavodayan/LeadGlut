@@ -1,6 +1,6 @@
 import { auth } from "./firebase";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "./safe-fetch";
-import { retryIdempotent } from "./retry";
+import { isRetryableTransientFailure, retryIdempotent } from "./retry";
 import { dedupeRequest } from "./request-dedupe";
 
 let whatsappStatusRateLimitUntilMs = 0;
@@ -76,6 +76,9 @@ export async function fetchWhatsAppStatus(
         maxAttempts: 3,
         baseMs: 300,
         maxDelayMs: 2500,
+        shouldRetry: (error) =>
+          (error as { status?: number })?.status !== 429 &&
+          isRetryableTransientFailure(error),
         fn: async (attempt) => {
           let res = await fetchWithTimeout(target, {
             cache: "no-store",

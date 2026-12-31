@@ -430,9 +430,9 @@ export function WorkspacePlansCard({
   onPlanChangeRef.current = onPlanChange;
   const lastSyncedPlanSigRef = useRef<string>("");
 
-  const loadPlans = useCallback(async (bypass = false) => {
+  const loadPlans = useCallback(async (refreshAfterCheckout = false) => {
     try {
-      if (!bypass && Date.now() < billingPlansRateLimitedUntilMs) return;
+      if (Date.now() < billingPlansRateLimitedUntilMs) return;
       const token = await getTokenRef.current();
       if (!token) return;
       const tokenScope = token.slice(-12);
@@ -444,14 +444,17 @@ export function WorkspacePlansCard({
             cache: "no-store",
           });
           if (res.status === 429) {
-            const retrySec = Math.max(10, Math.min(90, Number(res.headers.get("retry-after") || 30) || 30));
+            const retryAfter = Number(res.headers.get("retry-after"));
+            const retrySec = Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.ceil(retryAfter)
+              : 30;
             billingPlansRateLimitedUntilMs = Date.now() + retrySec * 1000;
             return { ok: false, status: 429, data: {} as Record<string, unknown> };
           }
           const data = await res.json().catch(() => ({}));
           return { ok: res.ok, status: res.status, data };
         },
-        { ttlMs: 30_000, bypass },
+        { ttlMs: 30_000, bypass: refreshAfterCheckout },
       );
       const { ok, data } = outcome;
       if (ok && Array.isArray(data.plans)) {
@@ -520,7 +523,6 @@ export function WorkspacePlansCard({
           keyId: data.keyId,
           planName: plan.name,
         });
-        invalidateDedupedRequests("wallet:billing-plans");
         await loadPlans(true);
       }
     } catch (err) {

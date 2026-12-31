@@ -36,7 +36,7 @@ async function handleGet(request: NextRequest) {
     const rate = enforceRateLimit(`plans-read:${user.uid}`, 90, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
-        { error: "Too many billing plan requests." },
+        { error: "Too many billing plan requests.", code: "BILLING_PLANS_RATE_LIMITED" },
         { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
@@ -73,7 +73,7 @@ async function handlePost(request: NextRequest) {
     const rate = enforceRateLimit(`plans-write:${user.uid}`, 20, 60 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
-        { error: "Plan checkout rate limit reached." },
+        { error: "Plan checkout rate limit reached.", code: "BILLING_PLAN_RATE_LIMITED" },
         { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
@@ -202,7 +202,21 @@ async function handlePost(request: NextRequest) {
       });
       return NextResponse.json(
         { error: mapped.message, code: mapped.code },
-        { status: mapped.status, headers: { "Cache-Control": "no-store" } },
+        {
+          status: mapped.status,
+          headers: {
+            "Cache-Control": "no-store",
+            ...(mapped.status === 429 ? { "Retry-After": "30" } : {}),
+          },
+        },
+      );
+    }
+    const gatewayAmountPaise = Number(order.amount);
+    if (!Number.isSafeInteger(gatewayAmountPaise) || gatewayAmountPaise !== payablePaise || order.currency !== "INR") {
+      logger.error("billing.plan_order_invalid_gateway_response", { planId: plan.id, keyMode });
+      return NextResponse.json(
+        { error: "Payment gateway returned an invalid plan order. Please try again.", code: "RAZORPAY_INVALID_ORDER_RESPONSE" },
+        { status: 502, headers: { "Cache-Control": "no-store" } },
       );
     }
 
@@ -223,7 +237,7 @@ async function handlePost(request: NextRequest) {
     return NextResponse.json(
       {
         orderId: order.id,
-        amount: order.amount,
+        amount: gatewayAmountPaise,
         currency: order.currency,
         keyId,
         planId: plan.id,

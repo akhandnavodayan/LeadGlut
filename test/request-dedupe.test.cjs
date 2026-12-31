@@ -32,3 +32,28 @@ test("concurrent callers requesting the same resource share one network call unt
   assert.equal(fetchCalls, 2);
   assert.deepEqual(freshRes, { count: 2 });
 });
+
+test("bypassing cached data still coalesces callers while a fresh request is in flight", async () => {
+  const modPath = path.join(__dirname, "../lib/request-dedupe.ts");
+  const { dedupeRequest, invalidateDedupedRequests } = await import(
+    pathToFileURL(modPath).href
+  );
+  const key = "ws:bypass-inflight";
+  invalidateDedupedRequests(key);
+  let fetchCalls = 0;
+  let release;
+  const loader = () => {
+    fetchCalls += 1;
+    return new Promise((resolve) => {
+      release = () => resolve(fetchCalls);
+    });
+  };
+
+  const first = dedupeRequest(key, loader, { ttlMs: 500, bypass: true });
+  const second = dedupeRequest(key, loader, { ttlMs: 500, bypass: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fetchCalls, 1);
+  release();
+  assert.deepEqual(await Promise.all([first, second]), [1, 1]);
+  invalidateDedupedRequests(key);
+});

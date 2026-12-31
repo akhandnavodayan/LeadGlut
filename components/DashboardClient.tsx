@@ -2425,13 +2425,15 @@ export default function DashboardClient({
   useEffect(() => {
     let active = true;
     let pollTimer = 0;
-    let initialRestoreDone = false;
+    let restoreRequested = false;
 
     const syncWhatsAppStatus = async () => {
       let nextDelay = 30_000;
       try {
         if (!auth.currentUser) return;
-        const data = await fetchWhatsAppStatus(initialRestoreDone ? {} : { restore: true });
+        const shouldRestore = !restoreRequested;
+        restoreRequested = true;
+        const data = await fetchWhatsAppStatus(shouldRestore ? { restore: true } : {});
         if (!active) return;
         const ready = data.state === "ready";
         const recovering =
@@ -2439,14 +2441,6 @@ export default function DashboardClient({
           data.state === "queued" ||
           data.state === "reconnecting" ||
           data.status === "connecting";
-        if (
-          ready ||
-          data.state === "qr" ||
-          data.state === "disconnected" ||
-          (!data.linked && !data.sessionExists)
-        ) {
-          initialRestoreDone = true;
-        }
         setWhatsappState(data.state || "disconnected");
         setWhatsappError(data.state === "queued" ? (data.message || data.error || "") : (data.error || ""));
         setWhatsappConnected(ready);
