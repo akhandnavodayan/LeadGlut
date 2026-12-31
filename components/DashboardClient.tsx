@@ -10709,12 +10709,7 @@ export default function DashboardClient({
                                 const segments = len > 0 ? Math.ceil(len / perSeg) : 0;
                                 return (
                                   <p
-                                    className="panel-note"
-                                    style={{
-                                      margin: "0",
-                                      fontSize: "11.5px",
-                                      color: len > 450 ? "#9a4c12" : "#64748b",
-                                    }}
+                                    className={`panel-note sms-char-note${len > 450 ? " warn" : ""}`}
                                   >
                                     {len} chars · ~{segments} {hasUnicodeSms ? "Unicode" : "standard"} SMS segment{segments === 1 ? "" : "s"}.
                                     {len > 450

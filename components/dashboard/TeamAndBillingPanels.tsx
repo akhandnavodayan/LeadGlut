@@ -150,7 +150,7 @@ export function TeamManagementCard({
                     : "Revoked";
             return (
               <div className="team-member-row" key={member.id}>
-                <div>
+                <div className="team-member-meta">
                   <div className="team-member-title-line">
                     <strong>{member.name || member.memberEmail}</strong>
                     <span className={`team-status-badge status-${member.status}`}>

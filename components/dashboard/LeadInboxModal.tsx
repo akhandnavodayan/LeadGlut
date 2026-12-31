@@ -187,36 +187,18 @@ export function LeadInboxModal({ lead, getToken, onClose, onUpdated, onNotify }:
 
         {error && <p className="auth-error">{error}</p>}
 
-        <div
-          style={{
-            marginTop: 12,
-            maxHeight: 230,
-            overflowY: "auto",
-            display: "grid",
-            gap: 8,
-            padding: 12,
-            borderRadius: 12,
-            border: "1px solid rgba(15,23,42,0.08)",
-            background: "rgba(15,23,42,0.02)",
-          }}
-        >
+        <div className="inbox-thread-box">
           {loading ? (
-            <p style={{ margin: 0, fontSize: 13, opacity: 0.7 }}>Loading conversation…</p>
+            <p className="inbox-thread-empty">Loading conversation…</p>
           ) : messages.length === 0 ? (
-            <p style={{ margin: 0, fontSize: 13, opacity: 0.7 }}>No outreach or replies logged yet for {lead.name}.</p>
+            <p className="inbox-thread-empty">No outreach or replies logged yet for {lead.name}.</p>
           ) : (
             messages.map((item) => (
               <div
                 key={item.id}
-                style={{
-                  padding: "8px 10px",
-                  borderRadius: 10,
-                  fontSize: 13,
-                  background: item.direction === "inbound" ? "#eef6ef" : item.direction === "call" ? "#fbf7f2" : "#ffffff",
-                  border: "1px solid rgba(15,23,42,0.08)",
-                }}
+                className={`inbox-msg-bubble ${item.direction === "inbound" ? "is-inbound" : item.direction === "call" ? "is-call" : "is-outbound"}`}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, opacity: 0.75, marginBottom: 3 }}>
+                <div className="inbox-msg-meta">
                   <strong>{item.direction === "inbound" ? "Client Reply" : item.direction === "call" ? "Call Log" : `Sent · ${item.channel.toUpperCase()}`}</strong>
                   <span>{new Date(item.timestamp).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
                 </div>
@@ -277,7 +259,7 @@ export function LeadInboxModal({ lead, getToken, onClose, onUpdated, onNotify }:
           </div>
         </div>
 
-        <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid rgba(15,23,42,0.08)", display: "grid", gap: 8 }}>
+        <div className="inbox-divider-top">
           <strong style={{ fontSize: 12.5 }}>Quick Call Outcome Logger ({lead.callCount || 0} logged)</strong>
           <input
             className="macos-input"

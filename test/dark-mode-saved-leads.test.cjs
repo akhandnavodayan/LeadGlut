@@ -21,9 +21,21 @@ function contrast(a, b) {
 
 test("Dark mode covers Saved leads, sidebar, cards, modals & landing with cohesive contrast and subtle borders", () => {
   const css = fs.readFileSync(path.join(__dirname, "../app/globals.css"), "utf8");
+  const inboxSrc = fs.readFileSync(
+    path.join(__dirname, "../components/dashboard/LeadInboxModal.tsx"),
+    "utf8",
+  );
+  const dashSrc = fs.readFileSync(
+    path.join(__dirname, "../components/DashboardClient.tsx"),
+    "utf8",
+  );
+  const teamSrc = fs.readFileSync(
+    path.join(__dirname, "../components/dashboard/TeamAndBillingPanels.tsx"),
+    "utf8",
+  );
 
   // Palette tokens match sage-slate dark theme & remove bright white outlines
-  assert.match(css, /\[data-theme="dark"\]\s*\{[\s\S]*#0b1110[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.14\)/);
+  assert.match(css, /\[data-theme="dark"\]\s*\{[\s\S]*#0b1110[\s\S]*--border-subtle:\s*rgba\(226,\s*239,\s*233,\s*0\.14\)/);
   assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.macos-sidebar\s*\{[\s\S]*#121b18/);
   assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.workspace-switcher small[\s\S]*#b7c9c1/);
   assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.user-row\.sidebar-user-card[\s\S]*#16221e/);
@@ -36,12 +48,33 @@ test("Dark mode covers Saved leads, sidebar, cards, modals & landing with cohesi
   assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.lead-more-popover/);
   assert.match(css, /\[data-theme="dark"\]\s+\.auth-modal,[\s\S]*#121b18/);
 
-  // Header utilities, sidebar footer, filter pills & secondary/disabled buttons meet WCAG AA
+  // 3rd-pass full-app dark mode checks: Find leads Run Summary, Overview Delivery/Follow-ups, Search frame, Outreach Default Footer, Team Seats, Wallet Phone Card, Inbox bubbles
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.finder-summary-box,[\s\S]*\.finder-summary-rows[\s\S]*#131f1b[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.14\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.channel-perf-box\s*\{[\s\S]*#15221d[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.14\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.followup-due-row\s*\{[\s\S]*#15221d[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.14\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.saved-lead-search\s*\{[\s\S]*#131f1b[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.16\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.required-attribution\s*\{[\s\S]*#182620[\s\S]*rgba\(250,\s*204,\s*21,\s*0\.25\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.outreach-subnav\s*\{[\s\S]*#121b18/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.team-member-row\s*\{[\s\S]*#15221d/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.wallet-card\.macos-card\.phone-verification-card/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.inbox-msg-bubble/);
+
+  // Inline white background regression checks across components
+  assert.doesNotMatch(inboxSrc, /background:\s*item\.direction|#eef6ef|#ffffff/);
+  assert.doesNotMatch(dashSrc, /color:\s*len\s*>\s*450\s*\?/);
+  assert.match(teamSrc, /className="team-member-meta"/);
+
+  // Header utilities, sidebar footer, filter pills, Run Summary, Outreach Delivery & Default Footer meet WCAG AA
   assert.ok(contrast("#e2ebe7", "#13201b") >= 11.0, "Header utility controls must have crisp contrast");
   assert.ok(contrast("#b7c9c1", "#16221e") >= 8.0, "Workspace subtitle & sign-out label must not look dull");
   assert.ok(contrast("#cbd5e1", "#16221e") >= 9.0, "Inactive filter pills must be crisp against #16221e");
   assert.ok(contrast("#cbd5e1", "#182621") >= 9.0, "Lead card secondary/disabled buttons must be legible against #182621");
   assert.ok(contrast("#fbcfe8", "#1f2229") >= 10.0, "Social handle pill must have crisp contrast");
+  assert.ok(contrast("#f1f5f9", "#131f1b") >= 12.0, "Run Summary & Search input text must exceed AAA contrast");
+  assert.ok(contrast("#9fb3aa", "#131f1b") >= 7.0, "Run Summary labels must exceed AA contrast");
+  assert.ok(contrast("#f8fafc", "#15221d") >= 12.0, "Outreach Delivery counts must exceed AAA contrast");
+  assert.ok(contrast("#9fb3aa", "#15221d") >= 6.5, "Outreach Delivery subtext must exceed AA contrast");
+  assert.ok(contrast("#fde68a", "#182620") >= 9.0, "Default Footer notice accent must have crisp contrast");
   assert.ok(contrast("#f1f5f9", "#121b18") >= 12.0, "Primary text must exceed AAA contrast");
   assert.ok(contrast("#cbd5e1", "#121b18") >= 9.0, "Secondary metadata text must be crisp");
   assert.ok(contrast("#94a3b8", "#121b18") >= 5.0, "Muted counters must meet AA (>=4.5:1)");
