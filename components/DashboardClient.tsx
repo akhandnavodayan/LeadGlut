@@ -7133,13 +7133,13 @@ export default function DashboardClient({
                   Settings
                 </button>
               )}
-              <button className="user-row" onClick={requestSignOut}>
+              <button className="user-row sidebar-user-card" onClick={requestSignOut}>
                 <span className="avatar dark">
                   {renderProfileAvatar(17)}
                 </span>
                 <span>
                   <strong>{userName}</strong>
-                  <small>Sign out</small>
+                  <small className="sidebar-signout-label">Sign out</small>
                 </span>
                 <ArrowUpRight size={14} strokeWidth={1.7} aria-hidden="true" />
               </button>
@@ -7266,7 +7266,7 @@ export default function DashboardClient({
                 </button>
                 <button
                   type="button"
-                  className="macos-control queue-pill-btn"
+                  className="macos-control queue-pill-btn header-util-btn"
                   aria-label="Open Outreach Queue Monitor"
                   title="Monitor & pause queued WhatsApp / SMS / Instagram tasks"
                   onClick={() => {
@@ -7285,16 +7285,16 @@ export default function DashboardClient({
                 </button>
                 <button
                   type="button"
-                  className="macos-control queue-pill-btn has-tooltip"
+                  className="macos-control queue-pill-btn header-util-btn header-search-cmd-btn has-tooltip"
                   aria-label="Open command menu (Cmd+K or Ctrl+K)"
                   data-tooltip="Quick actions (⌘K / Ctrl+K)"
                   onClick={() => setCommandPaletteOpen(true)}
                 >
                   <span>Search ⌘K</span>
                 </button>
-                <ThemeToggleButton className="icon-button macos-control has-tooltip" />
+                <ThemeToggleButton className="icon-button macos-control header-util-btn has-tooltip" />
                 <button
-                  className="icon-button macos-control has-tooltip"
+                  className="icon-button macos-control header-util-btn has-tooltip"
                   aria-label="Contact and support"
                   data-tooltip="Support"
                   title="Contact and support"
@@ -7303,7 +7303,7 @@ export default function DashboardClient({
                   <ContactGlyph size={15} />
                 </button>
                 <button
-                  className="icon-button macos-control has-tooltip"
+                  className="icon-button macos-control header-util-btn has-tooltip"
                   aria-label="Enable notifications"
                   data-tooltip="Notifications"
                   title="Enable notifications"
@@ -7312,7 +7312,7 @@ export default function DashboardClient({
                   <NotificationGlyph size={15} />
                 </button>
                 <button
-                  className="icon-button macos-control has-tooltip"
+                  className="icon-button macos-control header-util-btn has-tooltip"
                   aria-label="Search leads"
                   data-tooltip="Find leads"
                   title="Search leads"
@@ -7321,7 +7321,7 @@ export default function DashboardClient({
                   <SearchGlyph size={15} />
                 </button>
                 <button
-                  className="avatar macos-control profile-avatar-button has-tooltip"
+                  className="avatar macos-control profile-avatar-button header-util-btn has-tooltip"
                   aria-label="Open profile settings"
                   data-tooltip="Profile & security"
                   title="Open profile settings"
@@ -8432,7 +8432,7 @@ export default function DashboardClient({
                                   </span>
                                 )}
                                 {igDisplay && (
-                                  <span className="saved-inline-contact ig" title={igDisplay}>
+                                  <span className="saved-inline-contact ig saved-handle-badge" title={igDisplay}>
                                     <InstagramGlyph size={11.5} />
                                     {igDisplay}
                                   </span>
@@ -9265,7 +9265,7 @@ export default function DashboardClient({
                                 </span>
                               )}
                               {igDisplay && (
-                                <span className="saved-inline-contact ig" title={igDisplay}>
+                                <span className="saved-inline-contact ig saved-handle-badge" title={igDisplay}>
                                   <InstagramGlyph size={11.5} />
                                   {igDisplay}
                                 </span>

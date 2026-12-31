@@ -4574,7 +4574,12 @@ input[type=radio]{
   text-overflow:ellipsis;
   white-space:nowrap;
 }
-.saved-inline-contact.ig{
+.saved-inline-contact.ig,
+.saved-inline-contact.saved-handle-badge{
+  padding:2px 8px;
+  border-radius:999px;
+  border:1px solid rgba(193,53,132,.2);
+  background:rgba(193,53,132,.07);
   color:#8f245b;
 }
 .saved-lead-details .lead-crm-note-preview{
@@ -7766,7 +7771,14 @@ summary:focus-visible,
   box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35) !important;
 }
 
-[data-theme="dark"] .dashboard-page.macos-window .workspace-switcher,
+[data-theme="dark"] .dashboard-page.macos-window .macos-sidebar .workspace-switcher,
+[data-theme="dark"] .dashboard-page.macos-window .workspace-switcher {
+  background: #16221e !important;
+  border: 1px solid rgba(226, 239, 233, 0.16) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32) !important;
+  color: #f1f5f9 !important;
+}
+
 [data-theme="dark"] .dashboard-page.macos-window .macos-header {
   background: #121b18 !important;
   border-color: rgba(226, 239, 233, 0.14) !important;
@@ -7774,8 +7786,22 @@ summary:focus-visible,
   color: #f1f5f9 !important;
 }
 
+[data-theme="dark"] .dashboard-page.macos-window .macos-sidebar .workspace-switcher .avatar {
+  background: #1d3229 !important;
+  border: 1px solid rgba(74, 222, 128, 0.3) !important;
+  color: #bbf7d0 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .workspace-switcher strong {
+  color: #f1f5f9 !important;
+}
+
 [data-theme="dark"] .dashboard-page.macos-window .workspace-switcher small,
-[data-theme="dark"] .dashboard-page.macos-window .user-row small,
+[data-theme="dark"] .dashboard-page.macos-window .workspace-switcher .chevron {
+  color: #b7c9c1 !important;
+  opacity: 1 !important;
+}
+
 [data-theme="dark"] .dashboard-page.macos-window .eyebrow,
 [data-theme="dark"] .dashboard-page .panel-kicker,
 [data-theme="dark"] .dashboard-page .modal-kicker {
@@ -7786,9 +7812,17 @@ summary:focus-visible,
   color: #cbd5e1 !important;
 }
 
+[data-theme="dark"] .dashboard-page.macos-window .macos-nav-item .nav-icon {
+  color: #9bb3a8 !important;
+}
+
 [data-theme="dark"] .dashboard-page.macos-window .macos-nav-item:hover {
   background: rgba(226, 239, 233, 0.07) !important;
   box-shadow: none !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .macos-nav-item:hover .nav-icon {
   color: #f1f5f9 !important;
 }
 
@@ -7799,12 +7833,51 @@ summary:focus-visible,
   box-shadow: none !important;
 }
 
-[data-theme="dark"] .dashboard-page.macos-window .user-row {
+[data-theme="dark"] .dashboard-page.macos-window .macos-nav-item.active .nav-icon {
+  color: #86efac !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .macos-sidebar .sidebar-bottom {
+  background: transparent !important;
+  border-top: 1px solid rgba(226, 239, 233, 0.14) !important;
+  padding-top: 12px !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .macos-sidebar .user-row,
+[data-theme="dark"] .dashboard-page.macos-window .user-row.sidebar-user-card {
+  background: #16221e !important;
+  border: 1px solid rgba(226, 239, 233, 0.16) !important;
+  border-radius: 12px !important;
+  padding: 10px !important;
+  margin-top: 8px !important;
   color: #f1f5f9 !important;
 }
 
-[data-theme="dark"] .dashboard-page.macos-window .user-row:hover {
-  background: rgba(226, 239, 233, 0.06) !important;
+[data-theme="dark"] .dashboard-page.macos-window .macos-sidebar .user-row:hover,
+[data-theme="dark"] .dashboard-page.macos-window .user-row.sidebar-user-card:hover {
+  background: #1c2c26 !important;
+  border-color: rgba(226, 239, 233, 0.28) !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .macos-sidebar .user-row strong {
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .macos-sidebar .user-row small,
+[data-theme="dark"] .dashboard-page.macos-window .user-row .sidebar-signout-label {
+  color: #b7c9c1 !important;
+  opacity: 1 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .macos-sidebar .user-row svg {
+  color: #cbd5e1 !important;
+  opacity: 1 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .macos-sidebar .user-row .avatar.dark {
+  background: #1f362b !important;
+  border: 1px solid rgba(74, 222, 128, 0.34) !important;
+  color: #bbf7d0 !important;
 }
 
 [data-theme="dark"] .dashboard-page.macos-window .macos-card,
@@ -7868,25 +7941,71 @@ summary:focus-visible,
   box-shadow: none !important;
 }
 
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .queue-pill-btn.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .header-util-btn.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .icon-button.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .theme-toggle-btn.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .profile-avatar-button.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .whatsapp-connect.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .instagram-connect.macos-control:not(.instagram-connected),
 [data-theme="dark"] .dashboard-page.macos-window .icon-button.macos-control,
 [data-theme="dark"] .dashboard-page.macos-window .avatar.macos-control,
 [data-theme="dark"] .dashboard-page.macos-window .whatsapp-connect.macos-control,
-[data-theme="dark"] .dashboard-page.macos-window .instagram-connect.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .instagram-connect.macos-control:not(.instagram-connected),
 [data-theme="dark"] .dashboard-page.macos-window .finder-actions .button-secondary.macos-control,
 [data-theme="dark"] .dashboard-page.macos-window .instagram-follow-button.macos-control,
 [data-theme="dark"] .dashboard-page.macos-window .auto-toggle.macos-control.enabled,
-[data-theme="dark"] .dashboard-page.macos-window .macos-control:not(.primary-button):not(.whatsapp-button):not(.whatsapp-connected):not(.instagram-connected) {
-  background: #16201d !important;
-  border: 1px solid rgba(226, 239, 233, 0.14) !important;
-  color: #f1f5f9 !important;
+[data-theme="dark"] .dashboard-page.macos-window .macos-control:not(.primary-button):not(.whatsapp-button):not(.whatsapp-connected):not(.instagram-connected):not(.danger-button),
+[data-theme="dark"] .theme-toggle-btn,
+[data-theme="dark"] .queue-pill-btn {
+  background: #13201b !important;
+  background-color: #13201b !important;
+  border: 1px solid rgba(226, 239, 233, 0.16) !important;
+  color: #e2ebe7 !important;
   box-shadow: none !important;
 }
 
-[data-theme="dark"] .dashboard-page.macos-window .macos-control:hover:not(:disabled):not(.primary-button):not(.auto-toggle):not(.button-primary):not(.whatsapp-button):not(.whatsapp-connected) {
-  background: #1b2824 !important;
-  border-color: rgba(226, 239, 233, 0.26) !important;
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .queue-pill-btn svg,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .header-util-btn svg,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .icon-button svg,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .theme-toggle-btn svg,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .whatsapp-connect svg,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .instagram-connect:not(.instagram-connected) svg,
+[data-theme="dark"] .theme-toggle-btn svg,
+[data-theme="dark"] .queue-pill-btn svg {
+  color: #e2ebe7 !important;
+  opacity: 1 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .queue-pill-btn.macos-control:hover,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .header-util-btn.macos-control:hover,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .icon-button.macos-control:hover,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .theme-toggle-btn.macos-control:hover,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .profile-avatar-button.macos-control:hover,
+[data-theme="dark"] .dashboard-page.macos-window .macos-control:hover:not(:disabled):not(.primary-button):not(.auto-toggle):not(.button-primary):not(.whatsapp-button):not(.whatsapp-connected):not(.instagram-connected):not(.danger-button),
+[data-theme="dark"] .theme-toggle-btn:hover,
+[data-theme="dark"] .queue-pill-btn:hover {
+  background: #1b2c25 !important;
+  background-color: #1b2c25 !important;
+  border-color: rgba(226, 239, 233, 0.3) !important;
   color: #ffffff !important;
   box-shadow: none !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .header-util-btn.macos-control:active,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .queue-pill-btn.macos-control:active,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .icon-button.macos-control:active,
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header .header-actions > .theme-toggle-btn.macos-control:active {
+  background: #163024 !important;
+  background-color: #163024 !important;
+  border-color: rgba(34, 197, 94, 0.48) !important;
+  color: #f0fdf4 !important;
+}
+
+[data-theme="dark"] .has-tooltip::after {
+  background: #13201b;
+  border: 1px solid rgba(226, 239, 233, 0.18);
+  color: #e2ebe7;
 }
 
 [data-theme="dark"] .dashboard-page.macos-window .whatsapp-connected.macos-control {
@@ -7951,8 +8070,36 @@ summary:focus-visible,
   color: #cbd5e1 !important;
 }
 
-[data-theme="dark"] .dashboard-page .saved-inline-contact.ig {
-  color: #f9a8d4 !important;
+[data-theme="dark"] .dashboard-page .saved-inline-contact svg {
+  color: #9bb3a8 !important;
+}
+
+[data-theme="dark"] .dashboard-page .saved-inline-contact.ig,
+[data-theme="dark"] .dashboard-page .saved-inline-contact.saved-handle-badge {
+  background: #1f2229 !important;
+  border: 1px solid rgba(244, 114, 182, 0.34) !important;
+  color: #fbcfe8 !important;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+[data-theme="dark"] .dashboard-page .saved-inline-contact.ig svg,
+[data-theme="dark"] .dashboard-page .saved-inline-contact.saved-handle-badge svg {
+  color: #f472b6 !important;
+}
+
+[data-theme="dark"] .dashboard-page .saved-search-clear {
+  background: #1c2a24 !important;
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .dashboard-page .saved-search-clear:hover {
+  background: #253830 !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .dashboard-page .saved-sms-error-line {
+  color: #fca5a5 !important;
 }
 
 [data-theme="dark"] .dashboard-page .saved-inline-metrics,
@@ -7972,19 +8119,35 @@ summary:focus-visible,
   color: #cbd5e1 !important;
 }
 
-[data-theme="dark"] .dashboard-page .saved-segment-btn {
-  color: #94a3b8 !important;
-  background: transparent !important;
+[data-theme="dark"] .dashboard-page .saved-segment-track {
+  padding: 4px;
+  gap: 5px;
 }
 
-[data-theme="dark"] .dashboard-page .saved-segment-btn:hover {
+[data-theme="dark"] .dashboard-page .saved-segment-btn,
+[data-theme="dark"] .dashboard-page.macos-window .saved-filter-pill.macos-control,
+[data-theme="dark"] .dashboard-page .finder-chip-btn {
+  background: #16221e !important;
+  border: 1px solid rgba(226, 239, 233, 0.14) !important;
+  color: #cbd5e1 !important;
+  box-shadow: none !important;
+}
+
+[data-theme="dark"] .dashboard-page .saved-segment-btn:hover:not(.active),
+[data-theme="dark"] .dashboard-page.macos-window .saved-filter-pill.macos-control:hover:not(.active),
+[data-theme="dark"] .dashboard-page .finder-chip-btn:hover:not(.active) {
+  background: #1d2d27 !important;
+  border-color: rgba(226, 239, 233, 0.28) !important;
   color: #f1f5f9 !important;
 }
 
-[data-theme="dark"] .dashboard-page .saved-segment-btn.active {
+[data-theme="dark"] .dashboard-page .saved-segment-btn.active,
+[data-theme="dark"] .dashboard-page.macos-window .saved-filter-pill.macos-control.active,
+[data-theme="dark"] .dashboard-page .finder-chip-btn.active {
   background: #166534 !important;
-  border: 1px solid rgba(34, 197, 94, 0.45) !important;
+  border: 1px solid rgba(74, 222, 128, 0.55) !important;
   color: #f0fdf4 !important;
+  box-shadow: 0 2px 10px rgba(22, 101, 52, 0.34) !important;
 }
 
 [data-theme="dark"] .dashboard-page .saved-reset-link {
@@ -7995,88 +8158,130 @@ summary:focus-visible,
   background: rgba(34, 197, 94, 0.12) !important;
 }
 
-[data-theme="dark"] .dashboard-page .saved-header-btn,
-[data-theme="dark"] .dashboard-page .saved-batch-clear.macos-control,
-[data-theme="dark"] .dashboard-page .saved-bulk-btn,
-[data-theme="dark"] .dashboard-page .saved-ch-btn,
-[data-theme="dark"] .dashboard-page .saved-more-btn,
-[data-theme="dark"] .dashboard-page .crm-open-button,
-[data-theme="dark"] .dashboard-page .variable-chip-btn {
-  background: #16201d !important;
-  border: 1px solid rgba(226, 239, 233, 0.14) !important;
+[data-theme="dark"] .dashboard-page.macos-window .saved-header-btn,
+[data-theme="dark"] .dashboard-page.macos-window .saved-batch-clear.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .saved-bulk-btn.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.crm-btn.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.crm-btn.has-meta.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .saved-more-btn.macos-control,
+[data-theme="dark"] .dashboard-page.macos-window .crm-open-button,
+[data-theme="dark"] .dashboard-page.macos-window .variable-chip-btn,
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.macos-control:disabled,
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.primary-ch.macos-control:disabled,
+[data-theme="dark"] .dashboard-page.macos-window .saved-bulk-btn.macos-control:disabled,
+[data-theme="dark"] .dashboard-page.macos-window .saved-batch-actions .macos-control:disabled {
+  background: #182621 !important;
+  background-color: #182621 !important;
+  border: 1px solid rgba(226, 239, 233, 0.16) !important;
+  color: #cbd5e1 !important;
+  box-shadow: none !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.macos-control:disabled,
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.primary-ch.macos-control:disabled,
+[data-theme="dark"] .dashboard-page.macos-window .saved-bulk-btn.macos-control:disabled,
+[data-theme="dark"] .dashboard-page.macos-window .saved-batch-actions .macos-control:disabled {
+  opacity: 0.78 !important;
+  border-color: rgba(226, 239, 233, 0.12) !important;
+  cursor: not-allowed !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn svg,
+[data-theme="dark"] .dashboard-page.macos-window .saved-more-btn svg {
+  color: inherit !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .saved-header-btn:hover:not(.active),
+[data-theme="dark"] .dashboard-page.macos-window .saved-batch-clear.macos-control:hover,
+[data-theme="dark"] .dashboard-page.macos-window .saved-bulk-btn.macos-control:hover:not(:disabled):not(.primary):not(.danger),
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.macos-control:hover:not(:disabled):not(.primary-ch),
+[data-theme="dark"] .dashboard-page.macos-window .saved-more-btn.macos-control:hover,
+[data-theme="dark"] .dashboard-page.macos-window .crm-open-button:hover,
+[data-theme="dark"] .dashboard-page.macos-window .variable-chip-btn:hover {
+  background: #20332b !important;
+  background-color: #20332b !important;
+  border-color: rgba(226, 239, 233, 0.3) !important;
   color: #f1f5f9 !important;
 }
 
-[data-theme="dark"] .dashboard-page .saved-header-btn:hover,
-[data-theme="dark"] .dashboard-page .saved-bulk-btn:hover:not(:disabled),
-[data-theme="dark"] .dashboard-page .saved-ch-btn:hover:not(:disabled),
-[data-theme="dark"] .dashboard-page .saved-more-btn:hover,
-[data-theme="dark"] .dashboard-page .crm-open-button:hover,
-[data-theme="dark"] .dashboard-page .variable-chip-btn:hover {
-  background: #1d2a26 !important;
-  border-color: rgba(226, 239, 233, 0.26) !important;
-}
-
-[data-theme="dark"] .dashboard-page .saved-header-btn.active,
-[data-theme="dark"] .dashboard-page .saved-bulk-btn.primary,
-[data-theme="dark"] .dashboard-page .finder-chip-btn.active {
+[data-theme="dark"] .dashboard-page.macos-window .saved-header-btn.active,
+[data-theme="dark"] .dashboard-page.macos-window .saved-bulk-btn.primary.macos-control:not(:disabled) {
   background: #166534 !important;
-  border-color: rgba(34, 197, 94, 0.5) !important;
+  border-color: rgba(74, 222, 128, 0.52) !important;
   color: #f0fdf4 !important;
 }
 
-[data-theme="dark"] .dashboard-page .saved-ch-btn.primary-ch {
-  background: rgba(22, 101, 52, 0.26) !important;
-  border-color: rgba(34, 197, 94, 0.36) !important;
-  color: #86efac !important;
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.primary-ch.macos-control:not(:disabled) {
+  background: rgba(22, 101, 52, 0.34) !important;
+  border-color: rgba(74, 222, 128, 0.42) !important;
+  color: #bbf7d0 !important;
 }
 
-[data-theme="dark"] .dashboard-page .saved-ch-btn.emailed,
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.crm-btn.has-meta.macos-control:not(:disabled) {
+  background: #1a2d25 !important;
+  border-color: rgba(74, 222, 128, 0.38) !important;
+  color: #e2ebe7 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.emailed.macos-control,
 [data-theme="dark"] .dashboard-page .saved-ch-state.done {
-  background: rgba(22, 101, 52, 0.24) !important;
-  border-color: rgba(34, 197, 94, 0.34) !important;
-  color: #86efac !important;
+  background: rgba(22, 101, 52, 0.28) !important;
+  border: 1px solid rgba(74, 222, 128, 0.38) !important;
+  color: #bbf7d0 !important;
 }
 
-[data-theme="dark"] .dashboard-page .saved-ch-btn.retry,
+[data-theme="dark"] .dashboard-page.macos-window .saved-ch-btn.retry.macos-control,
 [data-theme="dark"] .dashboard-page .saved-ch-state.warn,
 [data-theme="dark"] .dashboard-page .due-badge.overdue {
-  background: rgba(146, 64, 14, 0.25) !important;
-  border-color: rgba(245, 158, 11, 0.35) !important;
+  background: rgba(146, 64, 14, 0.28) !important;
+  border: 1px solid rgba(245, 158, 11, 0.38) !important;
   color: #fcd34d !important;
 }
 
 [data-theme="dark"] .dashboard-page .saved-ch-state.pending {
-  background: #16201d !important;
-  border-color: rgba(226, 239, 233, 0.14) !important;
+  background: #182621 !important;
+  border: 1px solid rgba(226, 239, 233, 0.16) !important;
   color: #cbd5e1 !important;
 }
 
-[data-theme="dark"] .dashboard-page .saved-bulk-btn.danger,
-[data-theme="dark"] .dashboard-page.macos-window .saved-batch-actions .lead-delete-button.macos-control {
-  background: rgba(127, 29, 29, 0.28) !important;
-  border-color: rgba(248, 113, 113, 0.34) !important;
-  color: #fca5a5 !important;
+[data-theme="dark"] .dashboard-page.macos-window .saved-bulk-btn.danger.macos-control:not(:disabled),
+[data-theme="dark"] .dashboard-page.macos-window .saved-batch-actions .lead-delete-button.macos-control:not(:disabled) {
+  background: rgba(127, 29, 29, 0.32) !important;
+  border-color: rgba(248, 113, 113, 0.38) !important;
+  color: #fecaca !important;
 }
 
 [data-theme="dark"] .dashboard-page .saved-dock-divider {
   background: rgba(226, 239, 233, 0.12) !important;
 }
 
+@media (max-width:1100px) {
+  [data-theme="dark"] .dashboard-page .saved-lead-dock {
+    border-top-color: rgba(226, 239, 233, 0.12) !important;
+  }
+}
+
 [data-theme="dark"] .dashboard-page .crm-stage-pill,
 [data-theme="dark"] .dashboard-page .audit-pill,
 [data-theme="dark"] .dashboard-page .due-badge,
-[data-theme="dark"] .dashboard-page .assigned-seat-pill {
-  background: #16201d !important;
-  border: 1px solid rgba(226, 239, 233, 0.14) !important;
+[data-theme="dark"] .dashboard-page .assigned-seat-pill,
+[data-theme="dark"] .dashboard-page .template-tag-pill {
+  background: #182621 !important;
+  border: 1px solid rgba(226, 239, 233, 0.16) !important;
   color: #cbd5e1 !important;
 }
 
+[data-theme="dark"] .dashboard-page .assigned-seat-pill {
+  color: #e2ebe7 !important;
+}
+
 [data-theme="dark"] .dashboard-page .crm-stage-pill.stage-replied,
-[data-theme="dark"] .dashboard-page .crm-stage-pill.stage-won {
+[data-theme="dark"] .dashboard-page .crm-stage-pill.stage-won,
+[data-theme="dark"] .dashboard-page .template-default-pill {
   background: rgba(22, 101, 52, 0.28) !important;
-  border-color: rgba(34, 197, 94, 0.38) !important;
-  color: #86efac !important;
+  border: 1px solid rgba(74, 222, 128, 0.38) !important;
+  color: #bbf7d0 !important;
 }
 
 [data-theme="dark"] .dashboard-page .due-badge.today {
@@ -8302,14 +8507,20 @@ summary:focus-visible,
 }
 
 [data-theme="dark"] .mobile-nav-pill {
-  background: #16201d;
-  border-color: rgba(226, 239, 233, 0.14);
+  background: #16221e;
+  border-color: rgba(226, 239, 233, 0.16);
   color: #cbd5e1;
+}
+
+[data-theme="dark"] .mobile-nav-pill.mobile-nav-signout {
+  background: #182621;
+  border-color: rgba(226, 239, 233, 0.2);
+  color: #e2ebe7;
 }
 
 [data-theme="dark"] .mobile-nav-pill.active {
   background: #166534;
-  border-color: rgba(34, 197, 94, 0.45);
+  border-color: rgba(74, 222, 128, 0.5);
   color: #f0fdf4 !important;
 }
 
