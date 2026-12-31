@@ -682,7 +682,10 @@ export default function DashboardClient({
   const [profileUploadRetryPayload, setProfileUploadRetryPayload] = useState<string | null>(null);
   const profileUploadAbortRef = useRef<(() => void) | null>(null);
   const profileFileInputRef = useRef<HTMLInputElement | null>(null);
-  const [topUpAmount, setTopUpAmount] = useState(500);
+  const [topUpAmount, setTopUpAmount] = useState(1);
+  const [walletSectionTab, setWalletSectionTab] = useState<
+    "all" | "recharge" | "plans" | "referral" | "activity"
+  >("all");
   const [topUpError, setTopUpError] = useState("");
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [paymentError, setPaymentError] = useState("");
@@ -9628,16 +9631,56 @@ export default function DashboardClient({
               <WalletPage>
                 <section className="page-panel wallet-panel">
                   <div className="wallet-hero macos-card">
-                    <div>
+                    <div className="wallet-hero-copy">
                       <span className="panel-kicker">Your wallet</span>
                       <h2 className="wallet-balance-amount">
                         ₹{balance.toLocaleString("en-IN")}
                       </h2>
-                      <p>Available balance · ₹1 per qualified lead</p>
+                      <div className="wallet-hero-meta-row">
+                        <span className="wallet-hero-chip">₹1 / qualified lead</span>
+                        <span className={`wallet-hero-chip${activeWorkspacePlan.removeWhatsappBranding ? " is-active" : ""}`}>
+                          {activeWorkspacePlan.planId === "payg"
+                            ? "Pay-As-You-Go"
+                            : `${activeWorkspacePlan.planId.toUpperCase()} Plan · White-Label ON`}
+                        </span>
+                        <span className={`wallet-hero-chip${phoneVerified ? " is-active" : ""}`}>
+                          {phoneVerified ? "Mobile Verified ✓" : "Mobile OTP Required"}
+                        </span>
+                      </div>
                     </div>
-                    <span className="wallet-orb" aria-hidden="true">
-                      <WalletGlyph size={23} />
-                    </span>
+                    <div className="wallet-hero-right">
+                      <span className="wallet-orb" aria-hidden="true">
+                        <WalletGlyph size={23} />
+                      </span>
+                    </div>
+                  </div>
+                  <div className="wallet-tab-nav-wrap macos-card">
+                    <div className="wallet-tab-nav" role="tablist" aria-label="Wallet sections">
+                      {(
+                        [
+                          ["all", "Overview"],
+                          ["recharge", "Recharge Wallet"],
+                          ["plans", "Growth Plans"],
+                          ["referral", "Refer & Earn"],
+                          ["activity", `Activity (${walletHistory.length})`],
+                        ] as const
+                      ).map(([tabKey, label]) => (
+                        <button
+                          key={tabKey}
+                          type="button"
+                          role="tab"
+                          aria-selected={walletSectionTab === tabKey}
+                          className={
+                            walletSectionTab === tabKey
+                              ? "wallet-tab-btn macos-control active"
+                              : "wallet-tab-btn macos-control"
+                          }
+                          onClick={() => setWalletSectionTab(tabKey)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   {insufficientBalanceMessage && (
                     <div className="insufficient-balance-banner macos-card" role="alert">
@@ -9655,7 +9698,7 @@ export default function DashboardClient({
                     </div>
                   )}
                   <div className="wallet-grid">
-                    {phoneVerified && (
+                    {(walletSectionTab === "all" || walletSectionTab === "recharge") && phoneVerified && (
                       <div className="wallet-card macos-card phone-verification-card verified">
                         <div className="phone-verified-row">
                           <span className="phone-card-icon verified" aria-hidden="true">
@@ -9682,7 +9725,7 @@ export default function DashboardClient({
                         </span>
                       </div>
                     )}
-                    {!phoneVerified && (
+                    {(walletSectionTab === "all" || walletSectionTab === "recharge") && !phoneVerified && (
                       <div
                         className="wallet-card macos-card phone-verification-card"
                       >
@@ -9845,86 +9888,129 @@ export default function DashboardClient({
                         </div>
                       </div>
                     )}
-                    <div className="wallet-card macos-card bonus-card">
-                      <span>First-recharge bonus</span>
-                      <strong className="wallet-bonus-amount">
-                        {firstRechargeBonusClaimed ? "₹10 ✓" : "₹10"}
-                      </strong>
-                      <small>
-                        {firstRechargeBonusClaimed
-                          ? "₹10 bonus credited after mobile verification and first ₹100+ recharge."
-                          : phoneVerified
-                            ? "Mobile verified ✓ · Complete your first ₹100+ recharge to unlock the ₹10 bonus."
-                            : "Requires BOTH mobile verification and your first ₹100+ recharge."}
-                      </small>
-                    </div>
-                    <form
-                      className="wallet-card macos-card recharge-card"
-                      onSubmit={startTopUp}
-                      noValidate
-                    >
-                      <span>Recharge wallet</span>
-                      <div>
-                        <input
-                          className={topUpError ? "macos-input input-invalid" : "macos-input"}
-                          min="1"
-                          max="10000"
-                          step="1"
-                          type="number"
-                          value={topUpAmount}
-                          onChange={(event) => {
-                            setTopUpAmount(Number(event.target.value));
-                            if (topUpError) setTopUpError("");
-                          }}
-                        />
-                        <button
-                          className="primary-button macos-control"
-                          disabled={paymentLoading}
+                    {(walletSectionTab === "all" || walletSectionTab === "recharge") && (
+                      <>
+                        <form
+                          className="wallet-card macos-card recharge-card recharge-studio-card"
+                          onSubmit={startTopUp}
+                          noValidate
                         >
-                          {paymentLoading ? "Loading..." : "Add money"}{" "}
-                          <span>→</span>
-                        </button>
-                      </div>
-                      {topUpError && <p className="field-error-text">{topUpError}</p>}
-                      <small>
-                        {phoneVerified
-                          ? "Phone verified ✓ · ₹1 minimum"
-                          : "Verify your phone first · ₹1 minimum"}
-                      </small>
-                    </form>
-                    <form
-                      className="wallet-card macos-card coupon-card"
-                      onSubmit={redeemCoupon}
-                      noValidate
-                    >
-                      <span>Have a recharge coupon?</span>
-                      <div>
-                        <input
-                          className={couponError ? "macos-input input-invalid" : "macos-input"}
-                          value={couponCode}
-                          onChange={(event) => {
-                            setCouponCode(event.target.value.toUpperCase());
-                            setCouponApplied(false);
-                            if (couponError) setCouponError("");
-                          }}
-                          placeholder="LEADLY10"
-                        />
-                        <button
-                          className="text-button macos-control"
-                          disabled={couponLoading}
+                          <div className="recharge-card-head">
+                            <div>
+                              <span className="panel-kicker">Wallet Top-Up</span>
+                              <h3>Recharge wallet</h3>
+                            </div>
+                            <span className="recharge-live-pill">
+                              {phoneVerified ? "Min ₹1 · Razorpay Live" : "Verify Phone · Min ₹1"}
+                            </span>
+                          </div>
+                          <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
+                            {[1, 10, 50, 100, 500, 1000].map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                className={
+                                  topUpAmount === preset
+                                    ? "recharge-preset-btn macos-control active"
+                                    : "recharge-preset-btn macos-control"
+                                }
+                                onClick={() => {
+                                  setTopUpAmount(preset);
+                                  if (topUpError) setTopUpError("");
+                                }}
+                              >
+                                ₹{preset.toLocaleString("en-IN")}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="recharge-input-bar">
+                            <label className="recharge-currency-field" aria-label="Recharge amount in rupees">
+                              <span className="recharge-currency-prefix" aria-hidden="true">₹</span>
+                              <input
+                                className={topUpError ? "macos-input input-invalid" : "macos-input"}
+                                min="1"
+                                max="10000"
+                                step="1"
+                                type="number"
+                                value={Number.isFinite(topUpAmount) ? topUpAmount : ""}
+                                onChange={(event) => {
+                                  setTopUpAmount(Number(event.target.value));
+                                  if (topUpError) setTopUpError("");
+                                }}
+                              />
+                            </label>
+                            <button
+                              className="primary-button macos-control recharge-submit-btn"
+                              disabled={paymentLoading}
+                              type="submit"
+                            >
+                              {paymentLoading ? "Loading…" : "Add money"} <span>→</span>
+                            </button>
+                          </div>
+                          {topUpError && <p className="field-error-text">{topUpError}</p>}
+                          <small className="recharge-summary-meta">
+                            {Number.isInteger(topUpAmount) && topUpAmount >= 1
+                              ? `Unlocks up to ${topUpAmount.toLocaleString("en-IN")} qualified lead${topUpAmount === 1 ? "" : "s"} · Instant wallet credit`
+                              : "Enter ₹1 to ₹10,000 for instant Razorpay checkout."}
+                          </small>
+                        </form>
+                        <form
+                          className="wallet-card macos-card coupon-card"
+                          onSubmit={redeemCoupon}
+                          noValidate
                         >
-                          {couponLoading ? "Checking..." : "Apply"}
-                        </button>
-                      </div>
-                      {couponError && <p className="field-error-text">{couponError}</p>}
-                      <small>
-                        LEAD100 adds ₹100 to your wallet once per verified email.
-                        LEADLY10 gives 10% off a recharge.
-                      </small>
-                      {couponMessage && (
-                        <em className="coupon-message">{couponMessage}</em>
-                      )}
-                    </form>
+                          <div className="recharge-card-head">
+                            <div>
+                              <span className="panel-kicker">Promo Credit</span>
+                              <h3>Have a coupon?</h3>
+                            </div>
+                            {couponApplied && <span className="recharge-live-pill">Applied ✓</span>}
+                          </div>
+                          <div className="coupon-input-row">
+                            <input
+                              className={couponError ? "macos-input input-invalid" : "macos-input"}
+                              value={couponCode}
+                              onChange={(event) => {
+                                setCouponCode(event.target.value.toUpperCase());
+                                setCouponApplied(false);
+                                if (couponError) setCouponError("");
+                              }}
+                              placeholder="LEADLY10 or LEAD100"
+                            />
+                            <button
+                              className="text-button macos-control coupon-apply-btn"
+                              disabled={couponLoading}
+                            >
+                              {couponLoading ? "Checking…" : "Apply"}
+                            </button>
+                          </div>
+                          {couponError && <p className="field-error-text">{couponError}</p>}
+                          <small>
+                            <strong>LEAD100</strong> credits ₹100 free once per verified email.{" "}
+                            <strong>LEADLY10</strong> gives 10% off top-ups.
+                          </small>
+                          {couponMessage && (
+                            <em className="coupon-message">{couponMessage}</em>
+                          )}
+                        </form>
+                        <div className="wallet-card macos-card bonus-card bonus-banner-card">
+                          <div className="bonus-banner-copy">
+                            <span className="panel-kicker">First-recharge reward</span>
+                            <small>
+                              {firstRechargeBonusClaimed
+                                ? "₹10 bonus credited after mobile verification and first ₹100+ recharge."
+                                : phoneVerified
+                                  ? "Mobile verified ✓ · Complete your first ₹100+ recharge to unlock the extra ₹10 bonus."
+                                  : "Requires BOTH mobile verification and your first ₹100+ recharge."}
+                            </small>
+                          </div>
+                          <strong className="wallet-bonus-amount">
+                            {firstRechargeBonusClaimed ? "₹10 ✓" : "+₹10"}
+                          </strong>
+                        </div>
+                      </>
+                    )}
+                    {(walletSectionTab === "all" || walletSectionTab === "referral") && (
                     <SectionErrorBoundary sectionName="Referral Program">
                       <ReferralWalletCard
                         referral={referralSummary}
@@ -9933,6 +10019,8 @@ export default function DashboardClient({
                         onCopyCode={copyLeadValue}
                       />
                     </SectionErrorBoundary>
+                    )}
+                    {(walletSectionTab === "all" || walletSectionTab === "plans") && (
                     <SectionErrorBoundary sectionName="Workspace Plans">
                       <WorkspacePlansCard
                         getToken={async () => (await auth.currentUser?.getIdToken()) ?? null}
@@ -9980,6 +10068,7 @@ export default function DashboardClient({
                         }}
                       />
                     </SectionErrorBoundary>
+                    )}
                   </div>
                   {paymentError && (
                     <InlineRetryAlert
@@ -9992,6 +10081,7 @@ export default function DashboardClient({
                       onDismiss={() => setPaymentError("")}
                     />
                   )}
+                  {(walletSectionTab === "all" || walletSectionTab === "activity") && (
                   <div className="history-card panel wallet-activity-card macos-card">
                     <div className="panel-heading compact">
                       <div>
@@ -10046,6 +10136,7 @@ export default function DashboardClient({
                       )}
                     </div>
                   </div>
+                  )}
                 </section>
               </WalletPage>
             )}
