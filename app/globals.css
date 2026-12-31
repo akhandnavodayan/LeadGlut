@@ -10280,21 +10280,18 @@ summary:focus-visible,
   color: var(--green);
 }
 
-.landing-footer .share-pill-btn {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(226, 239, 233, 0.24);
-  color: #edf4e9;
-}
-
-.landing-footer .share-pill-btn:hover {
-  border-color: var(--green);
-  color: var(--green);
-}
-
 .share-actions-label {
   font-size: 12px;
   font-weight: 600;
-  color: #9fb3aa;
+  color: #59645d;
+}
+
+.landing-footer .share-actions-label {
+  color: #b7c9c1;
+}
+
+.landing-page .landing-footer .share-actions-label {
+  color: #425047;
 }
 
 .share-pill-btn {
@@ -10311,13 +10308,50 @@ summary:focus-visible,
   font-weight: 600;
   cursor: pointer;
   text-decoration: none;
-  transition: transform 150ms ease, border-color 150ms ease;
+  transition: transform 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
+.landing-footer .footer-social-link,
 .landing-footer .share-pill-btn {
   background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(226, 239, 233, 0.24);
+  color: #edf4e9;
+}
+
+.landing-footer .footer-social-link:hover,
+.landing-footer .share-pill-btn:hover {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.landing-page .landing-footer .footer-social-link,
+.landing-page .landing-footer .share-pill-btn {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(23, 33, 29, 0.2);
+  color: #17211d;
+}
+
+.landing-page .landing-footer .footer-social-link:hover,
+.landing-page .landing-footer .share-pill-btn:hover {
+  border-color: #2f6338;
+  color: #2f6338;
+}
+
+[data-theme="dark"] .landing-page .landing-footer .share-actions-label {
+  color: #b7c9c1;
+}
+
+[data-theme="dark"] .landing-page .landing-footer .footer-social-link,
+[data-theme="dark"] .landing-page .landing-footer .share-pill-btn {
+  background: #16221e;
   border-color: rgba(226, 239, 233, 0.22);
-  color: #e2e8f0;
+  color: #edf4e9;
+}
+
+[data-theme="dark"] .landing-page .landing-footer .footer-social-link:hover,
+[data-theme="dark"] .landing-page .landing-footer .share-pill-btn:hover {
+  border-color: var(--green);
+  color: var(--green);
 }
 
 .share-pill-btn:hover {

@@ -339,6 +339,9 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, unified BrandMark, and 
   assert.match(homeClientSrc, /AEO_ANSWER_BLOCKS/);
   assert.match(homeClientSrc, /LANDING_FAQS/);
   assert.match(homeClientSrc, /OFFICIAL_SOCIAL_PROFILES/);
+  const cssSrc = fs.readFileSync(path.join(ROOT, "app/globals.css"), "utf8");
+  assert.match(cssSrc, /\.landing-page \.landing-footer \.footer-social-link[\s\S]*color:\s*#17211d/);
+  assert.match(cssSrc, /\[data-theme="dark"\] \.landing-page \.landing-footer \.footer-social-link/);
 
   // Ensure IndexNow key file & 115-URL submission helper match cleanly
   const indexNowKey = "1b78dd1c651042cc8c951bd5a5c84852";
