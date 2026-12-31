@@ -1,0 +1,1778 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import {
+  browserLocalPersistence,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  reload,
+  setPersistence,
+  signInWithCustomToken,
+  signInWithEmailAndPassword,
+  signOut as firebaseSignOut,
+  updateProfile,
+  type AuthProvider,
+} from "firebase/auth";
+import {
+  auth,
+  createFacebookAuthProvider,
+  createGoogleAuthProvider,
+  signInWithSocialPopup,
+} from "../../lib/firebase";
+import { canonicalEmail, isDisposableEmail } from "../../lib/email-identity";
+import { sendCustomAuthEmail } from "../../lib/custom-auth-email";
+import { performPasskeySignIn } from "../../lib/webauthn-client";
+import {
+  isPopupDismissedCode,
+  mapSignInAuthError,
+  mapSocialAuthError,
+  SIGN_IN_AUTH_MESSAGES,
+  waitForAuthTimingFloor,
+} from "../../lib/auth-error-copy";
+import {
+  fetchWithTimeout,
+  readApiJson,
+  sanitizeUiError,
+} from "../../lib/safe-fetch";
+import { ActionFeedback } from "../../components/ActionFeedback";
+import { Logo } from "../../components/BrandGlyphs";
+import { PasswordInput } from "../../components/PasswordInput";
+import { ThemeToggleButton } from "../../components/ThemeToggle";
+import { pushAppToast } from "../../components/ToastViewport";
+import { LandingPage } from "../../components/pages/LandingPage";
+import { SmartLink } from "../../components/SmartLink";
+import { useDialogEscapeAndFocus } from "../../components/useDialogEscapeAndFocus";
+import { isChunkLoadError, refreshPoisonedChunkAndReload } from "../../lib/chunk-recovery";
+import { AEO_ANSWER_BLOCKS, LANDING_FAQS } from "../../lib/seo";
+import type {
+  DashboardMaintenanceSettings,
+  InitialWorkspaceState,
+} from "../../components/DashboardClient";
+import type { PendingTeamInviteView } from "../../components/dashboard/TeamAndBillingPanels";
+
+const LandingHeroVisual = dynamic(
+  () =>
+    import("../../components/pages/LandingHeroVisual").then(
+      (m) => m.LandingHeroVisual,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="hero-visual landing-orb-visual" aria-hidden="true">
+        <div className="glow"></div>
+        <div className="orb">
+          <span className="orb-inner"></span>
+          <span className="orb-word">
+            find
+            <br />
+            your
+            <br />
+            fit
+          </span>
+        </div>
+      </div>
+    ),
+  },
+);
+
+const AutoShowcase = dynamic(
+  () => import("../../components/pages/AutoShowcase").then((m) => m.AutoShowcase),
+  { ssr: false },
+);
+
+const LiveLeadPreview = dynamic(
+  () => import("../../components/pages/LiveLeadPreview").then((m) => m.LiveLeadPreview),
+  { ssr: false },
+);
+
+const TwoFactorGateModal = dynamic(
+  () =>
+    import("../../components/dashboard/TwoFactorPanels").then(
+      (m) => m.TwoFactorGateModal,
+    ),
+  { ssr: false },
+);
+
+const DashboardClient = dynamic(() => import("../../components/DashboardClient"), {
+  ssr: false,
+  loading: () => (
+    <main className="auth-loading-screen">
+      <div className="preloader-orbit">
+        <span className="preloader-core">L</span>
+        <i></i>
+        <i></i>
+        <i></i>
+      </div>
+      <div className="preloader-brand">LeadGlut</div>
+      <p>Preparing your workspace</p>
+      <div className="preloader-progress">
+        <span></span>
+      </div>
+      <small>Loading modules · Syncing workspace</small>
+    </main>
+  ),
+});
+
+type View = "landing" | "dashboard";
+
+const DEFAULT_MAINTENANCE: DashboardMaintenanceSettings = {
+  fullWebsite: false,
+  blockLogin: false,
+  blockDashboard: false,
+  blockNewUsers: false,
+  message: "We are making a few improvements. Please check back soon.",
+};
+
+function syncSessionUiHintCookie(active: boolean) {
+  if (typeof document === "undefined") return;
+  try {
+    const secureSuffix =
+      typeof window !== "undefined" && window.location?.protocol === "https:"
+        ? "; Secure"
+        : "";
+    if (active) {
+      document.cookie = `leadglut_ui_hint=1; path=/; max-age=2592000; SameSite=Lax${secureSuffix}`;
+    } else {
+      document.cookie = `leadglut_ui_hint=; path=/; max-age=0; SameSite=Lax${secureSuffix}`;
+    }
+  } catch {
+    // Optional UX hint only
+  }
+}
+
+export function HomeClient({
+  initialSessionHint = false,
+}: {
+  initialSessionHint?: boolean;
+}) {
+  const [view, setView] = useState<View>("landing");
+  const [authReady, setAuthReady] = useState(false);
+  const authReadyRef = useRef(false);
+  useEffect(() => {
+    authReadyRef.current = authReady;
+  }, [authReady]);
+
+  const [authUid, setAuthUid] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userName, setUserName] = useState("there");
+  const [workspaceHydration, setWorkspaceHydration] = useState<{
+    resolved: boolean;
+    workspace: InitialWorkspaceState | null;
+    pendingInvites: PendingTeamInviteView[];
+  }>({ resolved: false, workspace: null, pendingInvites: [] });
+
+  const [authOpen, setAuthOpen] = useState(false);
+  useDialogEscapeAndFocus(authOpen, () => setAuthOpen(false));
+  const [authMode, setAuthMode] = useState<"signin" | "signup" | "reset" | "verify">(
+    "signup",
+  );
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [authFieldErrors, setAuthFieldErrors] = useState<{
+    name?: string;
+    email?: string;
+    password?: string;
+  }>({});
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const [blockedAccount, setBlockedAccount] = useState<{
+    permanent: boolean;
+    until: string | null;
+  } | null>(null);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+  const [twoFactorRequired, setTwoFactorRequired] = useState(false);
+  const [maintenance, setMaintenance] = useState<DashboardMaintenanceSettings>(
+    DEFAULT_MAINTENANCE,
+  );
+  const [maintenanceNoticeOpen, setMaintenanceNoticeOpen] = useState(false);
+
+  const pendingVerificationRef = useRef(false);
+  const maintenanceRef = useRef(maintenance);
+  maintenanceRef.current = maintenance;
+  const authMessageRef = useRef(authMessage);
+  authMessageRef.current = authMessage;
+  const maintenanceCacheRef = useRef<{
+    value: DashboardMaintenanceSettings;
+    checkedAt: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    let mutated = false;
+    if (url.searchParams.has("_cr")) {
+      url.searchParams.delete("_cr");
+      mutated = true;
+    }
+    if (url.searchParams.get("auth") === "signin") {
+      setAuthMode("signin");
+      setAuthOpen(true);
+      url.searchParams.delete("auth");
+      mutated = true;
+    } else if (url.searchParams.get("signup") === "1") {
+      setAuthMode("signup");
+      setAuthOpen(true);
+      url.searchParams.delete("signup");
+      mutated = true;
+    }
+    if (!mutated) return;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  }, []);
+
+  useEffect(() => {
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (isChunkLoadError(event.reason)) {
+        void refreshPoisonedChunkAndReload(event.reason, { throttleMs: 15_000 });
+      }
+    };
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    return () => window.removeEventListener("unhandledrejection", onUnhandledRejection);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    let unsubscribe = () => {};
+
+    const startupSafetyTimer = window.setTimeout(() => {
+      if (!mounted || authReadyRef.current) return;
+      const currentUser = auth.currentUser;
+      if (currentUser) {
+        const isPasswordUser = currentUser.providerData.some(
+          (provider) => provider.providerId === "password",
+        );
+        if (
+          !pendingVerificationRef.current &&
+          (!isPasswordUser || currentUser.emailVerified)
+        ) {
+          syncSessionUiHintCookie(true);
+          setAuthUid(currentUser.uid);
+          setUserEmail(currentUser.email || null);
+          setUserName(
+            currentUser.displayName || currentUser.email?.split("@")[0] || "there",
+          );
+          setView("dashboard");
+        } else {
+          syncSessionUiHintCookie(false);
+          setView("landing");
+        }
+      } else {
+        syncSessionUiHintCookie(false);
+        setView("landing");
+      }
+      setAuthReady(true);
+    }, 3400);
+
+    const fetchMaintenance = async () => {
+      const cached = maintenanceCacheRef.current;
+      if (cached && Date.now() - cached.checkedAt < 60_000) {
+        return cached.value;
+      }
+      try {
+        const response = await fetchWithTimeout(
+          "/api/maintenance",
+          { cache: "no-store" },
+          3500,
+        );
+        const parsed = await readApiJson<{
+          maintenance?: DashboardMaintenanceSettings;
+        }>(response);
+        if (!parsed.ok || !parsed.data.maintenance) return maintenanceRef.current;
+        maintenanceCacheRef.current = {
+          value: parsed.data.maintenance,
+          checkedAt: Date.now(),
+        };
+        if (mounted) setMaintenance(parsed.data.maintenance);
+        return parsed.data.maintenance;
+      } catch {
+        return maintenanceRef.current;
+      }
+    };
+
+    const initialMaintenance = fetchMaintenance();
+
+    void setPersistence(auth, browserLocalPersistence)
+      .then(() => {
+        if (!mounted) return;
+        unsubscribe = onAuthStateChanged(auth, async (user) => {
+          if (!mounted) return;
+          if (!user) {
+            window.clearTimeout(startupSafetyTimer);
+            syncSessionUiHintCookie(false);
+            setAuthUid(null);
+            setUserEmail(null);
+            setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
+            setBlockedAccount(null);
+            setTwoFactorRequired(false);
+            setView("landing");
+            setAuthReady(true);
+            return;
+          }
+
+          const isPasswordUser = user.providerData.some(
+            (provider) => provider.providerId === "password",
+          );
+          if (
+            pendingVerificationRef.current ||
+            (isPasswordUser && !user.emailVerified)
+          ) {
+            window.clearTimeout(startupSafetyTimer);
+            syncSessionUiHintCookie(false);
+            setAuthUid(null);
+            setView("landing");
+            setAuthReady(true);
+            setAuthOpen(true);
+            setAuthMode("verify");
+            if (!authMessageRef.current) {
+              setAuthMessage("Please verify your email before continuing.");
+            }
+            return;
+          }
+
+          const fallbackName =
+            user.displayName || user.email?.split("@")[0] || "there";
+          setUserName(fallbackName);
+          setUserEmail(user.email || null);
+
+          const [maintenanceConfig, accountResponse] = await Promise.all([
+            Promise.race([
+              initialMaintenance,
+              new Promise<DashboardMaintenanceSettings>((resolve) =>
+                window.setTimeout(() => resolve(DEFAULT_MAINTENANCE), 900),
+              ),
+            ]),
+            Promise.race([
+              user
+                .getIdToken()
+                .then((token) =>
+                  fetchWithTimeout(
+                    "/api/account/status",
+                    {
+                      headers: { Authorization: `Bearer ${token}` },
+                      cache: "no-store",
+                    },
+                    4200,
+                  ),
+                )
+                .catch(() => null),
+              new Promise<Response | null>((resolve) =>
+                window.setTimeout(() => resolve(null), 3200),
+              ),
+            ]),
+          ]);
+
+          if (!mounted) return;
+          if (maintenanceConfig.fullWebsite || maintenanceConfig.blockDashboard) {
+            window.clearTimeout(startupSafetyTimer);
+            setView("landing");
+            setAuthReady(true);
+            setMaintenanceNoticeOpen(true);
+            return;
+          }
+
+          if (accountResponse) {
+            const parsedAccount = await readApiJson<{
+              blocked?: boolean;
+              permanentlyBlocked?: boolean;
+              blockedUntil?: string | null;
+              isAdmin?: boolean;
+              twoFactorRequired?: boolean;
+              code?: string;
+              workspace?: InitialWorkspaceState;
+              pendingInvites?: PendingTeamInviteView[];
+            }>(accountResponse);
+            if (!mounted) return;
+            if (parsedAccount.ok) {
+              if (parsedAccount.data.isAdmin) {
+                window.clearTimeout(startupSafetyTimer);
+                syncSessionUiHintCookie(false);
+                await firebaseSignOut(auth);
+                setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
+                setAuthError("This admin account can only access the admin panel.");
+                setAuthMode("signin");
+                setAuthOpen(true);
+                setView("landing");
+                setAuthReady(true);
+                return;
+              }
+              if (parsedAccount.data.blocked) {
+                window.clearTimeout(startupSafetyTimer);
+                setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
+                setBlockedAccount({
+                  permanent: Boolean(parsedAccount.data.permanentlyBlocked),
+                  until: parsedAccount.data.blockedUntil || null,
+                });
+                setAuthUid(user.uid);
+                setView("landing");
+                setAuthReady(true);
+                return;
+              }
+              if (parsedAccount.data.workspace) {
+                setWorkspaceHydration({
+                  resolved: true,
+                  workspace: parsedAccount.data.workspace,
+                  pendingInvites: Array.isArray(parsedAccount.data.pendingInvites)
+                    ? parsedAccount.data.pendingInvites
+                    : [],
+                });
+              }
+              setTwoFactorRequired(false);
+              setBlockedAccount(null);
+            } else if (
+              parsedAccount.status === 403 &&
+              (parsedAccount.data.twoFactorRequired ||
+                parsedAccount.data.code === "TWO_FACTOR_REQUIRED")
+            ) {
+              window.clearTimeout(startupSafetyTimer);
+              setAuthUid(user.uid);
+              setTwoFactorRequired(true);
+              setAuthOpen(false);
+              setView("landing");
+              setAuthReady(true);
+              return;
+            } else if (parsedAccount.status === 401 || parsedAccount.status === 403) {
+              window.clearTimeout(startupSafetyTimer);
+              syncSessionUiHintCookie(false);
+              await firebaseSignOut(auth);
+              setAuthError(
+                sanitizeUiError(
+                  parsedAccount.data.error,
+                  "Your session could not be verified. Please sign in again.",
+                ),
+              );
+              setAuthMode("signin");
+              setAuthOpen(true);
+              setView("landing");
+              setAuthReady(true);
+              return;
+            }
+          }
+
+          window.clearTimeout(startupSafetyTimer);
+          syncSessionUiHintCookie(true);
+          setAuthUid(user.uid);
+          setBlockedAccount(null);
+          setTwoFactorRequired(false);
+          setView("dashboard");
+          setAuthReady(true);
+        });
+      })
+      .catch(() => {
+        window.clearTimeout(startupSafetyTimer);
+        syncSessionUiHintCookie(false);
+        setAuthError("Firebase authentication could not be initialized.");
+        setAuthReady(true);
+      });
+
+    return () => {
+      mounted = false;
+      window.clearTimeout(startupSafetyTimer);
+      unsubscribe();
+    };
+  }, []);
+
+  const openAuth = (mode: "signin" | "signup") => {
+    if (
+      maintenance.fullWebsite ||
+      maintenance.blockLogin ||
+      (mode === "signup" && maintenance.blockNewUsers)
+    ) {
+      setAuthError(maintenance.message);
+      setAuthOpen(false);
+      setMaintenanceNoticeOpen(true);
+      return;
+    }
+    pendingVerificationRef.current = false;
+    setAuthMode(mode);
+    setAuthError("");
+    setAuthMessage("");
+    setAuthFieldErrors({});
+    setAuthOpen(true);
+  };
+
+  const enterApp = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAuthError("");
+    setAuthMessage("");
+    setAuthFieldErrors({});
+
+    const nextFieldErrors: { name?: string; email?: string; password?: string } = {};
+    if (authMode !== "verify") {
+      if (!authEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail.trim())) {
+        nextFieldErrors.email = "Enter a valid email address (e.g. you@company.com).";
+      } else if (authMode === "signup" && isDisposableEmail(authEmail)) {
+        nextFieldErrors.email = "Disposable email addresses are not supported.";
+      }
+    }
+    if (authMode === "signup" || authMode === "signin") {
+      if (!authPassword || authPassword.length < 6) {
+        nextFieldErrors.password = "Password must be at least 6 characters.";
+      }
+    }
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setAuthFieldErrors(nextFieldErrors);
+      return;
+    }
+
+    setAuthLoading(true);
+    const authStartedAt = Date.now();
+    try {
+      if (
+        maintenance.fullWebsite ||
+        maintenance.blockLogin ||
+        (authMode === "signup" && maintenance.blockNewUsers)
+      ) {
+        throw new Error(maintenance.message);
+      }
+      if (authMode === "reset") {
+        const result = await sendCustomAuthEmail(authEmail, "reset");
+        setAuthMessage(
+          result.message ||
+            "If an account exists for that email, a password reset link is on its way. Check your inbox and spam folder.",
+        );
+        return;
+      }
+
+      if (authMode === "verify") {
+        const user = auth.currentUser;
+        if (!user) {
+          setAuthError("Please sign in again to verify your email.");
+          setAuthMode("signin");
+          return;
+        }
+        await reload(user);
+        if (!user.emailVerified) {
+          setAuthError(
+            "Your email is not verified yet. Open the link from your inbox, then try again.",
+          );
+          return;
+        }
+        pendingVerificationRef.current = false;
+        window.location.reload();
+        return;
+      }
+
+      if (authMode === "signup" && !canonicalEmail(authEmail)) {
+        throw new Error("Enter a valid email address.");
+      }
+
+      const credential =
+        authMode === "signup"
+          ? await createUserWithEmailAndPassword(
+              auth,
+              authEmail.trim().toLowerCase(),
+              authPassword,
+            )
+          : await signInWithEmailAndPassword(
+              auth,
+              authEmail.trim().toLowerCase(),
+              authPassword,
+            );
+
+      if (authMode === "signup" && fullName.trim()) {
+        await updateProfile(credential.user, { displayName: fullName.trim() });
+      }
+
+      if (
+        credential.user.providerData.some(
+          (provider) => provider.providerId === "password",
+        ) &&
+        !credential.user.emailVerified
+      ) {
+        pendingVerificationRef.current = true;
+        await sendCustomAuthEmail(credential.user.email ?? authEmail, "verify");
+        setAuthMode("verify");
+        setAuthMessage(
+          `We sent a verification link to ${credential.user.email ?? authEmail}.`,
+        );
+        setAuthReady(true);
+        setView("landing");
+        return;
+      }
+
+      const idToken = await credential.user.getIdToken();
+      const roleResponse = await fetchWithTimeout(
+        "/api/account/status",
+        {
+          headers: { Authorization: `Bearer ${idToken}` },
+          cache: "no-store",
+        },
+        4500,
+      ).catch(() => null);
+      if (roleResponse) {
+        const parsedRole = await readApiJson<{
+          isAdmin?: boolean;
+          blocked?: boolean;
+          permanentlyBlocked?: boolean;
+          blockedUntil?: string | null;
+          twoFactorRequired?: boolean;
+          code?: string;
+        }>(roleResponse);
+        if (parsedRole.ok && parsedRole.data.isAdmin) {
+          await firebaseSignOut(auth);
+          throw new Error("This admin account can only access the admin panel.");
+        }
+        if (
+          parsedRole.status === 403 &&
+          (parsedRole.data.twoFactorRequired ||
+            parsedRole.data.code === "TWO_FACTOR_REQUIRED")
+        ) {
+          setAuthOpen(false);
+          setAuthUid(credential.user.uid);
+          setUserEmail(credential.user.email || null);
+          setTwoFactorRequired(true);
+          setAuthReady(true);
+          return;
+        }
+      }
+
+      pendingVerificationRef.current = false;
+      syncSessionUiHintCookie(true);
+      setAuthUid(credential.user.uid);
+      setUserEmail(credential.user.email || null);
+      setUserName(
+        credential.user.displayName ||
+          credential.user.email?.split("@")[0] ||
+          "there",
+      );
+      setAuthOpen(false);
+      setView("dashboard");
+      setAuthReady(true);
+    } catch (error) {
+      await waitForAuthTimingFloor(authStartedAt);
+      const code =
+        error instanceof Error && "code" in error ? String(error.code) : "";
+      setAuthError(
+        code && SIGN_IN_AUTH_MESSAGES[code]
+          ? mapSignInAuthError(code)
+          : sanitizeUiError(error, "Authentication failed. Please check your details."),
+      );
+      setAuthReady(true);
+      setView("landing");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const signInWithSocialProvider = async (
+    provider: AuthProvider,
+    providerName: "Google" | "Facebook",
+  ) => {
+    if (
+      maintenance.fullWebsite ||
+      maintenance.blockLogin ||
+      (authMode === "signup" && maintenance.blockNewUsers)
+    ) {
+      setMaintenanceNoticeOpen(true);
+      setAuthOpen(false);
+      setAuthError(maintenance.message);
+      return;
+    }
+    setAuthLoading(true);
+    setAuthError("");
+    setAuthMessage("");
+    try {
+      // Trigger popup directly in the click turn so browsers preserve user gesture.
+      const credential = await signInWithSocialPopup(provider);
+      if (isDisposableEmail(credential.user.email)) {
+        await firebaseSignOut(auth);
+        throw new Error("Disposable email addresses are not supported.");
+      }
+      pendingVerificationRef.current = false;
+      syncSessionUiHintCookie(true);
+      setAuthUid(credential.user.uid);
+      setUserEmail(credential.user.email || null);
+      setUserName(
+        credential.user.displayName ||
+          credential.user.email?.split("@")[0] ||
+          "there",
+      );
+      setAuthOpen(false);
+      setAuthReady(true);
+    } catch (error) {
+      const code =
+        error instanceof Error && "code" in error ? String(error.code) : "";
+      if (isPopupDismissedCode(code)) {
+        setAuthError("");
+        setAuthMessage(mapSocialAuthError(code, providerName));
+      } else {
+        setAuthMessage("");
+        setAuthError(
+          code
+            ? mapSocialAuthError(
+                code,
+                providerName,
+                sanitizeUiError(error, `${providerName} sign-in failed. Please try again.`),
+              )
+            : sanitizeUiError(error, `${providerName} sign-in failed. Please try again.`),
+        );
+      }
+      setAuthReady(true);
+      setView("landing");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const signInWithGoogle = () =>
+    signInWithSocialProvider(createGoogleAuthProvider(), "Google");
+
+  const signInWithFacebook = () =>
+    signInWithSocialProvider(createFacebookAuthProvider(), "Facebook");
+
+  const signInWithPasskey = async () => {
+    if (authLoading) return;
+    setAuthLoading(true);
+    setAuthError("");
+    setAuthMessage("");
+    setAuthFieldErrors({});
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+      const customToken = await performPasskeySignIn(authEmail);
+      const credential = await signInWithCustomToken(auth, customToken);
+      pendingVerificationRef.current = false;
+      syncSessionUiHintCookie(true);
+      setAuthUid(credential.user.uid);
+      setUserEmail(credential.user.email || null);
+      setUserName(credential.user.displayName || credential.user.email?.split("@")[0] || "there");
+      setAuthOpen(false);
+      setAuthReady(true);
+    } catch (error) {
+      setAuthError(sanitizeUiError(error, "Passkey sign-in failed. Use your password or Google login as backup."));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const resendVerificationEmail = async () => {
+    const user = auth.currentUser;
+    if (!user) {
+      setAuthError("Please sign in again to resend the verification email.");
+      setAuthMode("signin");
+      return;
+    }
+    setAuthLoading(true);
+    setAuthError("");
+    setAuthMessage("");
+    try {
+      await sendCustomAuthEmail(user.email ?? authEmail, "verify");
+      setAuthMessage(
+        `A new verification link was sent to ${user.email ?? authEmail}.`,
+      );
+    } catch (error) {
+      const code =
+        error instanceof Error && "code" in error ? String(error.code) : "";
+      setAuthError(
+        code === "auth/too-many-requests"
+          ? "Too many emails requested. Please try again later."
+          : sanitizeUiError(error, "Could not send the verification email."),
+      );
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleGlobalSignOut = async () => {
+    setSignOutConfirmOpen(false);
+    pendingVerificationRef.current = false;
+    syncSessionUiHintCookie(false);
+    await fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => undefined);
+    await firebaseSignOut(auth);
+    setAuthUid(null);
+    setBlockedAccount(null);
+    setTwoFactorRequired(false);
+    setView("landing");
+    pushAppToast({ type: "info", message: "Signed out of LeadGlut." });
+  };
+
+  if (!authReady && initialSessionHint) {
+    return (
+      <main className="auth-loading-screen">
+        <div className="preloader-orbit">
+          <span className="preloader-core">L</span>
+          <i></i>
+          <i></i>
+          <i></i>
+        </div>
+        <div className="preloader-brand">LeadGlut</div>
+        <p>Preparing your dashboard</p>
+        <div className="preloader-progress">
+          <span></span>
+        </div>
+        <small>
+          Securing your workspace · Loading wallet · Restoring connections
+        </small>
+      </main>
+    );
+  }
+
+  if (maintenance.fullWebsite) {
+    return (
+      <main className="auth-loading-screen">
+        <div className="preloader-orbit">
+          <span className="preloader-core">L</span>
+        </div>
+        <div className="preloader-brand">LeadGlut</div>
+        <h1>We&apos;ll be back soon.</h1>
+        <p>{maintenance.message}</p>
+        <small>Thank you for your patience.</small>
+      </main>
+    );
+  }
+
+  if (blockedAccount) {
+    const until = blockedAccount.until ? new Date(blockedAccount.until) : null;
+    return (
+      <main className="account-blocked-screen">
+        <div className="account-blocked-card">
+          <div className="account-blocked-icon">!</div>
+          <span className="panel-kicker">Account access</span>
+          <h1>
+            {blockedAccount.permanent
+              ? "Your account is permanently blocked."
+              : "Your account is temporarily blocked."}
+          </h1>
+          <p>
+            {blockedAccount.permanent
+              ? "You cannot access the LeadGlut dashboard because this account has been permanently blocked."
+              : until
+                ? `Dashboard access is paused until ${until.toLocaleString("en-IN")}.`
+                : "Dashboard access is temporarily paused."}
+          </p>
+          <div className="account-blocked-actions">
+            <a
+              className="primary-button"
+              href="mailto:support@leadglut.com?subject=LeadGlut%20account%20access"
+            >
+              Contact support <span>→</span>
+            </a>
+            <button
+              className="text-button"
+              onClick={() => setSignOutConfirmOpen(true)}
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+        {signOutConfirmOpen && (
+          <div
+            className="modal-backdrop"
+            onClick={() => setSignOutConfirmOpen(false)}
+          >
+            <div
+              className="whatsapp-modal"
+              role="dialog"
+              aria-modal="true"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="close-button"
+                onClick={() => setSignOutConfirmOpen(false)}
+              >
+                ×
+              </button>
+              <span className="modal-kicker">Account session</span>
+              <h2>Sign out of LeadGlut?</h2>
+              <p>
+                You can sign back in anytime using your verified email or Google
+                account.
+              </p>
+              <div className="signout-confirm-actions">
+                <button
+                  type="button"
+                  className="text-button macos-control"
+                  onClick={() => setSignOutConfirmOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="primary-button macos-control"
+                  onClick={() => void handleGlobalSignOut()}
+                >
+                  Yes, sign out
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    );
+  }
+
+  if (twoFactorRequired && authUid) {
+    return (
+      <main className="auth-loading-screen">
+        <TwoFactorGateModal
+          open={true}
+          userEmail={userEmail}
+          onVerified={() => {
+            syncSessionUiHintCookie(true);
+            setTwoFactorRequired(false);
+            setView("dashboard");
+          }}
+          onSignOut={() => void handleGlobalSignOut()}
+        />
+      </main>
+    );
+  }
+
+  if (view === "dashboard" && authUid) {
+    return (
+      <DashboardClient
+        key={authUid}
+        initialUserName={userName}
+        initialWorkspace={workspaceHydration.resolved ? workspaceHydration.workspace : null}
+        initialPendingInvites={workspaceHydration.pendingInvites}
+        onSignedOut={(options) => {
+          syncSessionUiHintCookie(false);
+          setBlockedAccount(null);
+          setTwoFactorRequired(false);
+          setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
+          setView("landing");
+          if (options?.openAuth) {
+            setAuthMode(options.authMode || "signin");
+            setAuthError(options.authError || "");
+            setAuthMessage(options.authMessage || "");
+            setAuthOpen(true);
+          }
+        }}
+        onAccountBlocked={(blocked) => {
+          setBlockedAccount(blocked);
+          setView("landing");
+        }}
+        onMaintenanceBlocked={(nextMaintenance) => {
+          setMaintenance(nextMaintenance);
+          setMaintenanceNoticeOpen(true);
+          setView("landing");
+        }}
+        onRequireTwoFactor={() => {
+          setTwoFactorRequired(true);
+          setView("landing");
+        }}
+      />
+    );
+  }
+
+  return (
+    <>
+      <ActionFeedback state={authLoading ? "loading" : "idle"} />
+      <main className="landing-page">
+        <LandingPage>
+          <header>
+            <nav className="top-nav" aria-label="Primary navigation">
+              <Logo />
+              <div className="nav-links">
+                <a href="#how">How it works</a>
+                <a href="#features">Features</a>
+                <a href="#integrations">Integrations</a>
+                <a href="#pricing">Pricing</a>
+                <a href="#faq">FAQ</a>
+              </div>
+              <div className="nav-actions">
+                <ThemeToggleButton className="icon-button" />
+                <button
+                  className="login-button"
+                  onClick={() => openAuth("signin")}
+                >
+                  Sign in
+                </button>
+                <button className="nav-cta" onClick={() => openAuth("signup")}>
+                  Get started <span>→</span>
+                </button>
+              </div>
+            </nav>
+          </header>
+          <section className="hero" id="main-content" tabIndex={-1}>
+            <div className="hero-copy">
+              <div className="pill">
+                <span className="pulse-dot"></span> B2B &amp; Local Business Lead Finder
+              </div>
+              <h1>
+                Verified local business leads,
+                <br />
+                <i>from ₹1 per lead.</i>
+              </h1>
+              <p>
+                LeadGlut finds high-intent Google Maps and B2B leads across India,
+                organizes prospects in your agency CRM, and automates WhatsApp, SMS &amp; Email outreach.
+              </p>
+              <div className="hero-actions">
+                <button
+                  className="primary-button large"
+                  onClick={() => openAuth("signup")}
+                >
+                  Start finding leads <span>→</span>
+                </button>
+                <button
+                  className="play-button"
+                  onClick={() => {
+                    const prefersReduced =
+                      typeof window !== "undefined" &&
+                      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+                    document
+                      .getElementById("how")
+                      ?.scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth" });
+                  }}
+                >
+                  <span>▶</span> See how it works
+                </button>
+              </div>
+              <div className="trusted">
+                <span>Trusted by ambitious Indian agencies</span>
+                <div className="trust-logos">
+                  <b>northstar</b>
+                  <b>LOOM</b>
+                  <b className="serif">arc.</b>
+                  <b>◒ notion</b>
+                </div>
+              </div>
+            </div>
+            <LandingHeroVisual />
+          </section>
+          <LiveLeadPreview />
+          <section className="feature-strip">
+            <div>
+              <span className="feature-number">01</span>
+              <span>
+                <b>Precision matching</b>
+                <small>Verified Google Maps &amp; B2B criteria.</small>
+              </span>
+            </div>
+            <div>
+              <span className="feature-number">02</span>
+              <span>
+                <b>Pay for intent</b>
+                <small>Just ₹1 for every qualified lead unlocked.</small>
+              </span>
+            </div>
+            <div>
+              <span className="feature-number">03</span>
+              <span>
+                <b>WhatsApp &amp; SMS ready</b>
+                <small>Reach out directly from one CRM workspace.</small>
+              </span>
+            </div>
+          </section>
+          <AutoShowcase />
+          <section className="landing-story reveal" id="how" data-reveal>
+            <div className="story-copy">
+              <span className="panel-kicker">How it works</span>
+              <h2>Your next best customer is already looking.</h2>
+              <p>
+                LeadGlut turns scattered Google Maps signals into a clear,
+                actionable B2B pipeline. Discover, audit, and connect with businesses that fit
+                your agency or offer.
+              </p>
+              <button
+                className="text-button"
+                onClick={() => openAuth("signup")}
+              >
+                Build your first audience →
+              </button>
+            </div>
+            <div className="story-cards">
+              <div className="story-card">
+                <span className="story-number">01</span>
+                <strong>Define your ideal lead</strong>
+                <small>Choose the city, niche, and digital gap that matter to you.</small>
+              </div>
+              <div className="story-card raised">
+                <span className="story-number">02</span>
+                <strong>Get matched instantly</strong>
+                <small>High-intent local businesses, not stale scraped CSV lists.</small>
+              </div>
+              <div className="story-card">
+                <span className="story-number">03</span>
+                <strong>Move with confidence</strong>
+                <small>Unlock verified contacts for ₹1 and follow up via WhatsApp or SMS.</small>
+              </div>
+            </div>
+          </section>
+          <section
+            className="aeo-answers-section reveal below-fold-section"
+            id="answers"
+            data-reveal
+            aria-labelledby="aeo-answers-title"
+          >
+            <div className="section-heading">
+              <span className="panel-kicker">Quick Answers</span>
+              <h2 id="aeo-answers-title">Built for search, speed, and real sales outcomes.</h2>
+              <p>Clear answers on how LeadGlut works for Indian agencies, freelancers, and local sales teams.</p>
+            </div>
+            <div className="aeo-answers-grid">
+              {AEO_ANSWER_BLOCKS.map((item) => (
+                <article key={item.id} className="aeo-answer-card">
+                  <span className="panel-kicker">{item.kicker}</span>
+                  <h3>{item.question}</h3>
+                  <p>{item.answer}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+          <section className="feature-section reveal" id="features" data-reveal>
+            <div className="section-heading">
+              <span className="panel-kicker">Our features</span>
+              <h2>Everything you need to find the right people.</h2>
+              <p>
+                From first Google Maps signal to first WhatsApp conversation, LeadGlut keeps your
+                lead workflow simple and focused.
+              </p>
+            </div>
+            <div className="feature-grid">
+              <article>
+                <span className="feature-icon">⌕</span>
+                <h3>Google Maps lead finder</h3>
+                <p>
+                  Search by industry, Indian city, website gap, and buying intent instead of
+                  outdated spreadsheets.
+                </p>
+              </article>
+              <article>
+                <span className="feature-icon">✦</span>
+                <h3>Smart lead scoring &amp; audits</h3>
+                <p>
+                  See which prospects lack a fast website or SSL certificate and share instant
+                  website audit reports.
+                </p>
+              </article>
+              <article>
+                <span className="feature-icon">↗</span>
+                <h3>WhatsApp, SMS &amp; Email CRM</h3>
+                <p>
+                  Save, assign to team telecallers, and launch compliant outreach from one
+                  collaborative workspace.
+                </p>
+              </article>
+            </div>
+          </section>
+          <section
+            className="integrations-section reveal"
+            id="integrations"
+            data-reveal
+          >
+            <div className="integration-copy">
+              <span className="panel-kicker">Integrations</span>
+              <h2>All your lead channels, working together.</h2>
+              <p>
+                Connect WhatsApp Web, Google Messages SIM SMS, SMTP email, and outbound webhooks
+                for Google Sheets, Pabbly Connect, or Zapier in one clear view.
+              </p>
+              <div className="integration-chips">
+                <span>WhatsApp Web</span>
+                <span>SIM SMS</span>
+                <span>Google Sheets</span>
+                <span>Webhooks</span>
+              </div>
+              <button
+                className="text-button"
+                onClick={() => openAuth("signup")}
+              >
+                Connect your workspace <span>→</span>
+              </button>
+            </div>
+            <div className="integration-preview">
+              <div className="preview-top">
+                <span>
+                  <i></i>
+                  <i></i>
+                  <i></i>
+                </span>
+                <small>leadglut / integrations</small>
+                <b>•••</b>
+              </div>
+              <div className="preview-body">
+                <div className="preview-sidebar">
+                  <strong>Sources</strong>
+                  <span className="active">
+                    All leads <b>248</b>
+                  </span>
+                  <span>
+                    WhatsApp <b>86</b>
+                  </span>
+                  <span>
+                    SIM SMS <b>64</b>
+                  </span>
+                  <span>
+                    Webhooks <b>98</b>
+                  </span>
+                </div>
+                <div className="preview-main">
+                  <div className="preview-heading">
+                    <span>
+                      <small>CONNECTED SOURCES</small>
+                      <strong>Lead flow overview</strong>
+                    </span>
+                    <em>Live</em>
+                  </div>
+                  <div className="preview-chart">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                  </div>
+                  <div className="preview-status">
+                    <span>
+                      <i className="status-dot"></i> 4 sources synced
+                    </span>
+                    <b>+28 this week</b>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section
+            className="benefits-section reveal"
+            id="benefits"
+            data-reveal
+          >
+            <div className="section-heading">
+              <span className="panel-kicker">Our benefits</span>
+              <h2>Built to make every conversation count.</h2>
+            </div>
+            <div className="benefit-grid">
+              <div>
+                <strong>01</strong>
+                <h3>Save hours every week</h3>
+                <p>
+                  Stop manual searching across directories and focus on
+                  qualified local business opportunities.
+                </p>
+              </div>
+              <div>
+                <strong>02</strong>
+                <h3>Spend with confidence</h3>
+                <p>
+                  At ₹1 per qualified lead, your acquisition cost stays predictable and
+                  transparent via Razorpay UPI &amp; Cards.
+                </p>
+              </div>
+              <div>
+                <strong>03</strong>
+                <h3>Grow with your team</h3>
+                <p>
+                  Invite managers or telecallers with role-based permissions and scale outreach smoothly.
+                </p>
+              </div>
+            </div>
+          </section>
+          <section className="why-section reveal" id="why" data-reveal>
+            <div className="why-content">
+              <span className="panel-kicker">Why choose us</span>
+              <h2>
+                Find better leads.
+                <br />
+                <i>Without the busywork.</i>
+              </h2>
+              <p>
+                LeadGlut gives agencies and B2B founders an affordable workspace built specifically
+                for Indian local business outreach.
+              </p>
+              <button
+                className="text-button"
+                onClick={() => openAuth("signup")}
+              >
+                Start finding better leads <span>→</span>
+              </button>
+            </div>
+            <div className="why-points">
+              <div>
+                <span className="why-point-icon">⌕</span>
+                <span>
+                  <strong>Relevant from the start</strong>
+                  <small>
+                    Search by industry, Indian city, and website quality signals that matter to
+                    your offer.
+                  </small>
+                </span>
+                <b>01</b>
+              </div>
+              <div>
+                <span className="why-point-icon">₹</span>
+                <span>
+                  <strong>Transparent by design</strong>
+                  <small>
+                    Every qualified lead costs just ₹1. Start Pay-As-You-Go or unlock white-label Growth plans from ₹1/mo.
+                  </small>
+                </span>
+                <b>02</b>
+              </div>
+              <div>
+                <span className="why-point-icon">↗</span>
+                <span>
+                  <strong>Made for action</strong>
+                  <small>
+                    Generate audit links, send proposals, and message prospects on WhatsApp or SMS in one workspace.
+                  </small>
+                </span>
+                <b>03</b>
+              </div>
+            </div>
+          </section>
+          <section className="landing-details below-fold-section" aria-label="How LeadGlut works step by step">
+            <div className="detail-intro">
+              <span className="panel-kicker">Built for momentum</span>
+              <h2>
+                Less hunting.
+                <br />
+                <i>More growing.</i>
+              </h2>
+              <p>
+                LeadGlut keeps your pipeline focused on businesses most likely to say yes.
+                Set your niche once, then spend your time closing clients.
+              </p>
+            </div>
+            <div className="detail-list">
+              <div>
+                <span>01</span>
+                <strong>Tell us who you want to reach</strong>
+                <small>
+                  Pick a business category, Indian city, and website signal that fit your service.
+                </small>
+              </div>
+              <div>
+                <span>02</span>
+                <strong>Review your best matches</strong>
+                <small>
+                  Inspect lead fit scores, contact availability, and digital presence before unlocking.
+                </small>
+              </div>
+              <div>
+                <span>03</span>
+                <strong>Turn insight into action</strong>
+                <small>
+                  Save verified leads into your CRM and start WhatsApp, SMS, or Email conversations immediately.
+                </small>
+              </div>
+            </div>
+          </section>
+          <section className="landing-banner pricing-section below-fold-section" id="pricing">
+            <div className="pricing-copy">
+              <span className="panel-kicker">Simple, transparent pricing</span>
+              <h2>
+                Every qualified lead
+                <br />
+                <i>just ₹1.</i>
+              </h2>
+              <p>
+                Start free on Pay-As-You-Go and pay ₹1 per unlocked lead, or choose a monthly Growth Plan
+                (Starter ₹1/mo · Pro ₹2/mo · Scale ₹3/mo) to remove WhatsApp branding and add team seats.
+              </p>
+              <div className="pricing-points">
+                <span>✓ Free workspace · ₹1/lead Pay-As-You-Go</span>
+                <span>✓ ₹10 bonus after +91 phone verification and ₹100+ recharge</span>
+                <span>✓ Optional ₹1–₹3/mo Growth Plans remove WhatsApp footer</span>
+              </div>
+            </div>
+            <div className="price-card">
+              <span className="price-label">PAY PER LEAD</span>
+              <strong>₹1</strong>
+              <span className="price-unit">for every qualified lead</span>
+              <button
+                className="primary-button large"
+                onClick={() => openAuth("signup")}
+              >
+                Create your workspace <span>→</span>
+              </button>
+            </div>
+          </section>
+          <section
+            className="testimonials-section reveal"
+            id="testimonials"
+            data-reveal
+          >
+            <div className="section-heading">
+              <span className="panel-kicker">Our testimonials</span>
+              <h2>Good leads make good stories.</h2>
+            </div>
+            <div className="testimonial-grid">
+              <blockquote>
+                “LeadGlut helped us stop guessing and start having conversations
+                with the right prospects.”
+                <footer>
+                  <b>Riya Mehta</b>
+                  <small>Growth lead, Northstar</small>
+                </footer>
+              </blockquote>
+              <blockquote>
+                “The ₹1 pricing is refreshingly simple. We can test new
+                audiences without risking our budget.”
+                <footer>
+                  <b>Arjun Kapoor</b>
+                  <small>Founder, Arc Studio</small>
+                </footer>
+              </blockquote>
+              <blockquote>
+                “Everything feels focused, from discovery to follow-up. Our team
+                finally works from the same list.”
+                <footer>
+                  <b>Neha Sharma</b>
+                  <small>Sales manager, Loom</small>
+                </footer>
+              </blockquote>
+            </div>
+          </section>
+          <section className="faq-section reveal below-fold-section" id="faq" data-reveal>
+            <div className="section-heading">
+              <span className="panel-kicker">Frequently asked questions</span>
+              <h2>Questions, answered clearly.</h2>
+            </div>
+            <div className="faq-list">
+              {LANDING_FAQS.map((item, idx) => (
+                <details key={item.question} open={idx === 0}>
+                  <summary>{item.question}</summary>
+                  <p>{item.answer}</p>
+                </details>
+              ))}
+            </div>
+          </section>
+          <footer className="landing-footer below-fold-section" id="about">
+            <div className="footer-brand">
+              <Logo />
+              <p>
+                High-intent local business leads, CRM &amp; WhatsApp outreach by{" "}
+                <a href="https://webglut.in" rel="noopener noreferrer" target="_blank">
+                  Webglut
+                </a>
+                .
+              </p>
+            </div>
+            <div className="footer-links">
+              <div>
+                <strong>Product</strong>
+                <a href="#how">How it works</a>
+                <a href="#answers">Quick answers</a>
+                <a href="#pricing">Pricing</a>
+                <a href="#faq">FAQ</a>
+              </div>
+              <div>
+                <strong>Company</strong>
+                <SmartLink href="/our-story">Our story</SmartLink>
+                <SmartLink href="/contact">Contact</SmartLink>
+                <SmartLink href="/privacy">Privacy</SmartLink>
+                <a href="/llms.txt">LLMs.txt</a>
+              </div>
+              <div>
+                <strong>Get started</strong>
+                <button onClick={() => openAuth("signup")}>
+                  Create account
+                </button>
+                <button onClick={() => openAuth("signin")}>Sign in</button>
+              </div>
+            </div>
+            <div className="footer-bottom">
+              <span>© 2026 LeadGlut by Webglut. Built for better growth.</span>
+              <span>leadglut.in · hello@leadglut.com</span>
+            </div>
+          </footer>
+          {authOpen && (
+            <div className="modal-backdrop" onClick={() => setAuthOpen(false)}>
+              <form
+                className="auth-modal"
+                onSubmit={enterApp}
+                noValidate
+                onClick={(event) => event.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className="close-button"
+                  onClick={() => setAuthOpen(false)}
+                >
+                  ×
+                </button>
+                <Logo />
+                <span className="modal-kicker">
+                  {authMode === "signup"
+                    ? "Start your growth story"
+                    : authMode === "reset"
+                      ? "Account recovery"
+                      : authMode === "verify"
+                        ? "One quick step"
+                        : "Welcome back"}
+                </span>
+                <h2>
+                  {authMode === "signup"
+                    ? "Create your account"
+                    : authMode === "reset"
+                      ? "Reset your password"
+                      : authMode === "verify"
+                        ? "Verify your email"
+                        : "Sign in to LeadGlut"}
+                </h2>
+                <p>
+                  {authMode === "signup"
+                    ? "Your next customer is closer than you think."
+                    : authMode === "reset"
+                      ? "Enter your email and we'll send you a secure reset link."
+                      : authMode === "verify"
+                        ? "Check your inbox, click the verification link, then come back here."
+                        : "Pick up where you left off."}
+                </p>
+                {authMode === "signup" && (
+                  <label>
+                    Full name
+                    <input
+                      className={authFieldErrors.name ? "input-invalid" : ""}
+                      value={fullName}
+                      onChange={(event) => {
+                        setFullName(event.target.value);
+                        if (authFieldErrors.name) {
+                          setAuthFieldErrors((prev) => ({ ...prev, name: undefined }));
+                        }
+                      }}
+                      placeholder="Akhand Pratap Singh"
+                    />
+                    {authFieldErrors.name && (
+                      <span className="field-error-text">{authFieldErrors.name}</span>
+                    )}
+                  </label>
+                )}
+                {authMode !== "verify" && (
+                  <label>
+                    Email address
+                    <input
+                      className={authFieldErrors.email ? "input-invalid" : ""}
+                      type="email"
+                      value={authEmail}
+                      onChange={(event) => {
+                        setAuthEmail(event.target.value);
+                        if (authFieldErrors.email) {
+                          setAuthFieldErrors((prev) => ({ ...prev, email: undefined }));
+                        }
+                      }}
+                      placeholder="you@company.com"
+                    />
+                    {authFieldErrors.email && (
+                      <span className="field-error-text">{authFieldErrors.email}</span>
+                    )}
+                  </label>
+                )}
+                {(authMode === "signup" || authMode === "signin") && (
+                  <label>
+                    Password
+                    <PasswordInput
+                      className={authFieldErrors.password ? "input-invalid" : ""}
+                      minLength={6}
+                      value={authPassword}
+                      onChange={(event) => {
+                        setAuthPassword(event.target.value);
+                        if (authFieldErrors.password) {
+                          setAuthFieldErrors((prev) => ({ ...prev, password: undefined }));
+                        }
+                      }}
+                      placeholder="••••••••"
+                    />
+                    {authFieldErrors.password && (
+                      <span className="field-error-text">{authFieldErrors.password}</span>
+                    )}
+                  </label>
+                )}
+                {authMode === "signin" && (
+                  <button
+                    type="button"
+                    className="forgot-password"
+                    onClick={() => {
+                      setAuthError("");
+                      setAuthMessage("");
+                      setAuthFieldErrors({});
+                      setAuthMode("reset");
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                )}
+                {authMode === "verify" && (
+                  <div className="verification-note">
+                    <strong>{authEmail || auth.currentUser?.email}</strong>
+                    {authMessage && <span>{authMessage}</span>}
+                  </div>
+                )}
+                {authError && <p className="auth-error">{authError}</p>}
+                {authMessage && authMode !== "verify" && (
+                  <p className="auth-message">{authMessage}</p>
+                )}
+                {authMode === "verify" ? (
+                  <>
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className="primary-button full"
+                    >
+                      {authLoading
+                        ? "Checking..."
+                        : "I've verified my email"}{" "}
+                      {!authLoading && <span>→</span>}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={authLoading}
+                      className="text-button verification-resend"
+                      onClick={resendVerificationEmail}
+                    >
+                      {authLoading ? "Sending..." : "Resend verification email"}
+                    </button>
+                    <div className="auth-switch">
+                      Want to use another account?{" "}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          pendingVerificationRef.current = false;
+                          setAuthError("");
+                          setAuthMessage("");
+                          setAuthFieldErrors({});
+                          setAuthMode("signin");
+                        }}
+                      >
+                        Sign in
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className="primary-button full"
+                    >
+                      {authLoading
+                        ? "Please wait..."
+                        : authMode === "signup"
+                          ? "Create free account"
+                          : authMode === "reset"
+                            ? "Send reset link"
+                            : "Sign in"}{" "}
+                      {!authLoading && <span>→</span>}
+                    </button>
+                    {(authMode === "signin" || authMode === "signup") && (
+                      <>
+                        <div className="auth-divider">
+                          <span>or</span>
+                        </div>
+                        <div className="auth-provider-stack">
+                          <button
+                            type="button"
+                            disabled={authLoading}
+                            className="google-button"
+                            onClick={signInWithGoogle}
+                          >
+                            <span className="google-mark">G</span>
+                            <span>Continue with Google</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={authLoading}
+                            className="facebook-button"
+                            onClick={signInWithFacebook}
+                          >
+                            <span className="facebook-mark">f</span>
+                            <span>Continue with Facebook</span>
+                          </button>
+                          {authMode === "signin" && (
+                            <button
+                              type="button"
+                              disabled={authLoading}
+                              className="google-button passkey-button"
+                              onClick={() => void signInWithPasskey()}
+                            >
+                              <span className="passkey-mark" aria-hidden="true">
+                                <svg
+                                  width="15"
+                                  height="15"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <circle cx="7.5" cy="15.5" r="4.5" />
+                                  <path d="m21 2-9.6 9.6" />
+                                  <path d="m15.5 7.5 2.5 2.5" />
+                                </svg>
+                              </span>
+                              <span>Sign in with Passkey (Touch ID / Device)</span>
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                    <div className="auth-switch">
+                      {authMode === "signup"
+                        ? "Already have an account?"
+                        : authMode === "reset"
+                          ? "Remember your password?"
+                          : "New to LeadGlut?"}{" "}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthError("");
+                          setAuthMessage("");
+                          setAuthFieldErrors({});
+                          setAuthMode(
+                            authMode === "signup" ? "signin" : "signup",
+                          );
+                        }}
+                      >
+                        {authMode === "signup"
+                          ? "Sign in"
+                          : authMode === "reset"
+                            ? "Sign in"
+                            : "Create account"}
+                      </button>
+                    </div>
+                  </>
+                )}
+                <small className="demo-hint">
+                  Secured by Firebase Authentication.
+                </small>
+              </form>
+            </div>
+          )}
+          {maintenanceNoticeOpen && (
+            <div
+              className="maintenance-notice-backdrop"
+              role="dialog"
+              aria-modal="true"
+              onClick={() => setMaintenanceNoticeOpen(false)}
+            >
+              <div
+                className="maintenance-notice"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className="close-button"
+                  onClick={() => setMaintenanceNoticeOpen(false)}
+                >
+                  ×
+                </button>
+                <div className="maintenance-icon">✦</div>
+                <span className="modal-kicker">Temporarily unavailable</span>
+                <h2>Sign in is taking a short break</h2>
+                <p>{maintenance.message}</p>
+                <small>Our team is working on it. Please try again soon.</small>
+                <button
+                  type="button"
+                  className="primary-button full"
+                  onClick={() => setMaintenanceNoticeOpen(false)}
+                >
+                  Okay, got it <span>→</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </LandingPage>
+      </main>
+    </>
+  );
+}

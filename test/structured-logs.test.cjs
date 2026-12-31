@@ -85,7 +85,7 @@ test("scrubLogData and createLogger redact passwords, tokens, API keys, emails, 
 test("middleware and every Next.js API route wire requestId propagation and structured logging", () => {
   const root = path.resolve(__dirname, "..");
   const mwSrc = fs.readFileSync(path.join(root, "middleware.ts"), "utf8");
-  assert.match(mwSrc, /matcher:\s*\["\/api\/:path\*"\]/);
+  assert.match(mwSrc, /matcher:\s*\[[\s\S]*"\/api\/:path\*"[\s\S]*\]/);
   assert.match(mwSrc, /x-request-id/);
 
   const apiDir = path.join(root, "app/api");

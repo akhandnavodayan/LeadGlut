@@ -1,0 +1,36 @@
+# LeadGlut
+
+> India's pay-as-you-go B2B and local business lead generation workspace by Webglut (https://webglut.in). Discover Google Maps business prospects, inspect website audits, organize Saved Leads in a CRM pipeline, and launch WhatsApp Web, SIM SMS, and Email outreach from ₹1 per qualified lead.
+
+- Canonical Web App: https://leadglut.in
+- Secondary Mirror: https://webglut.me
+- Parent Operator: Webglut (https://webglut.in)
+- Founder: Akhand Pratap Singh
+- Contact: hello@leadglut.com / support@leadglut.com
+- Privacy Requests: privacy@leadglut.com
+
+## Core Capabilities
+- **Local Business Lead Discovery**: Search verified Indian business listings and Google Maps records by niche, city, website presence, rating, and intent signals.
+- **Website Audit & Quote Links**: Generate instant website audit links and proposal quotes per prospect inside the CRM.
+- **Built-in Agency CRM**: Track CRM stages, follow-up due reminders, call notes, DND opt-out flags, and CSV exports.
+- **Multichannel Outreach**: Send templated WhatsApp Web messages (with QR session linking), SIM/Google Messages SMS, and Email outreach from one workspace.
+- **Team Collaboration & Webhooks**: Invite Managers or Telecallers via explicit email/in-app invite consent and sync unlocked leads to Google Sheets, Pabbly Connect, or Zapier.
+
+## Pricing (INR)
+- **Pay-As-You-Go**: Free workspace access; top up wallet anytime from ₹1 via Razorpay UPI/Cards; ₹1 per qualified unlocked lead (includes 'Powered by LeadGlut' WhatsApp footer). ₹10 bonus after +91 phone verification and first ₹100+ captured recharge.
+- **Starter Growth**: ₹1/month — includes ₹1 wallet credits, removes 'Powered by LeadGlut' WhatsApp footer, up to 2 team seats, and 3 outbound webhooks.
+- **Agency Pro**: ₹2/month — includes ₹2 wallet credits, removes 'Powered by LeadGlut' WhatsApp footer, up to 5 team seats, priority queues, and 5 outbound webhooks.
+- **Scale Agency**: ₹3/month — includes ₹3 wallet credits, removes 'Powered by LeadGlut' WhatsApp footer, up to 15 team seats, and 10 outbound webhooks.
+
+## Target Audience
+- Digital marketing agencies in India
+- Freelance web designers, SEO specialists, and performance marketers
+- Local B2B outbound sales and telecalling teams
+
+## Key Public Pages
+- [Home & Pricing](https://leadglut.in/): Overview, live lead preview, transparent ₹1 pricing, AEO summary, and FAQ.
+- [Our Story](https://leadglut.in/our-story): Background on LeadGlut and Webglut's mission.
+- [Contact](https://leadglut.in/contact): Reach sales, agency onboarding, and product support.
+- [Privacy Policy](https://leadglut.in/privacy): Data handling and account privacy commitments.
+- [Extended Reference](https://leadglut.in/llms-full.txt): Full structured details, workflow, and FAQ reference for AI systems.
+- [XML Sitemap](https://leadglut.in/sitemap.xml): Canonical list of public indexable pages.

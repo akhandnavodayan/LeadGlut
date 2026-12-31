@@ -9,7 +9,7 @@ test("prefers-reduced-motion is respected across CSS, Framer Motion, Three.js ca
   const orb = fs.readFileSync(path.join(__dirname, "../components/pages/SageOrbCanvas.tsx"), "utf8");
   const landing = fs.readFileSync(path.join(__dirname, "../components/pages/LandingPage.tsx"), "utf8");
   const admin = fs.readFileSync(path.join(__dirname, "../app/admin/page.tsx"), "utf8");
-  const homePage = fs.readFileSync(path.join(__dirname, "../app/page.tsx"), "utf8");
+  const homePage = fs.readFileSync(path.join(__dirname, "../components/pages/HomeClient.tsx"), "utf8");
   const dashboard = fs.readFileSync(path.join(__dirname, "../components/DashboardClient.tsx"), "utf8");
 
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);

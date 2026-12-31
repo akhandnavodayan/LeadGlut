@@ -112,11 +112,37 @@ export default function nextConfig(phase: string): NextConfig {
           ],
         },
         {
+          source: "/(llms\\.txt|llms-full\\.txt|sitemap\\.xml)",
+          headers: [
+            {
+              key: "Cache-Control",
+              value: "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400",
+            },
+          ],
+        },
+        {
           source: "/(login|reset-password)",
           headers: [
             {
               key: "Cache-Control",
               value: "private, no-store, max-age=0",
+            },
+            {
+              key: "X-Robots-Tag",
+              value: "noindex, nofollow, noarchive",
+            },
+          ],
+        },
+        {
+          source: "/(team|audit|quote)/:path*",
+          headers: [
+            {
+              key: "Cache-Control",
+              value: "private, no-store, max-age=0",
+            },
+            {
+              key: "X-Robots-Tag",
+              value: "noindex, nofollow, noarchive",
             },
           ],
         },
@@ -135,6 +161,10 @@ export default function nextConfig(phase: string): NextConfig {
             {
               key: "Cache-Control",
               value: "private, no-store, max-age=0",
+            },
+            {
+              key: "X-Robots-Tag",
+              value: "noindex, nofollow, noarchive",
             },
           ],
         },

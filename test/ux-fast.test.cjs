@@ -176,7 +176,7 @@ test("#18 DB index audit covers query plans and proves IXSCAN beats COLLSCAN", a
 
 test("#19 CDN assetPrefix, private no-store headers, and lazy bundle splitting are configured", () => {
   const nextCfg = fs.readFileSync(path.join(SITE_DIR, "next.config.ts"), "utf8");
-  const pageSrc = fs.readFileSync(path.join(SITE_DIR, "app/page.tsx"), "utf8");
+  const pageSrc = fs.readFileSync(path.join(SITE_DIR, "components/pages/HomeClient.tsx"), "utf8");
   const dashSrc = fs.readFileSync(path.join(SITE_DIR, "components/DashboardClient.tsx"), "utf8");
 
   assert.match(nextCfg, /assetPrefix:\s*process\.env\.CDN_URL/);

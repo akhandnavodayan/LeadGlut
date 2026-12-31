@@ -7,7 +7,7 @@ test("keyboard navigation provides skip link, main landmark, high-contrast globa
   const layoutSrc = fs.readFileSync(path.join(__dirname, "../app/layout.tsx"), "utf8");
   const cssSrc = fs.readFileSync(path.join(__dirname, "../app/globals.css"), "utf8");
   const dashSrc = fs.readFileSync(path.join(__dirname, "../components/DashboardClient.tsx"), "utf8");
-  const pageSrc = fs.readFileSync(path.join(__dirname, "../app/page.tsx"), "utf8");
+  const pageSrc = fs.readFileSync(path.join(__dirname, "../components/pages/HomeClient.tsx"), "utf8");
   const hookSrc = fs.readFileSync(
     path.join(__dirname, "../components/useDialogEscapeAndFocus.ts"),
     "utf8",

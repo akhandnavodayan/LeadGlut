@@ -60,7 +60,7 @@ test("runIdleChunked keeps each execution slice below 50ms budget cleanly", asyn
 
 test("below-fold sections apply content-visibility: auto while preserving focus-within & first screen", () => {
   const cssSrc = fs.readFileSync(path.join(__dirname, "../app/globals.css"), "utf8");
-  const pageSrc = fs.readFileSync(path.join(__dirname, "../app/page.tsx"), "utf8");
+  const pageSrc = fs.readFileSync(path.join(__dirname, "../components/pages/HomeClient.tsx"), "utf8");
 
   assert.match(cssSrc, /\.below-fold-section\s*\{[\s\S]*content-visibility:\s*auto;/);
   assert.match(cssSrc, /\.below-fold-section:focus-within\s*\{[\s\S]*content-visibility:\s*visible;/);

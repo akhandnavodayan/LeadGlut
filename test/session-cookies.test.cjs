@@ -18,7 +18,7 @@ test("auth logout endpoint clears 2FA cookie with HttpOnly, SameSite, Secure and
   assert.match(twoFactorSrc, /sameSite:\s*"lax"/);
   assert.match(twoFactorSrc, /maxAge:\s*0/);
 
-  for (const file of ["components/DashboardClient.tsx", "app/page.tsx", "app/admin/page.tsx"]) {
+  for (const file of ["components/DashboardClient.tsx", "components/pages/HomeClient.tsx", "app/admin/page.tsx"]) {
     const src = fs.readFileSync(path.join(root, file), "utf8");
     assert.match(src, /\/api\/auth\/logout/, `Missing server logout cookie cleanup in ${file}`);
   }

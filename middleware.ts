@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifySameOriginCsrf } from "./lib/csrf";
+import {
+  canonicalUrlForPath,
+  isStagingEnvironmentOrHost,
+  resolveSecondaryDomainRedirect,
+} from "./lib/seo";
 
 function resolveEdgeRequestId(rawValue: string | null) {
   const trimmed = typeof rawValue === "string" ? rawValue.trim() : "";
@@ -9,19 +14,39 @@ function resolveEdgeRequestId(rawValue: string | null) {
   return crypto.randomUUID();
 }
 
-function isStagingRequest(request: NextRequest) {
-  if (process.env.IS_STAGING === "1" || process.env.MONGODB_DB === "leadglut_staging") {
-    return true;
-  }
-  const host = (request.headers.get("host") || "").trim().toLowerCase();
-  return /^staging\./.test(host);
-}
-
 export function middleware(request: NextRequest) {
   const requestId = resolveEdgeRequestId(request.headers.get("x-request-id"));
+  const host = request.headers.get("host") || "";
+  const pathname = request.nextUrl.pathname || "/";
+  const isApiRoute = pathname.startsWith("/api/");
+
+  if (!isApiRoute) {
+    const redirectTarget = resolveSecondaryDomainRedirect({
+      method: request.method,
+      host,
+      pathname,
+      search: request.nextUrl.search || "",
+    });
+    if (redirectTarget) {
+      const redirectRes = NextResponse.redirect(redirectTarget, { status: 301 });
+      redirectRes.headers.set("x-request-id", requestId);
+      redirectRes.headers.set("Cache-Control", "public, max-age=3600");
+      return redirectRes;
+    }
+
+    const response = NextResponse.next();
+    response.headers.set("x-request-id", requestId);
+    if (isStagingEnvironmentOrHost(host)) {
+      response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    } else if (pathname === "/" || pathname === "/our-story" || pathname === "/contact" || pathname === "/privacy") {
+      response.headers.set("Link", `<${canonicalUrlForPath(pathname)}>; rel="canonical"`);
+    }
+    return response;
+  }
+
   const csrf = verifySameOriginCsrf({
     method: request.method,
-    pathname: request.nextUrl.pathname,
+    pathname,
     headers: request.headers,
   });
   if (!csrf.allowed) {
@@ -40,12 +65,21 @@ export function middleware(request: NextRequest) {
     request: { headers: requestHeaders },
   });
   response.headers.set("x-request-id", requestId);
-  if (isStagingRequest(request)) {
+  if (isStagingEnvironmentOrHost(host)) {
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   }
   return response;
 }
 
 export const config = {
-  matcher: ["/api/:path*"],
+  matcher: [
+    "/api/:path*",
+    "/",
+    "/our-story",
+    "/contact",
+    "/privacy",
+    "/sitemap.xml",
+    "/llms.txt",
+    "/llms-full.txt",
+  ],
 };

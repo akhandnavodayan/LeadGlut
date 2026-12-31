@@ -26,7 +26,7 @@ test("login error text and timing floor are identical whether email exists or no
 });
 
 test("no UI login form exposes user-not-found enumeration copy", () => {
-  const home = fs.readFileSync(path.join(__dirname, "../app/page.tsx"), "utf8");
+  const home = fs.readFileSync(path.join(__dirname, "../components/pages/HomeClient.tsx"), "utf8");
   const dashboard = fs.readFileSync(
     path.join(__dirname, "../components/DashboardClient.tsx"),
     "utf8",

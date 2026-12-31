@@ -314,7 +314,7 @@ test("workspace-rbac clamps ?tab=Find+leads & ?tab=Wallet cleanly and gates unre
 
 test("DashboardClient and Home enforce zero role flash and tab/panel guards", () => {
   const clientSrc = fs.readFileSync(path.join(PROJECT_ROOT, "components/DashboardClient.tsx"), "utf8");
-  const homeSrc = fs.readFileSync(path.join(PROJECT_ROOT, "app/page.tsx"), "utf8");
+  const homeSrc = fs.readFileSync(path.join(PROJECT_ROOT, "components/pages/HomeClient.tsx"), "utf8");
 
   assert.match(homeSrc, /initialWorkspace=\{workspaceHydration\.resolved \? workspaceHydration\.workspace : null\}/);
   assert.match(homeSrc, /initialPendingInvites=\{workspaceHydration\.pendingInvites\}/);

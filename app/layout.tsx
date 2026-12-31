@@ -2,22 +2,68 @@ import type { Metadata, Viewport } from "next";
 import { GlobalErrorReporter } from "../components/GlobalErrorReporter";
 import { PwaInstaller } from "../components/PwaInstaller";
 import { ToastViewport } from "../components/ToastViewport";
+import { resolveCanonicalOrigin } from "../lib/seo";
 import { THEME_INIT_SCRIPT } from "../lib/theme-script";
 import "./globals.css";
 
 function resolveMetadataBase() {
-  const raw = process.env.APP_URL || process.env.NEXT_PUBLIC_SITE_URL || "https://leadglut.in";
+  const origin = resolveCanonicalOrigin();
   try {
-    return new URL(raw);
+    return new URL(origin);
   } catch {
     return new URL("https://leadglut.in");
   }
 }
 
+const googleVerification = process.env.GOOGLE_SITE_VERIFICATION?.trim();
+const bingVerification = process.env.BING_SITE_VERIFICATION?.trim();
+
 export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
-  title: "LeadGlut — Find your next customer",
-  description: "Intent-led leads for ambitious teams.",
+  applicationName: "LeadGlut",
+  title: {
+    default: "LeadGlut — B2B Lead Generation India, Google Maps Leads & WhatsApp CRM",
+    template: "%s — LeadGlut",
+  },
+  description:
+    "Find verified B2B and local business leads in India from ₹1 per lead. Google Maps lead finder, agency CRM pipeline, and WhatsApp, SMS & Email outreach automation.",
+  keywords: [
+    "B2B lead generation India",
+    "local business leads",
+    "Google Maps lead finder",
+    "WhatsApp outreach automation",
+    "CRM for agencies",
+    "LeadGlut",
+  ],
+  authors: [{ name: "Akhand Pratap Singh" }, { name: "Webglut", url: "https://webglut.in" }],
+  creator: "Webglut",
+  publisher: "Webglut",
+  category: "Business",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_IN",
+    siteName: "LeadGlut",
+    title: "LeadGlut — B2B Lead Generation India, Google Maps Leads & WhatsApp CRM",
+    description:
+      "Find verified B2B and local business leads in India from ₹1 per lead. Google Maps lead finder, CRM pipeline, and WhatsApp, SMS & Email outreach.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "LeadGlut — B2B Lead Generation India, Google Maps Leads & WhatsApp CRM",
+    description:
+      "Find verified B2B and local business leads in India from ₹1 per lead. Google Maps lead finder, CRM pipeline, and WhatsApp, SMS & Email outreach.",
+  },
+  ...(googleVerification || bingVerification
+    ? {
+        verification: {
+          ...(googleVerification ? { google: googleVerification } : {}),
+          ...(bingVerification ? { other: { "msvalidate.01": bingVerification } } : {}),
+        },
+      }
+    : {}),
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
@@ -31,7 +77,12 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0f172a",
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0d1412" },
+  ],
 };
 
 const themeInitScript = THEME_INIT_SCRIPT;
@@ -42,6 +93,12 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <link
+          rel="alternate"
+          type="text/plain"
+          href="/llms.txt"
+          title="LeadGlut LLM Summary"
+        />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body>

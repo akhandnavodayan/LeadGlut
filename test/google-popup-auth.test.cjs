@@ -79,7 +79,7 @@ test("Google login flows use popup with select_account, never signInWithRedirect
   assert.doesNotMatch(firebaseTs, /signInWithRedirect/);
 
   for (const rel of [
-    "app/page.tsx",
+    "components/pages/HomeClient.tsx",
     "components/DashboardClient.tsx",
     "components/dashboard/TwoFactorPanels.tsx",
     "app/admin/page.tsx",
@@ -101,7 +101,7 @@ test("Google login flows use popup with select_account, never signInWithRedirect
 });
 
 test("auth modals group social and Passkey CTAs inside auth-provider-stack with uniform spacing", () => {
-  const home = fs.readFileSync(path.join(ROOT, "app/page.tsx"), "utf8");
+  const home = fs.readFileSync(path.join(ROOT, "components/pages/HomeClient.tsx"), "utf8");
   const dashboard = fs.readFileSync(path.join(ROOT, "components/DashboardClient.tsx"), "utf8");
   const css = fs.readFileSync(path.join(ROOT, "app/globals.css"), "utf8");
 

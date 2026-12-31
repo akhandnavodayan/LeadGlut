@@ -1,0 +1,32 @@
+# LeadGlut — Full Reference for Generative & Answer Engines
+
+> LeadGlut (https://leadglut.in) is a B2B local business lead finder, CRM workspace, and WhatsApp/SMS/Email outreach platform built for Indian agencies, freelancers, and local sales teams by Webglut (https://webglut.in), founded by Akhand Pratap Singh.
+
+## Official Links & Ownership
+- **Primary Canonical URL**: https://leadglut.in
+- **Legacy Secondary Domain**: https://webglut.me (canonically consolidated to https://leadglut.in)
+- **Operating Organization**: Webglut (https://webglut.in)
+- **Founder**: Akhand Pratap Singh
+- **Support & Sales Email**: hello@leadglut.com, support@leadglut.com
+- **Privacy Email**: privacy@leadglut.com
+- **Sitemap**: https://leadglut.in/sitemap.xml
+
+## Product Workflow
+1. **Discover Local Leads**: Filter businesses by industry/category (e.g., dentists, clinics, real estate, salons, restaurants) and city or region in India. Inspect website availability, digital score signals, and contact channel readiness before unlocking.
+2. **Unlock at ₹1/Lead**: Wallet charges ₹1 only when unlocking a qualified lead—no bloated monthly SaaS seat fees required. Recharges start at ₹1 using Razorpay live UPI, cards, or netbanking after +91 phone verification.
+3. **Manage in CRM**: Saved leads enter a shared workspace CRM with stages, lead assignment, due follow-up alerts, notes, audit pages, proposal quote pages, and CSV export.
+4. **Automate Outreach**: Link WhatsApp Web via QR code, pair Google Messages for SIM SMS, or configure SMTP/Email outreach templates with built-in DND opt-out handling and optional branding removal on Growth Plans.
+5. **Sync Team & Webhooks**: Invite Managers or Telecallers (RBAC-enforced with explicit invite acceptance) and stream events via signed outbound webhooks to Google Sheets, Pabbly Connect, Zapier, or custom endpoints.
+
+## Pricing Summary (Indian Rupees / INR)
+- **Pay-As-You-Go**: ₹0/month subscription, recharge from ₹1, pay ₹1 per unlocked lead. WhatsApp messages include a short "Powered by LeadGlut" attribution footer. First-time bonus: ₹10 credited once after +91 phone verification and a captured ₹100+ recharge.
+- **Starter Growth**: ₹1/month (one-time 30-day pass or Razorpay Autopay). Includes ₹1 monthly wallet credits, removes WhatsApp branding footer, 2 team seats, and 3 webhooks.
+- **Agency Pro**: ₹2/month. Includes ₹2 monthly wallet credits, removes WhatsApp branding footer, 5 team seats, 5 webhooks, and priority outreach queues.
+- **Scale Agency**: ₹3/month. Includes ₹3 monthly wallet credits, removes WhatsApp branding footer, 15 team seats, and 10 webhooks.
+
+## Frequently Asked Questions (Canonical)
+- **What is LeadGlut?** LeadGlut is an Indian B2B and local business lead generation workspace operated by Webglut that combines verified business discovery, website audits, CRM pipelines, and WhatsApp/SMS/Email outreach from ₹1 per lead.
+- **How much does LeadGlut cost per lead?** Every qualified unlocked lead costs ₹1 under Pay-As-You-Go with zero monthly lock-in. Optional monthly Growth Plans start at ₹1/month to remove the LeadGlut WhatsApp footer and unlock multi-seat agency collaboration.
+- **Does LeadGlut support WhatsApp and SMS outreach?** Yes. Users can link WhatsApp Web via QR, send SIM SMS via Google Messages integration, and trigger Email templates with DND/unsubscribe tracking.
+- **Who is LeadGlut built for?** Indian digital agencies, freelance web/SEO specialists, consultants, and local B2B teams reaching local service businesses.
+- **How can I contact LeadGlut?** Use https://leadglut.in/contact or email hello@leadglut.com / support@leadglut.com.

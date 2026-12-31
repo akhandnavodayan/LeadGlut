@@ -156,9 +156,18 @@ test("app/robots.ts blocks crawlers completely on staging and allows public rout
 
     currentHost = "www.webglut.me";
     const prodRobots = await robotsMod.default();
-    assert.deepEqual(prodRobots.rules, [
-      { userAgent: "*", allow: "/", disallow: ["/admin", "/api/"] },
-    ]);
+    assert.ok(Array.isArray(prodRobots.rules));
+    assert.equal(prodRobots.rules[0].userAgent, "*");
+    assert.equal(prodRobots.rules[0].allow, "/");
+    assert.ok(prodRobots.rules[0].disallow.includes("/admin"));
+    assert.ok(prodRobots.rules[0].disallow.includes("/api/"));
+    for (const bot of ["OAI-SearchBot", "GPTBot", "PerplexityBot", "ClaudeBot", "Google-Extended", "Applebot-Extended", "Bingbot"]) {
+      assert.ok(
+        prodRobots.rules.some((rule) => rule.userAgent === bot && rule.allow === "/"),
+        `Missing explicit allow rule for ${bot}`,
+      );
+    }
+    assert.equal(prodRobots.sitemap, "https://leadglut.in/sitemap.xml");
   } finally {
     if (prevIsStaging !== undefined) process.env.IS_STAGING = prevIsStaging;
     else delete process.env.IS_STAGING;

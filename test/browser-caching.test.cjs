@@ -17,7 +17,7 @@ test("browser caching headers separate immutable hashed assets, short public pag
 
 test("release script clears route-cache before restart and root page does not reset auth boot on state change", () => {
   const vmRelease = fs.readFileSync(path.join(__dirname, "../scripts/vm-release.sh"), "utf8");
-  const rootPage = fs.readFileSync(path.join(__dirname, "../app/page.tsx"), "utf8");
+  const rootPage = fs.readFileSync(path.join(__dirname, "../components/pages/HomeClient.tsx"), "utf8");
   const errBoundary = fs.readFileSync(path.join(__dirname, "../app/error.tsx"), "utf8");
 
   assert.match(vmRelease, /\.next\/server\/route-cache/);
