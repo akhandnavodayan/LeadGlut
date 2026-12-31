@@ -20,5 +20,8 @@ test("keyboard navigation provides skip link, main landmark, high-contrast globa
   assert.match(cssSrc, /a:focus-visible,\s*button:focus-visible,\s*input:focus-visible/);
   assert.match(hookSrc, /event\.key === "Escape"/);
   assert.match(hookSrc, /previousFocus\.focus\(\)/);
+  assert.match(hookSrc, /onCloseRef/);
+  assert.match(hookSrc, /\},\s*\[isOpen\]\)/);
+  assert.doesNotMatch(hookSrc, /\[\s*isOpen\s*,\s*onClose\s*\]/);
   assert.match(dashSrc, /useDialogEscapeAndFocus\(whatsappConnectOpen/);
 });
