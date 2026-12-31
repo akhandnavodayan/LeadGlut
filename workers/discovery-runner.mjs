@@ -7,15 +7,17 @@ import apiErrorsModule from "../lib/api-errors.js";
 import mongoClientModule from "../lib/mongo-client.js";
 import cacheModule from "../lib/ttl-cache.js";
 import ssrfModule from "../lib/ssrf-guard.js";
+import leadTextModule from "../lib/lead-text.js";
 
 const { assertSafeOutboundUrl, isPrivateHostname, isPrivateOrReservedIp } = ssrfModule;
+const { cleanLeadText } = leadTextModule;
 
 const { isFirestoreQuotaOpen } = apiErrorsModule;
 const { isMongoConfigured, tryMongoCollection } = mongoClientModule;
 const { invalidateCachePrefix } = cacheModule;
 
 function clean(value) {
-  return String(value || "").replace(/\s+/g, " ").trim();
+  return cleanLeadText(value);
 }
 const { normalizePhoneToE164 } = phoneIdentity;
 const emailPattern = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;

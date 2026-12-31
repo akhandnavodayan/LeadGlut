@@ -8,6 +8,7 @@ import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { loadWorkspacePlan } from "../../../../lib/plans-store";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
+import { getOrLoadCached } from "../../../../lib/ttl-cache";
 import {
   listMongoWalletTransactions,
   loadMongoWalletAccount,
@@ -22,17 +23,19 @@ import { withApiRoute } from "../../../../lib/api-route";
 async function recoverLinkedPhoneFromAuth(uid: string, tokenPhone: unknown): Promise<string | null> {
   const fromToken = normalizePhoneToE164(tokenPhone);
   if (fromToken) return fromToken;
-  try {
-    const { auth } = adminServices();
-    const firebaseUser = await runWithTimeout(
-      () => auth.getUser(uid),
-      6000,
-      "Authentication lookup timed out.",
-    );
-    return normalizePhoneToE164(firebaseUser.phoneNumber);
-  } catch {
-    return null;
-  }
+  return getOrLoadCached<string | null>(`phonecheck:${uid}`, 3_600_000, async () => {
+    try {
+      const { auth } = adminServices();
+      const firebaseUser = await runWithTimeout(
+        () => auth.getUser(uid),
+        4000,
+        "Authentication lookup timed out.",
+      );
+      return normalizePhoneToE164(firebaseUser.phoneNumber);
+    } catch {
+      return null;
+    }
+  });
 }
 
 async function handleInitialize(request: NextRequest) {
@@ -70,12 +73,9 @@ async function handleInitialize(request: NextRequest) {
         { limit: request.nextUrl.searchParams.get("historyLimit") || "50" },
         { defaultLimit: 50, maxLimit: 100 },
       );
-      const workspaceOwnerUid = await resolveWorkspaceForUser(db, user)
-        .then((ws) => ws.workspaceOwnerUid)
-        .catch(() => user.uid);
       const [history, activePlan] = await Promise.all([
         getWalletTransactionHistory(db, user.uid, historyPaging.limit).catch(() => []),
-        loadWorkspacePlan({ db, userId: workspaceOwnerUid }).catch(() => null),
+        loadWorkspacePlan({ db, userId: workspace.workspaceOwnerUid }).catch(() => null),
       ]);
 
       return NextResponse.json(
@@ -127,10 +127,7 @@ async function handleInitialize(request: NextRequest) {
           }
         }
 
-        const workspaceOwnerUid = await resolveWorkspaceForUser(db, user)
-          .then((ws) => ws.workspaceOwnerUid)
-          .catch(() => user.uid);
-        const activePlan = await loadWorkspacePlan({ db, userId: workspaceOwnerUid }).catch(() => null);
+        const activePlan = await loadWorkspacePlan({ db, userId: workspace.workspaceOwnerUid }).catch(() => null);
 
         return NextResponse.json(
           {

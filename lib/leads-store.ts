@@ -7,8 +7,9 @@ import {
 import { isMongoConfigured, tryMongoCollection } from "./mongo-client";
 import { executeMongoBulkWrites } from "./batch-write";
 import { getOrLoadCached, invalidateCachePrefix } from "./ttl-cache";
-import { loadMongoWalletAccount } from "./wallet-mongo";
+import { loadMongoWalletAccount, syncWalletAccountToMongo } from "./wallet-mongo";
 import { isAvailableLead, normalizePhoneToE164 } from "./wallet-ledger";
+import { cleanLeadText } from "./lead-text";
 
 type FirestoreDb = ReturnType<typeof adminServices>["db"];
 type StoreRecord = Record<string, unknown>;
@@ -126,12 +127,12 @@ function cleanStoredPhone(primary: unknown, fallback?: unknown): string | null {
 function normalizeAvailableLeadView(lead: StoreRecord) {
   return {
     id: String(lead.id || lead._id || ""),
-    name: lead.businessName || lead.name || "Unnamed business",
+    name: cleanLeadText(lead.businessName || lead.name || "Unnamed business") || "Unnamed business",
     phone: null,
     category: lead.category || null,
     status: lead.status || null,
     work: [lead.category, lead.status].filter(Boolean).join(" · ") || "Business lead",
-    location: lead.city || lead.address || "India",
+    location: cleanLeadText(lead.city || lead.address || "India") || "India",
     website: null,
     email: null,
     instagram: null,
@@ -172,7 +173,7 @@ export async function countAvailableLeadsCached(db: FirestoreDb, options: { fres
     }
     const fallback = await listAvailableLeadsWithFallback(db, options);
     return { total: fallback.leads.length, source: fallback.source };
-  });
+  }, { staleWhileErrorMs: 120_000 });
 }
 
 export async function listAvailableLeadsWithFallback(db: FirestoreDb, options: { fresh?: boolean } = {}) {
@@ -278,7 +279,7 @@ export async function listAvailableLeadsWithFallback(db: FirestoreDb, options: {
       }
       throw error;
     }
-  });
+  }, { staleWhileErrorMs: 120_000 });
 }
 
 export async function listSavedLeadsWithFallback(
@@ -293,12 +294,15 @@ export async function listSavedLeadsWithFallback(
     const savedById = new Map<string, StoreRecord>();
     const ownedById = new Map<string, StoreRecord>();
     let mongoHasSaved = false;
+    let mongoAccount: Record<string, unknown> | null = null;
 
     if (isMongoConfigured()) {
-      const [savedCol, leadsCol] = await Promise.all([
+      const [savedCol, leadsCol, loadedAccount] = await Promise.all([
         tryMongoCollection("saved_leads"),
         tryMongoCollection("leads"),
+        loadMongoWalletAccount(uid).catch(() => null),
       ]);
+      mongoAccount = loadedAccount as Record<string, unknown> | null;
       if (savedCol) {
         const docs = await savedCol.find({ userId: uid }).sort({ purchasedAt: -1 }).limit(500).toArray().catch(() => []);
         if (docs.length > 0) mongoHasSaved = true;
@@ -320,19 +324,14 @@ export async function listSavedLeadsWithFallback(
       }
     }
 
-    const fsSyncKey = `leads:saved:fssync:${uid}`;
     let quotaDegraded = isFirestoreQuotaOpen();
     let shouldQueryFirestore = false;
     if (!quotaDegraded) {
-      if (!mongoHasSaved) {
+      if (!isMongoConfigured()) {
         shouldQueryFirestore = true;
-      } else {
-        let syncDue = false;
-        await getOrLoadCached(fsSyncKey, 300_000, async () => {
-          syncDue = true;
-          return true;
-        });
-        shouldQueryFirestore = syncDue;
+      } else if (!mongoHasSaved && !mongoAccount?.savedLeadsSyncedAt && ownedById.size === 0) {
+        // First-time cold load before Mongo sync stamp exists
+        shouldQueryFirestore = true;
       }
     }
     const leadsCollection = db.collection("leads");
@@ -363,6 +362,9 @@ export async function listSavedLeadsWithFallback(
             mergeOutreachSavedRecords(savedById.get(doc.id), { id: doc.id, ...doc.data() }),
           );
         }
+        if (isMongoConfigured()) {
+          void syncWalletAccountToMongo(uid, { savedLeadsSyncedAt: new Date() }).catch(() => false);
+        }
       } catch (error) {
         if (isQuotaExceededError(error) || (error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")) {
           quotaDegraded = true;
@@ -388,9 +390,9 @@ export async function listSavedLeadsWithFallback(
       if (!isPurchasedRecord) continue;
 
       const phone = cleanStoredPhone(saved?.phone, owned?.phone);
-      const name = saved?.name || saved?.businessName || owned?.businessName || owned?.name || "Unnamed business";
+      const name = cleanLeadText(saved?.name || saved?.businessName || owned?.businessName || owned?.name || "Unnamed business") || "Unnamed business";
       const work = saved?.work || [saved?.category || owned?.category, owned?.work].filter(Boolean).join(" · ") || "Business lead";
-      const location = saved?.location || saved?.city || owned?.city || owned?.address || "India";
+      const location = cleanLeadText(saved?.location || saved?.city || owned?.city || owned?.address || "India") || "India";
       const website = saved?.website || owned?.website || null;
       const email = saved?.email || owned?.email || null;
       const instagram = saved?.instagram || owned?.instagram || null;
@@ -669,14 +671,59 @@ export async function listSavedLeadsWithFallback(
       }
     }
 
-    // Best-effort reconcile active WhatsApp / IG jobs without failing when quota-limited
+    // Check MongoDB whatsapp_send_jobs first before touching Firestore for unresolved jobs
     const jobIdsToCheck = [...new Set(
       records
         .filter((record) => record.contactJobId && !record.contactedAt && record.contactStatus !== "sent")
         .map((record) => String(record.contactJobId)),
     )];
-    if (jobIdsToCheck.length > 0 && !quotaDegraded && !isFirestoreQuotaOpen()) {
-      const jobRefs = jobIdsToCheck.slice(0, 100).map((jobId) => db.collection("whatsapp_send_jobs").doc(jobId));
+    const staleContactCutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+    const unresolvedWaJobIds: string[] = [];
+    if (jobIdsToCheck.length > 0 && isMongoConfigured()) {
+      const waJobsCol = await tryMongoCollection<StoreRecord>("whatsapp_send_jobs");
+      if (waJobsCol) {
+        const waJobs = await waJobsCol
+          .find({ _id: { $in: jobIdsToCheck.slice(0, 150) } as never, userId: uid })
+          .toArray()
+          .catch(() => []);
+        const waById = new Map<string, StoreRecord>();
+        for (const job of waJobs) {
+          waById.set(String(job._id || job.id || ""), job);
+        }
+        for (const record of records) {
+          if (!record.contactJobId) continue;
+          const job = waById.get(String(record.contactJobId));
+          if (!job) {
+            if (Number(record._sortMs || 0) < staleContactCutoffMs && record.contactInProgress) {
+              record.contactInProgress = false;
+            } else {
+              unresolvedWaJobIds.push(String(record.contactJobId));
+            }
+            continue;
+          }
+          if (job.status === "sent") {
+            record.contactStatus = "sent";
+            record.contactInProgress = false;
+            record.contactedAt = toIsoOrNull(job.sentAt || job.finishedAt) || new Date().toISOString();
+          } else if (job.status === "failed") {
+            record.contactStatus = "failed";
+            record.contactInProgress = false;
+            record.contactJobId = null;
+          } else if (job.status === "uncertain") {
+            record.contactStatus = "uncertain";
+            record.contactInProgress = false;
+          } else if (ACTIVE_CONTACT_STATUSES.has(String(job.status || ""))) {
+            record.contactStatus = job.status;
+            record.contactInProgress = true;
+          }
+        }
+      }
+    } else if (jobIdsToCheck.length > 0) {
+      unresolvedWaJobIds.push(...jobIdsToCheck);
+    }
+
+    if (unresolvedWaJobIds.length > 0 && !isMongoConfigured() && !quotaDegraded && !isFirestoreQuotaOpen()) {
+      const jobRefs = unresolvedWaJobIds.slice(0, 100).map((jobId) => db.collection("whatsapp_send_jobs").doc(jobId));
       const jobSnapshots = await runFirestoreWithGuard(() => db.getAll(...jobRefs), 2500).catch(() => []);
       const jobsById = new Map<string, StoreRecord>();
       for (const snap of jobSnapshots) {
@@ -706,13 +753,13 @@ export async function listSavedLeadsWithFallback(
       }
     }
 
-    const followJobIdsToCheck = [...new Set(
+    const unresolvedFollowIds = [...new Set(
       records
         .filter((record) => record.instagramJobId && !record.instagramFollowedAt && record.instagramStatus !== "followed" && record.instagramStatus !== "requested")
         .map((record) => String(record.instagramJobId)),
     )];
-    if (followJobIdsToCheck.length > 0 && !quotaDegraded && !isFirestoreQuotaOpen()) {
-      const igJobRefs = followJobIdsToCheck.slice(0, 100).map((jobId) => db.collection("instagram_follow_jobs").doc(jobId));
+    if (unresolvedFollowIds.length > 0 && !isMongoConfigured() && !quotaDegraded && !isFirestoreQuotaOpen()) {
+      const igJobRefs = unresolvedFollowIds.slice(0, 100).map((jobId) => db.collection("instagram_follow_jobs").doc(jobId));
       const igJobSnapshots = await runFirestoreWithGuard(() => db.getAll(...igJobRefs), 2500).catch(() => []);
       const igJobsById = new Map<string, StoreRecord>();
       for (const snap of igJobSnapshots) {
@@ -741,9 +788,11 @@ export async function listSavedLeadsWithFallback(
     }
 
     const day = new Date().toISOString().slice(0, 10);
-    const mongoAccount = await loadMongoWalletAccount(uid).catch(() => null);
+    if (!mongoAccount && isMongoConfigured()) {
+      mongoAccount = await loadMongoWalletAccount(uid).catch(() => null) as Record<string, unknown> | null;
+    }
     const userSnap =
-      mongoAccount?.instagramFollowDay !== undefined || quotaDegraded || isFirestoreQuotaOpen()
+      (isMongoConfigured() && mongoAccount) || quotaDegraded || isFirestoreQuotaOpen()
         ? null
         : await runFirestoreWithGuard(() => userRef.get(), 2500).catch(() => null);
     const userData = (userSnap?.data() || mongoAccount || {}) as Record<string, unknown>;
@@ -768,7 +817,7 @@ export async function listSavedLeadsWithFallback(
         nextFollowAt: toIsoOrNull(userData.nextInstagramFollowAt),
       },
     };
-  });
+  }, { staleWhileErrorMs: 120_000 });
 
   if (!options.assignedToUid && !options.assignedToEmail) {
     return baseResult;

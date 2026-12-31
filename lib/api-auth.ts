@@ -149,44 +149,76 @@ async function resolveUserAccess(
       if (mBlockedUntilIso) {
         void syncWalletAccountToMongo(user.uid, { blockedUntil: null }, new Date(now)).catch(() => undefined);
       }
-      if (mongoAccount.canonicalEmail || mongoAccount.email || mongoAccount.updatedAt) {
-        const lastActive = mongoAccount.lastActiveAt
-          ? new Date(mongoAccount.lastActiveAt as string | number | Date).getTime()
-          : 0;
-        if (
-          (syncProfile &&
-            identity &&
-            (mongoAccount.email !== (user.email ?? null) ||
-              mongoAccount.canonicalEmail !== identity ||
-              mongoAccount.emailVerified !== emailVerified)) ||
-          now - lastActive >= LAST_ACTIVE_INTERVAL_MS
-        ) {
-          void syncWalletAccountToMongo(
-            user.uid,
-            {
-              ...(identity
-                ? {
-                    email: user.email,
-                    canonicalEmail: identity,
-                    emailVerified,
-                  }
-                : {}),
-              lastActiveAt: new Date(now),
-            },
-            new Date(now),
-          ).catch(() => undefined);
-        }
-        const entry: CachedUserAccess = {
+      const lastActive = mongoAccount.lastActiveAt
+        ? new Date(mongoAccount.lastActiveAt as string | number | Date).getTime()
+        : 0;
+      if (
+        (syncProfile &&
+          identity &&
+          (mongoAccount.email !== (user.email ?? null) ||
+            mongoAccount.canonicalEmail !== identity ||
+            mongoAccount.emailVerified !== emailVerified)) ||
+        now - lastActive >= LAST_ACTIVE_INTERVAL_MS
+      ) {
+        void syncWalletAccountToMongo(
+          user.uid,
+          {
+            ...(identity
+              ? {
+                  email: user.email,
+                  canonicalEmail: identity,
+                  emailVerified,
+                }
+              : {}),
+            lastActiveAt: new Date(now),
+          },
+          new Date(now),
+        ).catch(() => undefined);
+      }
+      const entry: CachedUserAccess = {
+        blocked: false,
+        permanentlyBlocked: false,
+        blockedUntilIso: null,
+        checkedAt: now,
+        lastActiveWrittenAt: now,
+        profileKey,
+        quotaDegraded: false,
+      };
+      userAccessCache.set(user.uid, entry);
+      return entry;
+    }
+
+    if (isFirestoreQuotaOpen()) {
+      const authUser = await runWithTimeout(
+        () => auth.getUser(user.uid),
+        4000,
+        "Authentication lookup timed out.",
+      ).catch(() => null);
+      if (authUser?.disabled) {
+        const blockedEntry: CachedUserAccess = {
+          blocked: true,
+          permanentlyBlocked: true,
+          blockedUntilIso: null,
+          checkedAt: now,
+          lastActiveWrittenAt: 0,
+          profileKey,
+          quotaDegraded: true,
+        };
+        userAccessCache.set(user.uid, blockedEntry);
+        return blockedEntry;
+      }
+      if (options.allowQuotaFallback) {
+        const degradedEntry: CachedUserAccess = {
           blocked: false,
           permanentlyBlocked: false,
           blockedUntilIso: null,
           checkedAt: now,
-          lastActiveWrittenAt: now,
+          lastActiveWrittenAt: 0,
           profileKey,
-          quotaDegraded: false,
+          quotaDegraded: true,
         };
-        userAccessCache.set(user.uid, entry);
-        return entry;
+        userAccessCache.set(user.uid, degradedEntry);
+        return degradedEntry;
       }
     }
 

@@ -9,6 +9,7 @@ import { resolveWorkspaceForUser } from "../../../lib/team-store";
 import { getWalletTransactionHistory } from "../../../lib/wallet-ledger";
 import { listMongoWalletTransactions } from "../../../lib/wallet-mongo";
 import { loadLatestNightlyReport } from "../../../lib/nightly-reports";
+import { getOrLoadCached } from "../../../lib/ttl-cache";
 import { jsonWithEtag } from "../../../lib/http-etag";
 import { withApiRoute } from "../../../lib/api-route";
 
@@ -27,35 +28,45 @@ async function handleGet(request: NextRequest) {
 
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
-    const saved = await listSavedLeadsWithFallback(db, workspace.workspaceOwnerUid, {
-      ...(workspace.isSubAccount && workspace.role === "telecaller"
-        ? { assignedToUid: user.uid, assignedToEmail: workspace.actorEmail }
-        : {}),
-    });
+    const cacheScope = workspace.isSubAccount && workspace.role === "telecaller" ? user.uid : "all";
+    const payload = await getOrLoadCached(
+      `analytics-view:${workspace.workspaceOwnerUid}:${workspace.role}:${cacheScope}`,
+      12_000,
+      async () => {
+        const saved = await listSavedLeadsWithFallback(db, workspace.workspaceOwnerUid, {
+          ...(workspace.isSubAccount && workspace.role === "telecaller"
+            ? { assignedToUid: user.uid, assignedToEmail: workspace.actorEmail }
+            : {}),
+        });
 
-    let transactions: Array<Record<string, unknown>> = [];
-    if (!workspace.isSubAccount) {
-      const rawTx = await getWalletTransactionHistory(db, workspace.workspaceOwnerUid, 250)
-        .catch(() => listMongoWalletTransactions(workspace.workspaceOwnerUid, 250))
-        .catch(() => []);
-      transactions = Array.isArray(rawTx) ? (rawTx as Array<Record<string, unknown>>) : [];
-    }
+        let transactions: Array<Record<string, unknown>> = [];
+        if (!workspace.isSubAccount) {
+          const rawTx = await getWalletTransactionHistory(db, workspace.workspaceOwnerUid, 250)
+            .catch(() => listMongoWalletTransactions(workspace.workspaceOwnerUid, 250))
+            .catch(() => []);
+          transactions = Array.isArray(rawTx) ? (rawTx as Array<Record<string, unknown>>) : [];
+        }
 
-    const analytics = computeOutreachAnalytics({
-      leads: saved.leads,
-      transactions,
-      nowMs: Date.now(),
-    });
-    const latestNightlyReport = await loadLatestNightlyReport(workspace.workspaceOwnerUid).catch(() => null);
+        const analytics = computeOutreachAnalytics({
+          leads: saved.leads,
+          transactions,
+          nowMs: Date.now(),
+        });
+        const latestNightlyReport = await loadLatestNightlyReport(workspace.workspaceOwnerUid).catch(() => null);
+
+        return {
+          analytics,
+          latestNightlyReport,
+          workspaceRole: workspace.role,
+          ...(saved.quotaDegraded ? { quotaDegraded: true } : {}),
+        };
+      },
+      { staleWhileErrorMs: 120_000 },
+    );
 
     return jsonWithEtag(
       request,
-      {
-        analytics,
-        latestNightlyReport,
-        workspaceRole: workspace.role,
-        ...(saved.quotaDegraded ? { quotaDegraded: true } : {}),
-      },
+      payload,
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {

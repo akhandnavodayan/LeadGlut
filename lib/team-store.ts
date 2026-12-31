@@ -4,7 +4,7 @@ import { recordAuditEvent } from "./audit-log";
 import { adminServices } from "./firebase-admin";
 import { canonicalEmail } from "./email-identity";
 import { isMongoConfigured, tryMongoCollection } from "./mongo-client";
-import { getOrLoadCached, invalidateCachePrefix } from "./ttl-cache";
+import { invalidateCachePrefix } from "./ttl-cache";
 
 type FirestoreDb = ReturnType<typeof adminServices>["db"];
 
@@ -130,7 +130,16 @@ export async function resolveWorkspaceForUser(
     return base;
   }
 
-  return getOrLoadCached(`workspace:${user.uid}:${email}`, 20_000, async () => {
+  const key = `workspace:${user.uid}:${email}`;
+  const inFlightMap =
+    (globalThis as { __leadglutWorkspaceInFlight?: Map<string, Promise<WorkspaceContext>> })
+      .__leadglutWorkspaceInFlight ||
+    ((globalThis as { __leadglutWorkspaceInFlight?: Map<string, Promise<WorkspaceContext>> })
+      .__leadglutWorkspaceInFlight = new Map<string, Promise<WorkspaceContext>>());
+  const active = inFlightMap.get(key);
+  if (active) return active;
+
+  const pending = (async (): Promise<WorkspaceContext> => {
     let membership: Record<string, unknown> | null = null;
     if (isMongoConfigured()) {
       const col = await tryMongoCollection<Record<string, unknown>>(MEMBERSHIP_COLLECTION);
@@ -180,7 +189,12 @@ export async function resolveWorkspaceForUser(
       isSubAccount: true,
       ownerBusinessName,
     };
+  })().finally(() => {
+    inFlightMap.delete(key);
   });
+
+  inFlightMap.set(key, pending);
+  return pending;
 }
 
 export async function listTeamMembers(ownerUid: string): Promise<TeamMemberRecord[]> {
@@ -234,21 +248,43 @@ export async function listPendingInvitesForEmail(
     return !exp || Number.isNaN(exp.getTime()) || exp.getTime() > now.getTime();
   });
 
+  const missingLabelOwnerUids = [
+    ...new Set(
+      validDocs
+        .filter((doc) => !(typeof doc.workspaceName === "string" && doc.workspaceName.trim()))
+        .map((doc) => String(doc.ownerUid || ""))
+        .filter(Boolean),
+    ),
+  ];
+  const ownerWorkspaceNames = new Map<string, string>();
+  if (missingLabelOwnerUids.length > 0) {
+    const profileCol = await tryMongoCollection<Record<string, unknown>>("user_profiles");
+    if (profileCol) {
+      const profiles = await profileCol
+        .find({ _id: { $in: missingLabelOwnerUids } as never })
+        .toArray()
+        .catch(() => []);
+      for (const p of profiles) {
+        const label =
+          (typeof p.businessName === "string" && p.businessName.trim()) ||
+          (typeof p.displayName === "string" && p.displayName.trim()) ||
+          "";
+        if (label) ownerWorkspaceNames.set(String(p._id), label);
+      }
+    }
+  }
+
   const out: PendingTeamInviteView[] = [];
   for (const doc of validDocs) {
     const ownerUid = String(doc.ownerUid || "");
-    let workspaceName =
-      typeof doc.workspaceName === "string" && doc.workspaceName.trim()
-        ? doc.workspaceName.trim()
-        : "";
-    if (!workspaceName && ownerUid) {
-      const resolved = await resolveOwnerWorkspaceLabel(ownerUid).catch(() => null);
-      workspaceName = resolved?.workspaceName || "LeadGlut Workspace";
-    }
+    const workspaceName =
+      (typeof doc.workspaceName === "string" && doc.workspaceName.trim()) ||
+      ownerWorkspaceNames.get(ownerUid) ||
+      "LeadGlut Workspace";
     out.push({
       id: String(doc._id || ""),
       ownerUid,
-      workspaceName: workspaceName || "LeadGlut Workspace",
+      workspaceName,
       inviterEmail: typeof doc.invitedByEmail === "string" ? doc.invitedByEmail : null,
       inviterName: typeof doc.invitedByName === "string" ? doc.invitedByName : null,
       memberEmail: String(doc.memberEmail || email),

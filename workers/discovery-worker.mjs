@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import apiErrorsModule from "../lib/api-errors.js";
+import firebaseCertModule from "../lib/firebase-cert.js";
 
 for (const envUrl of [
   new URL("../.env.local", import.meta.url),
@@ -39,20 +40,18 @@ const {
   resolveWorkerBounds,
 } = queueScalerModule;
 
+const { normalizePrivateKeyString, parseFirebaseServiceAccountJson } = firebaseCertModule;
+
 function firebaseApp() {
   if (getApps().length) return getApps()[0];
   if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
-    return initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)) });
+    return initializeApp({ credential: cert(parseFirebaseServiceAccountJson(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)) });
   }
   const projectId = process.env.FIREBASE_PROJECT_ID;
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-  const privateKey = process.env.FIREBASE_PRIVATE_KEY
-    ?.trim()
-    .replace(/^"/, "")
-    .replace(/"$/, "")
-    .replace(/\\n/g, "\n")
-    .replace(/\r\n/g, "\n")
-    .trim();
+  const privateKey = typeof process.env.FIREBASE_PRIVATE_KEY === "string"
+    ? normalizePrivateKeyString(process.env.FIREBASE_PRIVATE_KEY)
+    : undefined;
   if (!projectId || !clientEmail || !privateKey) {
     if (isMongoConfigured()) return null;
     throw new Error("Firebase Admin credentials are not configured for the discovery worker.");

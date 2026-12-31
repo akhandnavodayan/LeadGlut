@@ -4,13 +4,14 @@ import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
+import { normalizePrivateKeyString, parseFirebaseServiceAccountJson } from "./firebase-cert";
 
 function getAdminApp() {
   if (getApps().length) return getApps()[0];
 
   const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (serviceAccountJson) {
-    return initializeApp({ credential: cert(JSON.parse(serviceAccountJson)) });
+    return initializeApp({ credential: cert(parseFirebaseServiceAccountJson(serviceAccountJson)) });
   }
 
   const serviceAccountPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
@@ -20,20 +21,16 @@ function getAdminApp() {
       throw new Error(`Firebase service-account file was not found at "${resolvedPath}".`);
     }
     return initializeApp({
-      credential: cert(JSON.parse(readFileSync(resolvedPath, "utf8"))),
+      credential: cert(parseFirebaseServiceAccountJson(readFileSync(resolvedPath, "utf8"))),
     });
   }
 
   const projectId = process.env.FIREBASE_PROJECT_ID;
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
   const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY;
-  const privateKey = rawPrivateKey
-    ?.trim()
-    .replace(/^"/, "")
-    .replace(/"$/, "")
-    .replace(/\\n/g, "\n")
-    .replace(/\r\n/g, "\n")
-    .trim();
+  const privateKey = typeof rawPrivateKey === "string"
+    ? normalizePrivateKeyString(rawPrivateKey)
+    : undefined;
   if (!projectId || !clientEmail || !privateKey) {
     throw new Error("Firebase Admin credentials are not configured.");
   }
