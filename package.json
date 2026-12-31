@@ -19,7 +19,8 @@
     "db:archive-cold": "node scripts/archive-old-outreach.mjs",
     "report:nightly": "node scripts/generate-nightly-reports.mjs",
     "test:load-staging": "node scripts/load-test-staging.mjs",
-    "test:chaos-staging": "node scripts/chaos-test-staging.mjs"
+    "test:chaos-staging": "node scripts/chaos-test-staging.mjs",
+    "vm:recover-web": "bash scripts/recover-leadglut-web.sh"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1160.0",

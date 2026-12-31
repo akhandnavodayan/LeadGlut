@@ -8,16 +8,29 @@ FAILED_NEXT_DIR="${FAILED_NEXT_DIR:-$ROOT_DIR/.next-failed}"
 HEALTH_WEB_URL="${HEALTH_WEB_URL:-http://127.0.0.1:3000/api/health}"
 WEB_BASE_URL="${WEB_BASE_URL:-$(printf '%s' "$HEALTH_WEB_URL" | sed -E 's#(https?://[^/]+).*#\1#')}"
 HEALTH_WA_URL="${HEALTH_WA_URL:-http://127.0.0.1:3101/health}"
+SKIP_WA_HEALTH="${SKIP_WA_HEALTH:-0}"
 CANARY_SMOKE_ROUTES="${CANARY_SMOKE_ROUTES:-/ /api/health/live /api/flags /api/health}"
 HEALTH_ATTEMPTS="${HEALTH_ATTEMPTS:-15}"
 HEALTH_SLEEP_SEC="${HEALTH_SLEEP_SEC:-2}"
 SKIP_BUILD="${SKIP_BUILD:-0}"
+TARGET_PM2_APP="${TARGET_PM2_APP:-leadglut-web}"
+NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=900 --dns-result-order=ipv4first}"
+export NODE_OPTIONS
 BUILD_CMD="${BUILD_CMD:-npm run build}"
-RESTART_CMD="${RESTART_CMD:-pm2 startOrRestart $ROOT_DIR/ecosystem.config.js --update-env && pm2 save}"
+if [ -n "${RESTART_CMD:-}" ]; then
+  :
+elif [ "$TARGET_PM2_APP" = "all" ] || [ -z "$TARGET_PM2_APP" ]; then
+  RESTART_CMD="pm2 startOrRestart $ROOT_DIR/ecosystem.config.js --update-env && pm2 save"
+else
+  # Default strictly to leadglut-web so live leadglut-whatsapp Chromium sessions remain uninterrupted
+  RESTART_CMD="pm2 startOrRestart $ROOT_DIR/ecosystem.config.js --only $TARGET_PM2_APP --update-env && pm2 save"
+fi
 
 check_health_once() {
   curl -fsS --max-time 4 "$HEALTH_WEB_URL" | grep -q '"ok":true' || return 1
-  curl -fsS --max-time 4 "$HEALTH_WA_URL" | grep -q '"ok":true' || return 1
+  if [ "$SKIP_WA_HEALTH" != "1" ] && [ -n "$HEALTH_WA_URL" ]; then
+    curl -fsS --max-time 4 "$HEALTH_WA_URL" | grep -q '"ok":true' || return 1
+  fi
   for route in $CANARY_SMOKE_ROUTES; do
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "${WEB_BASE_URL}${route}" || echo "000")"
     if [ "$code" != "200" ]; then
