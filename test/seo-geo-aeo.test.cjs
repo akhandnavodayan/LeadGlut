@@ -98,16 +98,37 @@ test("SEO canonical domain strategy, metadata builders, and JSON-LD schemas are 
     null,
   );
 
-  // JSON-LD schema verification + script-break safety
+  // JSON-LD schema verification + script-break safety + homepage meta length + hreflang + social profiles
+  assert.ok(
+    seo.HOME_PAGE_DESCRIPTION.length >= 100 && seo.HOME_PAGE_DESCRIPTION.length <= 130,
+    `Expected homepage meta description between 100 and 130 chars, got ${seo.HOME_PAGE_DESCRIPTION.length}`,
+  );
+  const homeMeta = seo.buildPageMetadata({
+    title: seo.HOME_PAGE_TITLE,
+    absoluteTitle: true,
+    description: seo.HOME_PAGE_DESCRIPTION,
+    path: "/",
+  });
+  assert.equal(homeMeta.alternates.languages["en-IN"], "https://leadglut.in/");
+  assert.equal(homeMeta.alternates.languages["x-default"], "https://leadglut.in/");
+  assert.ok(fs.existsSync(path.join(ROOT, "public/logo.png")), "Missing raster public/logo.png");
+
   const graphDoc = seo.buildHomeJsonLd();
   const types = new Set(graphDoc["@graph"].map((node) => node["@type"]));
-  for (const requiredType of ["Organization", "WebSite", "WebPage", "SoftwareApplication", "FAQPage"]) {
+  for (const requiredType of ["Organization", "WebSite", "WebPage", "WebApplication", "FAQPage"]) {
     assert.ok(types.has(requiredType), `Missing JSON-LD schema type: ${requiredType}`);
   }
+  const orgNode = graphDoc["@graph"].find((n) => n["@type"] === "Organization");
+  assert.equal(orgNode.logo.url, "https://leadglut.in/logo.png");
+  assert.deepEqual(orgNode.sameAs, [
+    "https://www.instagram.com/leadglut/",
+    "https://www.instagram.com/webglut_agency/",
+  ]);
   const faqNode = graphDoc["@graph"].find((n) => n["@type"] === "FAQPage");
   assert.ok(faqNode.mainEntity.length >= 4);
-  const softNode = graphDoc["@graph"].find((n) => n["@type"] === "SoftwareApplication");
+  const softNode = graphDoc["@graph"].find((n) => n["@type"] === "WebApplication");
   assert.equal(softNode.applicationCategory, "BusinessApplication");
+  assert.equal(typeof softNode.featureList, "string");
   assert.ok(softNode.offers.every((offer) => offer.priceCurrency === "INR"));
 
   // AEO answer blocks stay concise (35–75 words)
@@ -317,6 +338,7 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, unified BrandMark, and 
   assert.match(homeClientSrc, /if \(!authReady && \(initialSessionHint \|\| clientSessionHint\)\)/);
   assert.match(homeClientSrc, /AEO_ANSWER_BLOCKS/);
   assert.match(homeClientSrc, /LANDING_FAQS/);
+  assert.match(homeClientSrc, /OFFICIAL_SOCIAL_PROFILES/);
 
   // Ensure IndexNow key file & 115-URL submission helper match cleanly
   const indexNowKey = "1b78dd1c651042cc8c951bd5a5c84852";

@@ -3,10 +3,25 @@ import type { Metadata } from "next";
 export const PRIMARY_CANONICAL_ORIGIN = "https://leadglut.in";
 export const HOME_PAGE_TITLE = "LeadGlut — B2B Lead Generation & WhatsApp CRM India";
 export const HOME_PAGE_DESCRIPTION =
-  "Find verified local business leads in India from ₹1/lead. Search Google Maps businesses, manage CRM follow-ups, and automate WhatsApp outreach.";
+  "Verified local business leads in India from ₹1/lead. Find Google Maps leads, track CRM follow-ups, and automate WhatsApp.";
 export const OPERATOR_NAME = "Webglut";
 export const OPERATOR_URL = "https://webglut.in";
 export const FOUNDER_NAME = "Akhand Pratap Singh";
+
+export const OFFICIAL_SOCIAL_PROFILES = [
+  {
+    platform: "Instagram",
+    label: "Instagram @leadglut",
+    handle: "@leadglut",
+    url: "https://www.instagram.com/leadglut/",
+  },
+  {
+    platform: "Instagram",
+    label: "Instagram @webglut_agency",
+    handle: "@webglut_agency",
+    url: "https://www.instagram.com/webglut_agency/",
+  },
+] as const;
 
 export const SECONDARY_PUBLIC_HOSTS = new Set([
   "www.leadglut.in",
@@ -181,7 +196,7 @@ export function buildPageMetadata(options: {
   const staging = isStagingEnvironmentOrHost();
   const origin = resolveCanonicalOrigin();
   const cleanPath = options.path === "/" ? "/" : `/${options.path.replace(/^\/+/, "")}`;
-  const canonical = cleanPath === "/" ? origin : `${origin}${cleanPath}`;
+  const canonical = cleanPath === "/" ? `${origin}/` : `${origin}${cleanPath}`;
   const imageUrl = `${origin}/opengraph-image`;
   const noindex = Boolean(options.noindex || staging);
 
@@ -191,6 +206,14 @@ export function buildPageMetadata(options: {
     ...(options.keywords?.length ? { keywords: options.keywords } : {}),
     alternates: {
       canonical: cleanPath === "/" ? "/" : cleanPath,
+      ...(noindex
+        ? {}
+        : {
+            languages: {
+              "en-IN": canonical,
+              "x-default": canonical,
+            },
+          }),
     },
     robots: noindex
       ? { index: false, follow: false, nocache: true }
@@ -239,6 +262,8 @@ export function serializeJsonLd(payload: unknown): string {
 
 export function buildHomeJsonLd() {
   const origin = resolveCanonicalOrigin();
+  const rootUrl = `${origin}/`;
+  const sameAsUrls = OFFICIAL_SOCIAL_PROFILES.map((item) => item.url);
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -247,11 +272,18 @@ export function buildHomeJsonLd() {
         "@id": `${origin}/#organization`,
         name: "LeadGlut",
         alternateName: OPERATOR_NAME,
-        url: origin,
+        url: rootUrl,
         logo: {
           "@type": "ImageObject",
-          url: `${origin}/icon.svg`,
+          "@id": `${origin}/#logo`,
+          url: `${origin}/logo.png`,
+          contentUrl: `${origin}/logo.png`,
+          width: 180,
+          height: 180,
+          encodingFormat: "image/png",
+          caption: "LeadGlut",
         },
+        image: { "@id": `${origin}/#logo` },
         founder: {
           "@type": "Person",
           name: FOUNDER_NAME,
@@ -262,7 +294,7 @@ export function buildHomeJsonLd() {
           url: OPERATOR_URL,
         },
         email: "hello@leadglut.com",
-        sameAs: [OPERATOR_URL, origin],
+        sameAs: sameAsUrls,
         contactPoint: [
           {
             "@type": "ContactPoint",
@@ -278,9 +310,8 @@ export function buildHomeJsonLd() {
         "@type": "WebSite",
         "@id": `${origin}/#website`,
         name: "LeadGlut",
-        url: origin,
-        description:
-          "Verified local business lead discovery, agency CRM, and WhatsApp, SMS & Email outreach automation from ₹1 per lead.",
+        url: rootUrl,
+        description: HOME_PAGE_DESCRIPTION,
         publisher: {
           "@id": `${origin}/#organization`,
         },
@@ -289,32 +320,32 @@ export function buildHomeJsonLd() {
       {
         "@type": "WebPage",
         "@id": `${origin}/#webpage`,
-        url: origin,
-        name: "LeadGlut — B2B Lead Generation India, Google Maps Leads & WhatsApp CRM",
+        url: rootUrl,
+        name: HOME_PAGE_TITLE,
         isPartOf: { "@id": `${origin}/#website` },
         about: { "@id": `${origin}/#software` },
-        description:
-          "Find verified local business leads across India from ₹1 per qualified lead with built-in CRM and WhatsApp, SMS & Email outreach.",
+        primaryImageOfPage: {
+          "@type": "ImageObject",
+          url: `${origin}/opengraph-image`,
+          width: 1200,
+          height: 630,
+        },
+        description: HOME_PAGE_DESCRIPTION,
         inLanguage: "en-IN",
       },
       {
-        "@type": "SoftwareApplication",
+        "@type": "WebApplication",
         "@id": `${origin}/#software`,
         name: "LeadGlut",
         applicationCategory: "BusinessApplication",
         operatingSystem: "Web",
         browserRequirements: "Requires JavaScript. Modern desktop or mobile browser.",
-        url: origin,
+        url: rootUrl,
+        image: `${origin}/opengraph-image`,
+        screenshot: `${origin}/opengraph-image`,
         creator: { "@id": `${origin}/#organization` },
-        featureList: [
-          "Google Maps & local business lead discovery across India",
-          "Website audit scoring & missing-website filtering",
-          "Pay-per-lead ₹1 wallet pricing via Razorpay UPI and Cards",
-          "CRM pipeline stages, follow-up due alerts & CSV export",
-          "WhatsApp Web, SIM SMS (Google Messages) & Email outreach",
-          "Role-based team seats (Owner, Manager, Telecaller)",
-          "Outbound webhooks for Google Sheets, Pabbly Connect & Zapier",
-        ],
+        featureList:
+          "Google Maps & local business lead discovery across India, Website audit scoring & missing-website filtering, Pay-per-lead ₹1 wallet pricing via Razorpay UPI and Cards, CRM pipeline stages & follow-up due alerts, WhatsApp Web & SIM SMS outreach, Role-based team seats, Outbound webhooks for Google Sheets, Pabbly Connect & Zapier",
         offers: [
           {
             "@type": "Offer",
@@ -395,8 +426,9 @@ export function buildContactPageJsonLd() {
     mainEntity: {
       "@type": "Organization",
       name: "LeadGlut",
-      url: origin,
+      url: `${origin}/`,
       email: "hello@leadglut.com",
+      sameAs: OFFICIAL_SOCIAL_PROFILES.map((item) => item.url),
       contactPoint: [
         {
           "@type": "ContactPoint",

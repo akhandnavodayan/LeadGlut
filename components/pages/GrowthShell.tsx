@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BrandMark } from "../BrandGlyphs";
+import { OFFICIAL_SOCIAL_PROFILES } from "../../lib/seo";
 import { ThemeToggleButton } from "../ThemeToggle";
 
 export function GrowthShell({
@@ -50,6 +51,19 @@ export function GrowthShell({
             </a>
             .
           </p>
+          <div className="footer-social-row" aria-label="Official LeadGlut social profiles">
+            {OFFICIAL_SOCIAL_PROFILES.map((profile) => (
+              <a
+                key={profile.url}
+                className="footer-social-link"
+                href={profile.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {profile.label}
+              </a>
+            ))}
+          </div>
         </div>
         <div className="footer-links">
           <div>

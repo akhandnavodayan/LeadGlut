@@ -10253,6 +10253,44 @@ summary:focus-visible,
   margin-top: 16px;
 }
 
+.footer-social-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.footer-social-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 239, 233, 0.24);
+  background: rgba(255, 255, 255, 0.08);
+  color: #edf4e9;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.footer-social-link:hover {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.landing-footer .share-pill-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(226, 239, 233, 0.24);
+  color: #edf4e9;
+}
+
+.landing-footer .share-pill-btn:hover {
+  border-color: var(--green);
+  color: var(--green);
+}
+
 .share-actions-label {
   font-size: 12px;
   font-weight: 600;

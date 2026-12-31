@@ -5,6 +5,7 @@ import { ToastViewport } from "../components/ToastViewport";
 import {
   HOME_PAGE_DESCRIPTION,
   HOME_PAGE_TITLE,
+  PRIMARY_CANONICAL_ORIGIN,
   resolveCanonicalOrigin,
 } from "../lib/seo";
 import { THEME_INIT_SCRIPT } from "../lib/theme-script";
@@ -48,6 +49,10 @@ export const metadata: Metadata = {
   category: "Business",
   alternates: {
     canonical: "/",
+    languages: {
+      "en-IN": `${PRIMARY_CANONICAL_ORIGIN}/`,
+      "x-default": `${PRIMARY_CANONICAL_ORIGIN}/`,
+    },
   },
   openGraph: {
     type: "website",

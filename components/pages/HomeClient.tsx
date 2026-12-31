@@ -45,7 +45,7 @@ import { LandingPage } from "../../components/pages/LandingPage";
 import { SmartLink } from "../../components/SmartLink";
 import { useDialogEscapeAndFocus } from "../../components/useDialogEscapeAndFocus";
 import { isChunkLoadError, refreshPoisonedChunkAndReload } from "../../lib/chunk-recovery";
-import { AEO_ANSWER_BLOCKS, LANDING_FAQS } from "../../lib/seo";
+import { AEO_ANSWER_BLOCKS, LANDING_FAQS, OFFICIAL_SOCIAL_PROFILES } from "../../lib/seo";
 import type {
   DashboardMaintenanceSettings,
   InitialWorkspaceState,
@@ -1485,6 +1485,19 @@ export function HomeClient({
                 </a>
                 .
               </p>
+              <div className="footer-social-row" aria-label="Official LeadGlut social profiles">
+                {OFFICIAL_SOCIAL_PROFILES.map((profile) => (
+                  <a
+                    key={profile.url}
+                    className="footer-social-link"
+                    href={profile.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {profile.label}
+                  </a>
+                ))}
+              </div>
               <ShareActions
                 url="https://leadglut.in/"
                 title="LeadGlut — Verified Local Business Leads in India from ₹1"
