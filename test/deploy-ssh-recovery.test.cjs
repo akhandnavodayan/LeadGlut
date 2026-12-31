@@ -131,6 +131,7 @@ test("host deploy scripts (when present) resolve keys safely without hardcoded D
 
 test("CI workflow runs whatsapp-server ci cleanly without stripping optional firestore dependencies", () => {
   const ciSrc = fs.readFileSync(path.join(__dirname, "../.github/workflows/ci.yml"), "utf8");
+  assert.match(ciSrc, /npm install -g npm@11/);
   assert.match(ciSrc, /npm --prefix whatsapp-server ci\b/);
   assert.doesNotMatch(ciSrc, /npm --prefix whatsapp-server ci\s+--omit=optional/);
   assert.match(ciSrc, /PUPPETEER_SKIP_DOWNLOAD:\s*"true"/);

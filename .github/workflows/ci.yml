@@ -29,6 +29,9 @@ jobs:
             package-lock.json
             whatsapp-server/package-lock.json
 
+      - name: Align npm CLI with lockfiles & Dependabot (npm 11)
+        run: npm install -g npm@11
+
       - name: Install web dependencies
         run: npm ci
 
