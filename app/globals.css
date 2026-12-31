@@ -6903,3 +6903,163 @@ summary:focus-visible,
 [data-theme="dark"] .inline-plan-link {
   color: #bbef75;
 }
+
+/* Team Invite Consent & Status Badges */
+.team-member-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.team-member-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.team-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--bg-soft, #f4f7f5);
+  color: var(--ink);
+}
+
+.team-status-badge.status-pending {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.team-status-badge.status-active {
+  background: #dcfce7;
+  border-color: #22c55e;
+  color: #166534;
+}
+
+.team-status-badge.status-declined,
+.team-status-badge.status-revoked {
+  background: #fee2e2;
+  border-color: #ef4444;
+  color: #991b1b;
+}
+
+.team-invite-modal-backdrop {
+  z-index: 95;
+}
+
+.team-invite-modal,
+.team-invite-card {
+  max-width: 520px;
+  width: 100%;
+}
+
+.team-invite-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+}
+
+.team-invite-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.team-invite-scope-box {
+  background: var(--bg-soft, #f5f8f6);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 14px 0;
+}
+
+.team-invite-scope-box p {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+}
+
+.team-invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.team-invite-form-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.team-invite-alert {
+  border-radius: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft, #f5f8f6);
+  margin-top: 12px;
+}
+
+.team-invite-alert.error {
+  border-color: #ef4444;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.team-invite-alert.success {
+  border-color: #22c55e;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.danger-text-btn {
+  color: #b42318;
+}
+
+[data-theme="dark"] .team-status-badge.status-pending {
+  background: #33270d;
+  border-color: #92600a;
+  color: #fcd34d;
+}
+
+[data-theme="dark"] .team-status-badge.status-active {
+  background: #132e1e;
+  border-color: #286e43;
+  color: #86efac;
+}
+
+[data-theme="dark"] .team-status-badge.status-declined,
+[data-theme="dark"] .team-status-badge.status-revoked {
+  background: #361515;
+  border-color: #7f2929;
+  color: #fca5a5;
+}
+
+[data-theme="dark"] .team-invite-scope-box,
+[data-theme="dark"] .team-invite-alert {
+  background: #151d19;
+  border-color: #26342c;
+}
+
+[data-theme="dark"] .team-invite-alert.error {
+  background: #311717;
+  border-color: #7f2929;
+  color: #fca5a5;
+}
+
+[data-theme="dark"] .team-invite-alert.success {
+  background: #152b1d;
+  border-color: #2d6f44;
+  color: #86efac;
+}

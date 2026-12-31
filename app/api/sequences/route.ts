@@ -9,7 +9,7 @@ import { loadUserIntegrations } from "../../../lib/integrations-store";
 import { isMongoConfigured, tryMongoCollection } from "../../../lib/mongo-client";
 import { checkLeadOwnershipWithFallback, recordOutreachEvent } from "../../../lib/outreach-store";
 import { enforceRateLimit } from "../../../lib/rate-limit";
-import { resolveWorkspaceForUser } from "../../../lib/team-store";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../lib/team-store";
 import {
   loadUserOutreachAutomation,
   saveUserOutreachAutomation,
@@ -36,6 +36,7 @@ async function handleGet(request: NextRequest) {
     await assertFeatureEnabled("autoFollowupSequences");
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner", "manager"], "view outreach automation sequences");
     const settings = await loadUserOutreachAutomation(db, workspace.workspaceOwnerUid);
     const paging = parsePaginationParams(request.nextUrl.searchParams, {
       defaultLimit: 20,
@@ -195,12 +196,7 @@ async function handlePost(request: NextRequest) {
 
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
-    if (workspace.isSubAccount && workspace.role === "telecaller") {
-      return NextResponse.json(
-        { error: "Only workspace owners can update automation and sequence settings." },
-        { status: 403 },
-      );
-    }
+    assertWorkspaceRole(workspace, ["owner", "manager"], "update outreach automation and sequence settings");
 
     const current = await loadUserOutreachAutomation(db, workspace.workspaceOwnerUid);
     const saved = await saveUserOutreachAutomation(db, workspace.workspaceOwnerUid, {

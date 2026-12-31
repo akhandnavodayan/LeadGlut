@@ -41,6 +41,7 @@ async function handleGet(request: NextRequest) {
 
     const { db } = adminServices();
     const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner"], "view workspace billing plans");
     const ownerUid = workspace.workspaceOwnerUid;
     const [activePlan, automation] = await Promise.all([
       loadWorkspacePlan({ db, userId: ownerUid }),

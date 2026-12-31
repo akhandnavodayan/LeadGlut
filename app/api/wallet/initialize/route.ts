@@ -7,7 +7,7 @@ import { parsePaginationParams } from "../../../../lib/pagination";
 import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { loadWorkspacePlan } from "../../../../lib/plans-store";
-import { resolveWorkspaceForUser } from "../../../../lib/team-store";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import {
   listMongoWalletTransactions,
   loadMongoWalletAccount,
@@ -46,6 +46,8 @@ async function handleInitialize(request: NextRequest) {
       );
     }
     const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner"], "access the workspace wallet");
     try {
       const initialization = await initializeWallet(db, user);
       let phoneVerified = initialization.phoneVerified === true;

@@ -49,9 +49,17 @@ import type { OutreachAnalyticsResult } from "../lib/analytics";
 import type { QueueSummaryState } from "../components/dashboard/OutreachQueueModal";
 import type { WorkspaceAlertItem } from "../components/dashboard/OverviewAnalyticsSection";
 import type {
+  PendingTeamInviteView,
   ReferralSummaryView,
   TeamMemberView,
 } from "../components/dashboard/TeamAndBillingPanels";
+import {
+  clampSettingsTabForWorkspace,
+  clampTabForWorkspace,
+  getAllowedSettingsTabsForWorkspace,
+  getAllowedTabsForWorkspace,
+  getWorkspaceCapabilities,
+} from "../lib/workspace-rbac";
 import {
   DEFAULT_FEATURE_FLAGS,
   type FeatureFlagsMap,
@@ -230,8 +238,20 @@ export type DashboardMaintenanceSettings = {
 };
 type MaintenanceSettings = DashboardMaintenanceSettings;
 
+export type InitialWorkspaceState = {
+  actorUid?: string;
+  actorEmail?: string | null;
+  actorName?: string | null;
+  workspaceOwnerUid?: string;
+  role: "owner" | "manager" | "telecaller";
+  isSubAccount: boolean;
+  ownerBusinessName?: string | null;
+};
+
 export type DashboardClientProps = {
   initialUserName?: string;
+  initialWorkspace?: InitialWorkspaceState | null;
+  initialPendingInvites?: PendingTeamInviteView[];
   onSignedOut: (options?: {
     openAuth?: boolean;
     authMode?: "signin" | "signup" | "reset" | "verify";
@@ -578,12 +598,33 @@ async function compressProfileImage(file: File): Promise<string> {
 
 export default function DashboardClient({
   initialUserName = "there",
+  initialWorkspace = null,
+  initialPendingInvites = [],
   onSignedOut,
   onAccountBlocked,
   onMaintenanceBlocked,
   onRequireTwoFactor,
 }: DashboardClientProps) {
-  const [activeNav, setActiveNav] = useState("Overview");
+  const [workspaceResolved, setWorkspaceResolved] = useState<boolean>(() => Boolean(initialWorkspace));
+  const [workspaceContext, setWorkspaceContext] = useState<InitialWorkspaceState>(() =>
+    initialWorkspace || { role: "owner", isSubAccount: false, ownerBusinessName: null },
+  );
+  const workspaceContextRef = useRef<InitialWorkspaceState>(workspaceContext);
+  workspaceContextRef.current = workspaceContext;
+  const [pendingInvites, setPendingInvites] = useState<PendingTeamInviteView[]>(
+    () => initialPendingInvites || [],
+  );
+  const [inviteActionBusy, setInviteActionBusy] = useState<"accept" | "decline" | null>(null);
+  const [inviteActionError, setInviteActionError] = useState("");
+  const [activeNav, setActiveNav] = useState<string>(() => {
+    if (typeof window === "undefined" || !initialWorkspace) return "Overview";
+    const urlFilters = parseDashboardUrlFilters(window.location.search);
+    const raw =
+      urlFilters.tab ||
+      window.localStorage.getItem("leadglut-active-nav") ||
+      "Overview";
+    return clampTabForWorkspace(raw, initialWorkspace, "Saved leads").tab;
+  });
   const [featureFlags, setFeatureFlags] = useState<FeatureFlagsMap>(DEFAULT_FEATURE_FLAGS);
   const [leadCount, setLeadCount] = useState(25);
   const [balance, setBalance] = useState(0);
@@ -774,11 +815,6 @@ export default function DashboardClient({
   const [crmConflict, setCrmConflict] = useState<CrmConflictState | null>(null);
   const [isOffline, setIsOffline] = useState(() => isBrowserOffline());
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
-  const [workspaceContext, setWorkspaceContext] = useState<{
-    role: "owner" | "manager" | "telecaller";
-    isSubAccount: boolean;
-    ownerBusinessName?: string | null;
-  }>({ role: "owner", isSubAccount: false, ownerBusinessName: null });
   const [teamMembers, setTeamMembers] = useState<TeamMemberView[]>([]);
   const [teamLoading, setTeamLoading] = useState(false);
   const [assignTargetEmail, setAssignTargetEmail] = useState("");
@@ -1005,19 +1041,32 @@ export default function DashboardClient({
       if (bypassCache) {
         invalidateDedupedRequests(`ws:${user.uid}:`);
       }
+      const wsCaps = getWorkspaceCapabilities(workspaceContextRef.current);
       const [leadsOutcome, savedOutcome, analyticsOutcome, alertsOutcome] = await Promise.allSettled([
-        dedupeRequest(
-          `ws:${user.uid}:leads`,
-          () =>
-            fetchWithTimeout(`/api/leads${bypassCache ? "?fresh=1" : ""}`, { headers: leadHeaders, cache: "no-store" }, 10_000).then((res) =>
-              readApiJson<{
+        wsCaps.canViewDiscoveryPool
+          ? dedupeRequest(
+              `ws:${user.uid}:leads`,
+              () =>
+                fetchWithTimeout(`/api/leads${bypassCache ? "?fresh=1" : ""}`, { headers: leadHeaders, cache: "no-store" }, 10_000).then((res) =>
+                  readApiJson<{
+                    leads?: Lead[];
+                    quotaDegraded?: boolean;
+                    pagination?: { hasMore?: boolean; totalPages?: number };
+                  }>(res),
+                ),
+              { ttlMs: 1500, bypass: bypassCache },
+            )
+          : Promise.resolve({
+              ok: true as const,
+              status: 200,
+              data: { leads: [] as Lead[] } as {
                 leads?: Lead[];
                 quotaDegraded?: boolean;
+                code?: string;
+                error?: string;
                 pagination?: { hasMore?: boolean; totalPages?: number };
-              }>(res),
-            ),
-          { ttlMs: 1500, bypass: bypassCache },
-        ),
+              },
+            }),
         dedupeRequest(
           `ws:${user.uid}:leads-saved`,
           () =>
@@ -1123,6 +1172,10 @@ export default function DashboardClient({
   };
 
   const refreshWallet = async (tokenOverride?: string, allowRetry = true, fresh = false) => {
+    if (!getWorkspaceCapabilities(workspaceContextRef.current).canViewWallet) {
+      setWalletReady(true);
+      return;
+    }
     if (walletSyncPromiseRef.current && !fresh) {
       return walletSyncPromiseRef.current;
     }
@@ -1235,15 +1288,6 @@ export default function DashboardClient({
   };
   useEffect(() => {
     const urlFilters = parseDashboardUrlFilters(window.location.search);
-    const savedNav = urlFilters.tab || window.localStorage.getItem("leadglut-active-nav");
-    if (
-      savedNav &&
-      (navItems.some(({ label }) => label === savedNav) ||
-        savedNav === "Settings")
-    ) {
-      setActiveNav(savedNav);
-      restoreWindowScroll(`section:${savedNav}`, { fallbackY: 0 });
-    }
     if (urlFilters.q) {
       setSavedLeadSearch(urlFilters.q);
       setDebouncedSavedSearch(urlFilters.q);
@@ -1294,36 +1338,102 @@ export default function DashboardClient({
         const token = await currentUser.getIdToken();
         if (!mounted || auth.currentUser?.uid !== currentUser.uid) return;
         const leadHeaders = { Authorization: `Bearer ${token}` };
+
+        let resolvedWorkspace: InitialWorkspaceState = initialWorkspace || workspaceContextRef.current;
+        if (!initialWorkspace) {
+          const statusRes = await fetchWithTimeout(
+            "/api/account/status",
+            { headers: leadHeaders, cache: "no-store" },
+            6000,
+          ).catch(() => null);
+          if (!mounted || auth.currentUser?.uid !== currentUser.uid) return;
+          if (statusRes) {
+            const parsedStatus = await readApiJson<{
+              workspace?: InitialWorkspaceState;
+              pendingInvites?: PendingTeamInviteView[];
+            }>(statusRes);
+            if (parsedStatus.ok) {
+              if (parsedStatus.data.workspace) {
+                resolvedWorkspace = parsedStatus.data.workspace;
+                setWorkspaceContext(resolvedWorkspace);
+                workspaceContextRef.current = resolvedWorkspace;
+              }
+              if (Array.isArray(parsedStatus.data.pendingInvites)) {
+                setPendingInvites(parsedStatus.data.pendingInvites);
+              }
+            }
+          } else {
+            const teamRes = await fetchWithTimeout(
+              "/api/team",
+              { headers: leadHeaders, cache: "no-store" },
+              6000,
+            ).catch(() => null);
+            if (teamRes) {
+              const parsedTeam = await readApiJson<{
+                workspace?: InitialWorkspaceState;
+                pendingInvites?: PendingTeamInviteView[];
+              }>(teamRes);
+              if (parsedTeam.ok) {
+                if (parsedTeam.data.workspace) {
+                  resolvedWorkspace = parsedTeam.data.workspace;
+                  setWorkspaceContext(resolvedWorkspace);
+                  workspaceContextRef.current = resolvedWorkspace;
+                }
+                if (Array.isArray(parsedTeam.data.pendingInvites)) {
+                  setPendingInvites(parsedTeam.data.pendingInvites);
+                }
+              }
+            }
+          }
+        }
+        if (mounted) {
+          setWorkspaceResolved(true);
+        }
+
+        const wsCaps = getWorkspaceCapabilities(resolvedWorkspace);
         const [walletOutcome, leadsOutcome, savedOutcome, integrationsOutcome, profileOutcome] = await Promise.allSettled([
-          dedupeRequest(
-            `ws:${currentUser.uid}:wallet-init`,
-            () =>
-              fetchWithTimeout("/api/wallet/initialize", {
-                method: "POST",
-                headers: leadHeaders,
-                cache: "no-store",
-              }, 10_000).then((r) =>
-                readApiJson<{
-                  balance?: number;
-                  phoneVerified?: boolean;
-                  phoneE164?: string | null;
-                  firstRechargeBonusClaimed?: boolean;
-                  history?: WalletHistoryItem[];
-                }>(r),
-              ),
-            { ttlMs: 2000 },
-          ),
-          dedupeRequest(
-            `ws:${currentUser.uid}:leads`,
-            () =>
-              fetchWithTimeout("/api/leads", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) =>
-                readApiJson<{
+          wsCaps.canViewWallet
+            ? dedupeRequest(
+                `ws:${currentUser.uid}:wallet-init`,
+                () =>
+                  fetchWithTimeout("/api/wallet/initialize", {
+                    method: "POST",
+                    headers: leadHeaders,
+                    cache: "no-store",
+                  }, 10_000).then((r) =>
+                    readApiJson<{
+                      balance?: number;
+                      phoneVerified?: boolean;
+                      phoneE164?: string | null;
+                      firstRechargeBonusClaimed?: boolean;
+                      history?: WalletHistoryItem[];
+                    }>(r),
+                  ),
+                { ttlMs: 2000 },
+              )
+            : Promise.resolve({ ok: true as const, status: 200, data: { skipped: true } }),
+          wsCaps.canViewDiscoveryPool
+            ? dedupeRequest(
+                `ws:${currentUser.uid}:leads`,
+                () =>
+                  fetchWithTimeout("/api/leads", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) =>
+                    readApiJson<{
+                      leads?: Lead[];
+                      pagination?: { hasMore?: boolean; totalPages?: number };
+                    }>(r),
+                  ),
+                { ttlMs: 2000 },
+              )
+            : Promise.resolve({
+                ok: true as const,
+                status: 200,
+                data: { leads: [] as Lead[] } as {
                   leads?: Lead[];
+                  error?: string;
+                  code?: string;
                   pagination?: { hasMore?: boolean; totalPages?: number };
-                }>(r),
-              ),
-            { ttlMs: 2000 },
-          ),
+                },
+              }),
           dedupeRequest(
             `ws:${currentUser.uid}:leads-saved`,
             () =>
@@ -1352,8 +1462,19 @@ export default function DashboardClient({
 
         if (walletOutcome.status === "fulfilled") {
           const parsedWallet = walletOutcome.value;
-          const wallet = parsedWallet.data;
-          if (!parsedWallet.ok) {
+          const wallet = parsedWallet.data as {
+            skipped?: boolean;
+            balance?: number;
+            phoneVerified?: boolean;
+            phoneE164?: string | null;
+            firstRechargeBonusClaimed?: boolean;
+            history?: WalletHistoryItem[];
+            error?: string;
+            code?: string;
+          };
+          if (wallet.skipped) {
+            walletOk = true;
+          } else if (!parsedWallet.ok) {
             if (parsedWallet.status === 503 || wallet.code === "QUOTA_EXCEEDED" || isQuotaErrorText(wallet.error)) {
               noteQuotaBackoff();
             }
@@ -1379,7 +1500,7 @@ export default function DashboardClient({
           errors.push("Wallet data could not be loaded.");
         }
 
-        if (!walletOk && mounted && auth.currentUser?.uid === currentUser.uid) {
+        if (!walletOk && wsCaps.canViewWallet && mounted && auth.currentUser?.uid === currentUser.uid) {
           window.setTimeout(() => {
             if (mounted && auth.currentUser?.uid === currentUser.uid) {
               void refreshWallet(token, false);
@@ -1517,10 +1638,12 @@ export default function DashboardClient({
             `ws:${currentUser.uid}:templates`,
             () => fetchWithTimeout("/api/templates", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ templates?: OutreachTemplate[] }>(r)),
           ),
-          dedupeRequest(
-            `ws:${currentUser.uid}:sequences`,
-            () => fetchWithTimeout("/api/sequences", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ settings?: OutreachAutomationSettings }>(r)),
-          ),
+          wsCaps.canManageAutomation
+            ? dedupeRequest(
+                `ws:${currentUser.uid}:sequences`,
+                () => fetchWithTimeout("/api/sequences", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ settings?: OutreachAutomationSettings }>(r)),
+              )
+            : Promise.resolve({ ok: true as const, status: 200, data: {} as { settings?: OutreachAutomationSettings } }),
           dedupeRequest(
             `ws:${currentUser.uid}:analytics`,
             () => fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ analytics?: OutreachAnalyticsResult }>(r)),
@@ -1531,12 +1654,14 @@ export default function DashboardClient({
           ),
           dedupeRequest(
             `ws:${currentUser.uid}:team`,
-            () => fetchWithTimeout("/api/team", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ workspace?: typeof workspaceContext; members?: TeamMemberView[] }>(r)),
+            () => fetchWithTimeout("/api/team", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ workspace?: InitialWorkspaceState; members?: TeamMemberView[]; pendingInvites?: PendingTeamInviteView[] }>(r)),
           ),
-          dedupeRequest(
-            `ws:${currentUser.uid}:referral`,
-            () => fetchWithTimeout("/api/wallet/referral", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<ReferralSummaryView>(r)),
-          ),
+          wsCaps.canViewWallet
+            ? dedupeRequest(
+                `ws:${currentUser.uid}:referral`,
+                () => fetchWithTimeout("/api/wallet/referral", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<ReferralSummaryView>(r)),
+              )
+            : Promise.resolve({ ok: true as const, status: 200, data: {} as ReferralSummaryView }),
           dedupeRequest(
             `ws:${currentUser.uid}:queue`,
             () => fetchWithTimeout("/api/outreach/queue", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<QueueSummaryState>(r)),
@@ -1556,8 +1681,13 @@ export default function DashboardClient({
             setWorkspaceAlerts(alRes.value.data.alerts);
           }
           if (tmRes.status === "fulfilled" && tmRes.value.ok) {
-            if (tmRes.value.data.workspace) setWorkspaceContext(tmRes.value.data.workspace);
+            if (tmRes.value.data.workspace) {
+              setWorkspaceContext(tmRes.value.data.workspace);
+              workspaceContextRef.current = tmRes.value.data.workspace;
+            }
             if (Array.isArray(tmRes.value.data.members)) setTeamMembers(tmRes.value.data.members);
+            if (Array.isArray(tmRes.value.data.pendingInvites)) setPendingInvites(tmRes.value.data.pendingInvites);
+            setWorkspaceResolved(true);
           }
           if (refRes.status === "fulfilled" && refRes.value.ok && refRes.value.data.myCode) {
             setReferralSummary(refRes.value.data as ReferralSummaryView);
@@ -1760,10 +1890,20 @@ export default function DashboardClient({
             quotaDegraded?: boolean;
             twoFactorRequired?: boolean;
             code?: string;
+            workspace?: InitialWorkspaceState;
+            pendingInvites?: PendingTeamInviteView[];
           }>(res);
           if (!mounted) return;
           if (parsed.ok) {
             if (parsed.data.quotaDegraded) noteQuotaBackoff(30_000);
+            if (parsed.data.workspace) {
+              setWorkspaceContext(parsed.data.workspace);
+              workspaceContextRef.current = parsed.data.workspace;
+              setWorkspaceResolved(true);
+            }
+            if (Array.isArray(parsed.data.pendingInvites)) {
+              setPendingInvites(parsed.data.pendingInvites);
+            }
             if (parsed.data.isAdmin) {
               await firebaseSignOut(auth);
               onSignedOut({
@@ -1811,11 +1951,44 @@ export default function DashboardClient({
     return () => window.removeEventListener("keydown", onGlobalKeyDown);
   }, []);
 
+  // Clamp active tab & settings sub-tab immediately once workspace role resolves
+  useEffect(() => {
+    if (!workspaceResolved) return;
+    const urlFilters = parseDashboardUrlFilters(window.location.search);
+    const savedNav = urlFilters.tab || window.localStorage.getItem("leadglut-active-nav");
+    const candidate = savedNav || activeNav || "Overview";
+    const clampedNav = clampTabForWorkspace(candidate, workspaceContext, "Saved leads");
+    if (clampedNav.tab !== activeNav) {
+      setActiveNav(clampedNav.tab);
+      window.localStorage.setItem("leadglut-active-nav", clampedNav.tab);
+      restoreWindowScroll(`section:${clampedNav.tab}`, { fallbackY: 0 });
+    }
+    if (clampedNav.clamped && urlFilters.tab) {
+      const nextSearch = buildDashboardUrlSearch(window.location.search, {
+        tab: clampedNav.tab,
+        q: debouncedSavedSearch,
+        filter: savedLeadFilter,
+        category: savedLeadCategory,
+        stage: savedLeadStageFilter,
+      });
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${nextSearch}${window.location.hash}`,
+      );
+    }
+    const clampedSettings = clampSettingsTabForWorkspace(settingsTab, workspaceContext);
+    if (clampedSettings !== settingsTab) {
+      setSettingsTab(clampedSettings);
+    }
+  }, [workspaceResolved, workspaceContext.role, workspaceContext.isSubAccount]);
+
   // Sync active tab & saved-lead search/filters to URL query parameters for shareable deep links
   useEffect(() => {
-    if (!urlFiltersHydratedRef.current) return;
+    if (!urlFiltersHydratedRef.current || !workspaceResolved) return;
+    const clampedTab = clampTabForWorkspace(activeNav, workspaceContext, "Saved leads").tab;
     const nextSearch = buildDashboardUrlSearch(window.location.search, {
-      tab: activeNav,
+      tab: clampedTab,
       q: debouncedSavedSearch,
       filter: savedLeadFilter,
       category: savedLeadCategory,
@@ -2004,6 +2177,8 @@ export default function DashboardClient({
           quotaDegraded?: boolean;
           twoFactorRequired?: boolean;
           code?: string;
+          workspace?: InitialWorkspaceState;
+          pendingInvites?: PendingTeamInviteView[];
         }>(response);
         if (!parsed.ok) {
           if (parsed.status === 403 && (parsed.data.twoFactorRequired || parsed.data.code === "TWO_FACTOR_REQUIRED")) {
@@ -2014,6 +2189,14 @@ export default function DashboardClient({
         const status = parsed.data;
         if (status.quotaDegraded) {
           noteQuotaBackoff(30_000);
+        }
+        if (status.workspace) {
+          setWorkspaceContext(status.workspace);
+          workspaceContextRef.current = status.workspace;
+          setWorkspaceResolved(true);
+        }
+        if (Array.isArray(status.pendingInvites)) {
+          setPendingInvites(status.pendingInvites);
         }
         if (status.blocked) {
           onAccountBlocked({
@@ -2053,7 +2236,14 @@ export default function DashboardClient({
     }
   };
 
-  const changeSection = (section: string) => {
+  const changeSection = (requestedSection: string) => {
+    const ws = workspaceContextRef.current;
+    const wsCaps = getWorkspaceCapabilities(ws);
+    const clamped = clampTabForWorkspace(requestedSection, ws, "Saved leads");
+    const section = clamped.tab;
+    if (clamped.clamped) {
+      showToast(`Your ${ws.role} seat does not have access to ${requestedSection}.`, { type: "warning" });
+    }
     if (typeof window !== "undefined") {
       saveScrollPosition(`section:${activeNav}`, window.scrollY);
     }
@@ -2070,6 +2260,7 @@ export default function DashboardClient({
       void refreshWorkspaceLeads();
     }
     if (
+      wsCaps.canViewWallet &&
       ["Overview", "Wallet", "Find leads"].includes(section) &&
       (lastWalletSyncRef.current === 0 || section === "Wallet" || (!isQuotaPaused() && now - lastWalletSyncRef.current >= 30_000))
     ) {
@@ -2087,6 +2278,11 @@ export default function DashboardClient({
   };
 
   const openSettingsIntegrations = (channel?: "whatsapp" | "sms" | "email" | "instagram") => {
+    const allowed = getAllowedSettingsTabsForWorkspace(workspaceContextRef.current);
+    if (!allowed.includes("integrations")) {
+      showToast("Only workspace owners or managers can view integration settings.", { type: "warning" });
+      return;
+    }
     if (channel) setActiveIntegrationPanel(channel);
     setSettingsTab("integrations");
     changeSection("Settings");
@@ -2095,6 +2291,11 @@ export default function DashboardClient({
   const openSettingsOutreach = (
     subTab: "whatsapp" | "sms" | "email" | "library" | "automation" = "whatsapp",
   ) => {
+    const allowed = getAllowedSettingsTabsForWorkspace(workspaceContextRef.current);
+    if (!allowed.includes("outreach")) {
+      showToast("Outreach configuration is managed by your workspace owner.", { type: "warning" });
+      return;
+    }
     setOutreachSubTab(subTab);
     setSettingsTab("outreach");
     changeSection("Settings");
@@ -2105,6 +2306,13 @@ export default function DashboardClient({
   };
 
   const focusLeadSearch = () => {
+    if (!getWorkspaceCapabilities(workspaceContextRef.current).canViewDiscoveryPool) {
+      changeSection("Saved leads");
+      window.setTimeout(() => {
+        document.getElementById("saved-lead-search-input")?.focus();
+      }, 0);
+      return;
+    }
     changeSection("Find leads");
     window.setTimeout(() => {
       document.getElementById("lead-search-input")?.focus();
@@ -2126,6 +2334,9 @@ export default function DashboardClient({
       delayMs: SEARCH_DEBOUNCE_MS,
       fetcher: async (query, signal) => {
         setDebouncedLeadSearch(query);
+        if (!getWorkspaceCapabilities(workspaceContextRef.current).canViewDiscoveryPool) {
+          return null;
+        }
         const currentUser = auth.currentUser;
         if (!currentUser) return null;
         const token = await currentUser.getIdToken();
@@ -4736,6 +4947,79 @@ export default function DashboardClient({
     }
   };
 
+  const resendTeamInvite = async (id: string) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setTeamLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/team", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: "resend", inviteId: id }),
+      }, 12_000);
+      const parsed = await readApiJson<{ members?: TeamMemberView[]; message?: string }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not resend team invite.");
+      }
+      if (Array.isArray(parsed.data.members)) setTeamMembers(parsed.data.members);
+      showToast(parsed.data.message || "Invitation resent.");
+    } catch (error) {
+      setProfileError(sanitizeUiError(error, "Could not resend team invite."));
+    } finally {
+      setTeamLoading(false);
+    }
+  };
+
+  const respondToPendingInvite = async (inviteId: string, decision: "accept" | "decline") => {
+    const user = auth.currentUser;
+    if (!user || inviteActionBusy) return;
+    setInviteActionBusy(decision);
+    setInviteActionError("");
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout("/api/team/invite", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ inviteId, decision }),
+      }, 12_000);
+      const parsed = await readApiJson<{
+        workspace?: InitialWorkspaceState;
+        pendingInvites?: PendingTeamInviteView[];
+        message?: string;
+      }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not process invitation response.");
+      }
+      if (parsed.data.workspace) {
+        setWorkspaceContext(parsed.data.workspace);
+        workspaceContextRef.current = parsed.data.workspace;
+        setWorkspaceResolved(true);
+      }
+      setPendingInvites(Array.isArray(parsed.data.pendingInvites) ? parsed.data.pendingInvites : []);
+      invalidateDedupedRequests();
+      if (decision === "accept" && parsed.data.workspace) {
+        const clamped = clampTabForWorkspace(activeNav, parsed.data.workspace, "Saved leads");
+        setActiveNav(clamped.tab);
+        window.localStorage.setItem("leadglut-active-nav", clamped.tab);
+        const clampedSettings = clampSettingsTabForWorkspace(settingsTab, parsed.data.workspace);
+        if (clampedSettings !== settingsTab) setSettingsTab(clampedSettings);
+        void refreshWorkspaceLeads(token, true);
+      }
+      showToast(parsed.data.message || (decision === "accept" ? "Joined team workspace." : "Invitation declined."));
+    } catch (error) {
+      setInviteActionError(sanitizeUiError(error, "Could not update team invitation."));
+    } finally {
+      setInviteActionBusy(null);
+    }
+  };
+
   const revokeTeamMember = async (id: string) => {
     const user = auth.currentUser;
     if (!user) return;
@@ -6527,7 +6811,10 @@ export default function DashboardClient({
     ? filteredSavedLeads.slice((safeSavedPage - 1) * savedPageSize, safeSavedPage * savedPageSize)
     : filteredSavedLeads;
 
-  const isTelecallerSeat = workspaceContext.isSubAccount && workspaceContext.role === "telecaller";
+  const workspaceCaps = getWorkspaceCapabilities(workspaceContext);
+  const allowedNavTabs = getAllowedTabsForWorkspace(workspaceContext);
+  const allowedSettingsTabs = getAllowedSettingsTabsForWorkspace(workspaceContext);
+  const isTelecallerSeat = workspaceCaps.isTelecaller;
   const repliedLeadCount = savedLeads.filter((lead) => Boolean(lead.whatsappReplied || lead.crmStage === "replied")).length;
   const followupDueCount = savedLeads.filter((lead) => {
     const due = isFollowUpDue(lead.followUpAt);
@@ -6700,51 +6987,82 @@ export default function DashboardClient({
                 )}
               </span>
               <span>
-                <strong>{workspaceTitle}</strong>
+                <strong>
+                  {workspaceResolved ? (
+                    workspaceTitle
+                  ) : (
+                    <span
+                      className="skeleton-block skeleton-meta"
+                      style={{ width: 112, height: 14, display: "inline-block" }}
+                    />
+                  )}
+                </strong>
                 <small>
-                  {isTelecallerSeat
-                    ? `Telecaller (${workspaceContext.ownerBusinessName || "Team"})`
-                    : businessName
-                      ? "Business workspace"
-                      : "Personal workspace"}
+                  {!workspaceResolved ? (
+                    <span
+                      className="skeleton-block skeleton-meta"
+                      style={{ width: 88, height: 11, display: "inline-block", marginTop: 4 }}
+                    />
+                  ) : isTelecallerSeat ? (
+                    `Telecaller (${workspaceContext.ownerBusinessName || "Team"})`
+                  ) : workspaceCaps.isManager ? (
+                    `Manager (${workspaceContext.ownerBusinessName || "Team"})`
+                  ) : businessName ? (
+                    "Business workspace"
+                  ) : (
+                    "Personal workspace"
+                  )}
                 </small>
               </span>
               <span className="chevron">⌄</span>
             </div>
             <nav className="side-nav" aria-label="Dashboard navigation">
-              {navItems
-                .filter(({ label }) => !isTelecallerSeat || ["Overview", "Saved leads"].includes(label))
-                .map(({ label, icon: Icon }) => (
+              {!workspaceResolved ? (
+                <>
+                  <div className="nav-item macos-nav-item" aria-hidden="true">
+                    <span className="skeleton-block skeleton-meta" style={{ width: 96, height: 14 }} />
+                  </div>
+                  <div className="nav-item macos-nav-item" aria-hidden="true">
+                    <span className="skeleton-block skeleton-meta" style={{ width: 108, height: 14 }} />
+                  </div>
+                </>
+              ) : (
+                navItems
+                  .filter(({ label }) => allowedNavTabs.includes(label))
+                  .map(({ label, icon: Icon }) => (
+                    <button
+                      className={
+                        activeNav === label
+                          ? "nav-item macos-nav-item active"
+                          : "nav-item macos-nav-item"
+                      }
+                      key={label}
+                      onClick={() => changeSection(label)}
+                    >
+                      <span className="nav-icon">
+                        <Icon size={15} />
+                      </span>
+                      {label}
+                    </button>
+                  ))
+              )}
+            </nav>
+            <div className="sidebar-bottom">
+              {workspaceResolved && (
                 <button
                   className={
-                    activeNav === label
+                    activeNav === "Settings"
                       ? "nav-item macos-nav-item active"
                       : "nav-item macos-nav-item"
                   }
-                  key={label}
-                  onClick={() => changeSection(label)}
+                  onClick={() => changeSection("Settings")}
                 >
                   <span className="nav-icon">
-                    <Icon size={15} />
+                    <SettingsGlyph size={15} />
                   </span>
-                  {label}
+                  Settings
                 </button>
-              ))}
-            </nav>
-            <div className="sidebar-bottom">
-              <button
-                className={
-                  activeNav === "Settings"
-                    ? "nav-item macos-nav-item active"
-                    : "nav-item macos-nav-item"
-                }
-                onClick={() => changeSection("Settings")}
-              >
-                <span className="nav-icon">
-                  <SettingsGlyph size={15} />
-                </span>
-                Settings
-              </button>
+              )}
               <button className="user-row" onClick={requestSignOut}>
                 <span className="avatar dark">
                   {renderProfileAvatar(17)}
@@ -6769,8 +7087,17 @@ export default function DashboardClient({
                   })}
                 </p>
                 <h1>
-                  {activeNav === "Overview" ? getTimeGreeting() : activeNav},{" "}
-                  {userName}
+                  {!workspaceResolved ? (
+                    <span
+                      className="skeleton-block skeleton-kpi-value"
+                      style={{ width: 220, height: 28, display: "inline-block" }}
+                    />
+                  ) : (
+                    <>
+                      {activeNav === "Overview" ? getTimeGreeting() : activeNav},{" "}
+                      {userName}
+                    </>
+                  )}
                 </h1>
               </div>
               <div className="header-actions">
@@ -6909,6 +7236,29 @@ export default function DashboardClient({
                 </span>
               </div>
             )}
+            {!workspaceResolved && (
+              <section
+                className="page-panel macos-card workspace-resolving-gate"
+                role="status"
+                aria-live="polite"
+                aria-label="Resolving workspace permissions"
+              >
+                <span className="panel-kicker">Workspace access</span>
+                <div className="skeleton-block skeleton-kpi-value" style={{ width: "42%", height: 26, marginTop: 8 }} />
+                <div className="skeleton-block skeleton-meta" style={{ width: "68%", height: 14, marginTop: 12 }} />
+                <div className="stats-grid" style={{ marginTop: 18 }}>
+                  <div className="stat-card macos-card">
+                    <span className="skeleton-block skeleton-meta" style={{ width: "45%", height: 12 }} />
+                    <span className="skeleton-block skeleton-kpi-value" style={{ width: "65%", height: 24, marginTop: 10 }} />
+                  </div>
+                  <div className="stat-card macos-card">
+                    <span className="skeleton-block skeleton-meta" style={{ width: "45%", height: 12 }} />
+                    <span className="skeleton-block skeleton-kpi-value" style={{ width: "65%", height: 24, marginTop: 10 }} />
+                  </div>
+                </div>
+              </section>
+            )}
+            {workspaceResolved && (
             <OverviewPage>
               <div
                 className={
@@ -6942,22 +7292,26 @@ export default function DashboardClient({
                       </button>
                     </div>
                     <div className="onboarding-steps-row">
-                      <button
-                        type="button"
-                        className={phoneVerified || balance > 0 ? "onboarding-step-btn done" : "onboarding-step-btn"}
-                        onClick={() => changeSection("Wallet")}
-                      >
-                        <span>{phoneVerified || balance > 0 ? "✓" : "1."}</span>
-                        <span>Verify mobile / add wallet credit</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={leads.length > 0 || savedLeads.length > 0 ? "onboarding-step-btn done" : "onboarding-step-btn"}
-                        onClick={() => changeSection("Find leads")}
-                      >
-                        <span>{leads.length > 0 || savedLeads.length > 0 ? "✓" : "2."}</span>
-                        <span>Discover leads by category & city</span>
-                      </button>
+                      {workspaceCaps.canViewWallet && (
+                        <button
+                          type="button"
+                          className={phoneVerified || balance > 0 ? "onboarding-step-btn done" : "onboarding-step-btn"}
+                          onClick={() => changeSection("Wallet")}
+                        >
+                          <span>{phoneVerified || balance > 0 ? "✓" : "1."}</span>
+                          <span>Verify mobile / add wallet credit</span>
+                        </button>
+                      )}
+                      {workspaceCaps.canViewDiscoveryPool && (
+                        <button
+                          type="button"
+                          className={leads.length > 0 || savedLeads.length > 0 ? "onboarding-step-btn done" : "onboarding-step-btn"}
+                          onClick={() => changeSection("Find leads")}
+                        >
+                          <span>{leads.length > 0 || savedLeads.length > 0 ? "✓" : "2."}</span>
+                          <span>Discover leads by category & city</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={
@@ -6970,7 +7324,9 @@ export default function DashboardClient({
                         <span>
                           {savedLeads.some((l) => Boolean(l.contactedAt || l.emailedAt || l.smsSentAt))
                             ? "✓"
-                            : "3."}
+                            : workspaceCaps.canViewWallet
+                              ? "3."
+                              : "1."}
                         </span>
                         <span>Send WhatsApp / SMS / Email outreach</span>
                       </button>
@@ -6978,6 +7334,7 @@ export default function DashboardClient({
                   </section>
                 )}
                 <div className="stats-grid">
+                  {workspaceCaps.canViewWallet && (
                   <article className="stat-card macos-card">
                     <span className="stat-label">Wallet balance</span>
                     <strong>
@@ -6997,6 +7354,8 @@ export default function DashboardClient({
                       )}
                     </span>
                   </article>
+                  )}
+                  {workspaceCaps.canViewDiscoveryPool && (
                   <article className="stat-card macos-card">
                     <span className="stat-label">Available leads</span>
                     <strong>
@@ -7016,6 +7375,7 @@ export default function DashboardClient({
                       )}
                     </span>
                   </article>
+                  )}
                   <article className="stat-card macos-card">
                     <span className="stat-label">Saved leads</span>
                     <strong>
@@ -7074,6 +7434,7 @@ export default function DashboardClient({
                     }}
                   />
                 </SectionErrorBoundary>
+                {workspaceCaps.canManageAutomation && (
                 <div
                   className={
                     autoLeadSettings.enabled
@@ -7127,6 +7488,7 @@ export default function DashboardClient({
                     <span>→</span>
                   </button>
                 </div>
+                )}
                 <div className="overview-insights">
                   <section className="panel activity-panel macos-card">
                     <div className="panel-heading compact">
@@ -7371,7 +7733,8 @@ export default function DashboardClient({
                 </div>
               </div>
             </OverviewPage>
-            {activeNav === "Find leads" && (() => {
+            )}
+            {workspaceResolved && workspaceCaps.canViewDiscoveryPool && activeNav === "Find leads" && (() => {
               const isDiscoveryActive = Boolean(
                 discoveryJob && ["queued", "running", "retrying"].includes(discoveryJob.status),
               );
@@ -7426,7 +7789,7 @@ export default function DashboardClient({
                       </div>
                     </div>
                     <div className="saved-header-actions">
-                      {balance < 50 && (
+                      {workspaceCaps.canViewWallet && balance < 50 && (
                         <button
                           type="button"
                           className="saved-header-btn macos-control"
@@ -7991,7 +8354,7 @@ export default function DashboardClient({
               </FindLeadsPage>
               );
             })()}
-            {activeNav === "Saved leads" && (
+            {workspaceResolved && activeNav === "Saved leads" && (
               <SavedLeadsPage>
                 <section className="page-panel saved-workspace">
                   <div className="saved-header-card macos-card">
@@ -8052,14 +8415,16 @@ export default function DashboardClient({
                           {previewOutreachOpen ? "Hide Templates" : "Templates"}
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="saved-header-btn macos-control"
-                        onClick={() => openSettingsOutreach("whatsapp")}
-                      >
-                        <FileText size={13} strokeWidth={1.9} />
-                        Outreach Config →
-                      </button>
+                      {workspaceCaps.canManageTemplates && (
+                        <button
+                          type="button"
+                          className="saved-header-btn macos-control"
+                          onClick={() => openSettingsOutreach("whatsapp")}
+                        >
+                          <FileText size={13} strokeWidth={1.9} />
+                          Outreach Config →
+                        </button>
+                      )}
                       {filteredSavedLeads.length > 0 && (
                         <button
                           type="button"
@@ -9259,7 +9624,7 @@ export default function DashboardClient({
                 </section>
               </SavedLeadsPage>
             )}
-            {activeNav === "Wallet" && (
+            {workspaceResolved && workspaceCaps.canViewWallet && activeNav === "Wallet" && (
               <WalletPage>
                 <section className="page-panel wallet-panel">
                   <div className="wallet-hero macos-card">
@@ -9684,7 +10049,7 @@ export default function DashboardClient({
                 </section>
               </WalletPage>
             )}
-            {activeNav === "Settings" && (
+            {workspaceResolved && activeNav === "Settings" && (
               <SettingsPage>
                 <section className="page-panel">
                   <div className="page-hero settings-hero macos-card">
@@ -9704,33 +10069,39 @@ export default function DashboardClient({
                       >
                         General
                       </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={settingsTab === "outreach"}
-                        className={settingsTab === "outreach" ? "settings-tab macos-control active" : "settings-tab macos-control"}
-                        onClick={() => setSettingsTab("outreach")}
-                      >
-                        Outreach
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={settingsTab === "integrations"}
-                        className={settingsTab === "integrations" ? "settings-tab macos-control active" : "settings-tab macos-control"}
-                        onClick={() => setSettingsTab("integrations")}
-                      >
-                        Integrations
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={settingsTab === "billing"}
-                        className={settingsTab === "billing" ? "settings-tab macos-control active" : "settings-tab macos-control"}
-                        onClick={() => setSettingsTab("billing")}
-                      >
-                        Team & Billing
-                      </button>
+                      {allowedSettingsTabs.includes("outreach") && (
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={settingsTab === "outreach"}
+                          className={settingsTab === "outreach" ? "settings-tab macos-control active" : "settings-tab macos-control"}
+                          onClick={() => setSettingsTab("outreach")}
+                        >
+                          Outreach
+                        </button>
+                      )}
+                      {allowedSettingsTabs.includes("integrations") && (
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={settingsTab === "integrations"}
+                          className={settingsTab === "integrations" ? "settings-tab macos-control active" : "settings-tab macos-control"}
+                          onClick={() => setSettingsTab("integrations")}
+                        >
+                          Integrations
+                        </button>
+                      )}
+                      {allowedSettingsTabs.includes("billing") && (
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={settingsTab === "billing"}
+                          className={settingsTab === "billing" ? "settings-tab macos-control active" : "settings-tab macos-control"}
+                          onClick={() => setSettingsTab("billing")}
+                        >
+                          {workspaceCaps.isSubAccount ? "Team Seat" : "Team & Billing"}
+                        </button>
+                      )}
                     </div>
                   </div>
                   {settingsTab === "general" && (
@@ -9914,7 +10285,7 @@ export default function DashboardClient({
                   )}
                   {settingsTab === "billing" && (
                     <div className="settings-grid">
-                      {!isTelecallerSeat && (
+                      {workspaceCaps.canManageBilling && (
                         <SectionErrorBoundary sectionName="GST Billing">
                           <BillingGstinCard
                             key={`${billingCompany}-${billingGstin}`}
@@ -9934,12 +10305,13 @@ export default function DashboardClient({
                           workspaceRole={workspaceContext.role}
                           ownerBusinessName={workspaceContext.ownerBusinessName}
                           onInvite={inviteTeamMember}
+                          onResend={resendTeamInvite}
                           onRemove={revokeTeamMember}
                         />
                       </SectionErrorBoundary>
                     </div>
                   )}
-                  {settingsTab === "outreach" && (() => {
+                  {workspaceCaps.canManageTemplates && settingsTab === "outreach" && (() => {
                     const sampleLead: Lead = savedLeads[0] || {
                       id: "sample-lead",
                       name: "Sharma Medical Store",
@@ -10208,8 +10580,16 @@ export default function DashboardClient({
                     </div>
                     );
                   })()}
-                  {settingsTab === "integrations" && (
+                  {(workspaceCaps.canManageIntegrations || workspaceCaps.isManager) && settingsTab === "integrations" && (
                     <div className="settings-integrations-grid">
+                      {!workspaceCaps.canManageIntegrations && (
+                        <div className="settings-card macos-card" role="note">
+                          <span className="panel-kicker">Read-only channel view</span>
+                          <p style={{ margin: "6px 0 0" }}>
+                            Integration credentials and disconnect controls are restricted to the workspace owner.
+                          </p>
+                        </div>
+                      )}
                       <div className="integration-selector-grid" role="tablist" aria-label="Integration channels">
                         <button
                           type="button"
@@ -12442,16 +12822,94 @@ export default function DashboardClient({
                 );
               }}
             />
+            {workspaceResolved && pendingInvites.length > 0 && (() => {
+              const activeInvite = pendingInvites[0];
+              return (
+                <div className="modal-backdrop team-invite-modal-backdrop" role="presentation">
+                  <div
+                    className="whatsapp-modal team-invite-modal"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="pending-invite-title"
+                  >
+                    <span className="modal-kicker">
+                      Team Invitation {pendingInvites.length > 1 ? `(1 of ${pendingInvites.length})` : ""}
+                    </span>
+                    <h2 id="pending-invite-title">
+                      Join {activeInvite.workspaceName}?
+                    </h2>
+                    <p>
+                      <strong>{activeInvite.inviterName || activeInvite.inviterEmail || "Workspace owner"}</strong>
+                      {activeInvite.inviterEmail ? ` (${activeInvite.inviterEmail})` : ""} invited{" "}
+                      <strong>{activeInvite.memberEmail}</strong> as a{" "}
+                      <strong>{activeInvite.role.toUpperCase()}</strong>.
+                    </p>
+                    <div className="team-invite-scope-box">
+                      {activeInvite.role === "telecaller" ? (
+                        <p>
+                          Telecaller access restricts your view to leads explicitly assigned to you and CRM outreach tools inside their workspace. Your personal workspace and wallet stay hidden while joined.
+                        </p>
+                      ) : (
+                        <p>
+                          Manager access lets you discover leads, assign saved leads, and run workspace campaigns. Billing and wallet remain restricted to the owner.
+                        </p>
+                      )}
+                      <small>
+                        Nothing changes unless you accept. Expires{" "}
+                        {new Date(activeInvite.expiresAt).toLocaleDateString("en-IN")}.
+                      </small>
+                    </div>
+                    {inviteActionError && (
+                      <p className="inline-field-error" role="alert">
+                        {inviteActionError}
+                      </p>
+                    )}
+                    <div className="team-invite-actions">
+                      <button
+                        type="button"
+                        className="primary-button macos-control"
+                        disabled={inviteActionBusy !== null}
+                        onClick={() => void respondToPendingInvite(activeInvite.id, "accept")}
+                      >
+                        {inviteActionBusy === "accept" ? "Accepting…" : "Accept & Join Workspace"}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button macos-control danger-text-btn"
+                        disabled={inviteActionBusy !== null}
+                        onClick={() => void respondToPendingInvite(activeInvite.id, "decline")}
+                      >
+                        {inviteActionBusy === "decline" ? "Declining…" : "Decline Invite"}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button macos-control"
+                        disabled={inviteActionBusy !== null}
+                        onClick={() => setSignOutConfirmOpen(true)}
+                      >
+                        Sign out
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
             <CommandPaletteModal
               open={commandPaletteOpen}
               onClose={() => setCommandPaletteOpen(false)}
               commands={[
                 { id: "nav-overview", label: "Go to Overview", group: "Navigate", keywords: "home dashboard", shortcut: "1", onSelect: () => changeSection("Overview") },
-                { id: "nav-find", label: "Find new leads", group: "Navigate", keywords: "discover search", shortcut: "2", onSelect: () => changeSection("Find leads") },
+                ...(workspaceCaps.canDiscoverLeads
+                  ? [{ id: "nav-find", label: "Find new leads", group: "Navigate", keywords: "discover search", shortcut: "2", onSelect: () => changeSection("Find leads") }]
+                  : []),
                 { id: "nav-saved", label: "Open Saved Leads & CRM", group: "Navigate", keywords: "crm saved pipeline", shortcut: "3", onSelect: () => changeSection("Saved leads") },
-                { id: "nav-outreach", label: "Open Outreach & Templates", group: "Navigate", keywords: "whatsapp sms email", onSelect: () => changeSection("Outreach") },
-                { id: "nav-wallet", label: "Open Wallet & Billing", group: "Navigate", keywords: "razorpay topup gst invoice", onSelect: () => changeSection("Wallet") },
-                { id: "nav-settings", label: "Open Settings & Passkeys", group: "Navigate", keywords: "security 2fa passkey", onSelect: () => changeSection("Settings") },
+                ...(workspaceCaps.canManageTemplates
+                  ? [{ id: "nav-outreach", label: "Open Outreach & Templates", group: "Navigate", keywords: "whatsapp sms email", onSelect: () => openSettingsOutreach("whatsapp") }]
+                  : []),
+                ...(workspaceCaps.canViewWallet
+                  ? [{ id: "nav-wallet", label: "Open Wallet & Billing", group: "Navigate", keywords: "razorpay topup gst invoice", onSelect: () => changeSection("Wallet") }]
+                  : []),
+                { id: "nav-settings", label: "Open Settings & Security", group: "Navigate", keywords: "security 2fa passkey", onSelect: () => changeSection("Settings") },
                 { id: "act-refresh", label: "Refresh workspace leads", group: "Actions", keywords: "sync reload", onSelect: () => void refreshWorkspaceLeads(undefined, true) },
                 { id: "act-queue", label: "Open Outreach Queue Monitor", group: "Actions", keywords: "pause resume jobs", onSelect: () => { setQueueModalOpen(true); void refreshQueueSummary(); } },
                 { id: "act-help", label: "Contact support", group: "Actions", keywords: "help", onSelect: openHelp },

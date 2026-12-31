@@ -3,13 +3,31 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, Gift, Receipt, Send, Sparkles, Trash2, UserPlus, Webhook } from "lucide-react";
 
+export type TeamSeatStatus = "pending" | "active" | "declined" | "revoked";
+
 export type TeamMemberView = {
   id: string;
   memberEmail: string;
   memberUid?: string | null;
   name: string;
   role: "manager" | "telecaller";
-  status: "active" | "revoked";
+  status: TeamSeatStatus;
+  expiresAt?: string | null;
+  invitedAt?: string | null;
+};
+
+export type PendingTeamInviteView = {
+  id: string;
+  ownerUid: string;
+  workspaceName: string;
+  inviterEmail: string | null;
+  inviterName: string | null;
+  memberEmail: string;
+  name: string;
+  role: "manager" | "telecaller";
+  status: TeamSeatStatus;
+  expiresAt: string;
+  createdAt: string;
 };
 
 export type ReferralSummaryView = {
@@ -35,6 +53,7 @@ export function TeamManagementCard({
   workspaceRole,
   ownerBusinessName,
   onInvite,
+  onResend,
   onRemove,
 }: {
   members: TeamMemberView[];
@@ -43,6 +62,7 @@ export function TeamManagementCard({
   workspaceRole: "owner" | "manager" | "telecaller";
   ownerBusinessName?: string | null;
   onInvite: (payload: { email: string; name: string; role: "telecaller" | "manager" }) => Promise<void>;
+  onResend?: (id: string) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
 }) {
   const [email, setEmail] = useState("");
@@ -68,8 +88,9 @@ export function TeamManagementCard({
       <span className="panel-kicker">Team Seats</span>
       <h3>Telecaller & Manager Access</h3>
       <p>
-        Invite your sales reps by email, then assign leads to them from the Saved leads toolbar.
-        Telecallers only see leads assigned to their seat.
+        Invite your sales reps by email. Seats remain <strong>Pending Consent</strong> until the
+        invitee explicitly accepts by email or inside their dashboard. Telecallers only see leads
+        explicitly assigned to their seat.
       </p>
       <form
         className="team-invite-form"
@@ -106,37 +127,80 @@ export function TeamManagementCard({
           <option value="manager">Manager</option>
         </select>
         <button type="submit" className="primary-button macos-control" disabled={loading}>
-          <UserPlus size={14} /> {loading ? "Adding…" : "Add Seat"}
+          <UserPlus size={14} /> {loading ? "Sending…" : "Send Invite"}
         </button>
       </form>
 
       {members.length > 0 && (
         <div className="team-member-list">
-          {members.map((member) => (
-            <div className="team-member-row" key={member.id}>
-              <div>
-                <strong>{member.name || member.memberEmail}</strong>
-                <small>
-                  {member.memberEmail} · {member.role.toUpperCase()} ·{" "}
-                  {member.status === "active"
-                    ? member.memberUid
-                      ? "Linked"
-                      : "Invited"
-                    : "Revoked"}
-                </small>
+          {members.map((member) => {
+            const statusText =
+              member.status === "pending"
+                ? "Pending acceptance"
+                : member.status === "active"
+                  ? member.memberUid
+                    ? "Active · Linked"
+                    : "Active"
+                  : member.status === "declined"
+                    ? "Declined"
+                    : "Revoked";
+            return (
+              <div className="team-member-row" key={member.id}>
+                <div>
+                  <div className="team-member-title-line">
+                    <strong>{member.name || member.memberEmail}</strong>
+                    <span className={`team-status-badge status-${member.status}`}>
+                      {statusText}
+                    </span>
+                  </div>
+                  <small>
+                    {member.memberEmail} · {member.role.toUpperCase()}
+                    {member.status === "pending" && member.expiresAt
+                      ? ` · Expires ${new Date(member.expiresAt).toLocaleDateString("en-IN")}`
+                      : ""}
+                  </small>
+                </div>
+                <div className="team-member-actions">
+                  {member.status === "pending" && onResend && (
+                    <button
+                      type="button"
+                      className="text-button macos-control"
+                      disabled={loading}
+                      onClick={() => void onResend(member.id)}
+                    >
+                      <Send size={13} /> Resend
+                    </button>
+                  )}
+                  {(member.status === "declined" || member.status === "revoked") && (
+                    <button
+                      type="button"
+                      className="text-button macos-control"
+                      disabled={loading}
+                      onClick={() =>
+                        void onInvite({
+                          email: member.memberEmail,
+                          name: member.name,
+                          role: member.role,
+                        })
+                      }
+                    >
+                      <UserPlus size={13} /> Re-invite
+                    </button>
+                  )}
+                  {(member.status === "active" || member.status === "pending") && (
+                    <button
+                      type="button"
+                      className="text-button macos-control profile-remove-button"
+                      disabled={loading}
+                      onClick={() => void onRemove(member.id)}
+                    >
+                      <Trash2 size={13} /> Revoke
+                    </button>
+                  )}
+                </div>
               </div>
-              {member.status === "active" && (
-                <button
-                  type="button"
-                  className="text-button macos-control profile-remove-button"
-                  disabled={loading}
-                  onClick={() => void onRemove(member.id)}
-                >
-                  <Trash2 size={13} /> Revoke
-                </button>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

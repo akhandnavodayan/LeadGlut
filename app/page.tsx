@@ -43,7 +43,11 @@ import { pushAppToast } from "../components/ToastViewport";
 import { LandingPage } from "../components/pages/LandingPage";
 import { SmartLink } from "../components/SmartLink";
 import { useDialogEscapeAndFocus } from "../components/useDialogEscapeAndFocus";
-import type { DashboardMaintenanceSettings } from "../components/DashboardClient";
+import type {
+  DashboardMaintenanceSettings,
+  InitialWorkspaceState,
+} from "../components/DashboardClient";
+import type { PendingTeamInviteView } from "../components/dashboard/TeamAndBillingPanels";
 
 const LandingHeroVisual = dynamic(
   () =>
@@ -129,6 +133,11 @@ export default function Home() {
   const [authUid, setAuthUid] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userName, setUserName] = useState("there");
+  const [workspaceHydration, setWorkspaceHydration] = useState<{
+    resolved: boolean;
+    workspace: InitialWorkspaceState | null;
+    pendingInvites: PendingTeamInviteView[];
+  }>({ resolved: false, workspace: null, pendingInvites: [] });
 
   const [authOpen, setAuthOpen] = useState(false);
   useDialogEscapeAndFocus(authOpen, () => setAuthOpen(false));
@@ -245,6 +254,7 @@ export default function Home() {
             window.clearTimeout(startupSafetyTimer);
             setAuthUid(null);
             setUserEmail(null);
+            setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
             setBlockedAccount(null);
             setTwoFactorRequired(false);
             setView("landing");
@@ -298,7 +308,7 @@ export default function Home() {
                 )
                 .catch(() => null),
               new Promise<Response | null>((resolve) =>
-                window.setTimeout(() => resolve(null), 2400),
+                window.setTimeout(() => resolve(null), 3200),
               ),
             ]),
           ]);
@@ -320,12 +330,15 @@ export default function Home() {
               isAdmin?: boolean;
               twoFactorRequired?: boolean;
               code?: string;
+              workspace?: InitialWorkspaceState;
+              pendingInvites?: PendingTeamInviteView[];
             }>(accountResponse);
             if (!mounted) return;
             if (parsedAccount.ok) {
               if (parsedAccount.data.isAdmin) {
                 window.clearTimeout(startupSafetyTimer);
                 await firebaseSignOut(auth);
+                setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
                 setAuthError("This admin account can only access the admin panel.");
                 setAuthMode("signin");
                 setAuthOpen(true);
@@ -335,6 +348,7 @@ export default function Home() {
               }
               if (parsedAccount.data.blocked) {
                 window.clearTimeout(startupSafetyTimer);
+                setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
                 setBlockedAccount({
                   permanent: Boolean(parsedAccount.data.permanentlyBlocked),
                   until: parsedAccount.data.blockedUntil || null,
@@ -343,6 +357,15 @@ export default function Home() {
                 setView("landing");
                 setAuthReady(true);
                 return;
+              }
+              if (parsedAccount.data.workspace) {
+                setWorkspaceHydration({
+                  resolved: true,
+                  workspace: parsedAccount.data.workspace,
+                  pendingInvites: Array.isArray(parsedAccount.data.pendingInvites)
+                    ? parsedAccount.data.pendingInvites
+                    : [],
+                });
               }
               setTwoFactorRequired(false);
               setBlockedAccount(null);
@@ -843,9 +866,12 @@ export default function Home() {
       <DashboardClient
         key={authUid}
         initialUserName={userName}
+        initialWorkspace={workspaceHydration.resolved ? workspaceHydration.workspace : null}
+        initialPendingInvites={workspaceHydration.pendingInvites}
         onSignedOut={(options) => {
           setBlockedAccount(null);
           setTwoFactorRequired(false);
+          setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
           setView("landing");
           if (options?.openAuth) {
             setAuthMode(options.authMode || "signin");

@@ -10,7 +10,7 @@ import { canonicalEmail, isDisposableEmail } from "../../../../lib/email-identit
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 
 import { adminServices } from "../../../../lib/firebase-admin";
-import { resolveWorkspaceForUser } from "../../../../lib/team-store";
+import { listPendingInvitesForEmail, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { withApiRoute } from "../../../../lib/api-route";
 
 async function handleGet(request: NextRequest) {
@@ -32,7 +32,7 @@ async function handleGet(request: NextRequest) {
     }
 
     const { db } = adminServices();
-    const [workspace, twoFactorEnabled] = await Promise.all([
+    const [workspace, twoFactorEnabled, pendingInvites] = await Promise.all([
       resolveWorkspaceForUser(db, user).catch(() => ({
         actorUid: user.uid,
         workspaceOwnerUid: user.uid,
@@ -42,6 +42,9 @@ async function handleGet(request: NextRequest) {
         actorName: user.name || null,
       })),
       isTwoFactorEnabledForUser(user.uid).catch(() => false),
+      user.email_verified === true
+        ? listPendingInvitesForEmail(user.email).catch(() => [])
+        : Promise.resolve([]),
     ]);
     const twoFactorRequired = Boolean(twoFactorEnabled && !hasValidTwoFactorSession(request, user));
 
@@ -54,6 +57,7 @@ async function handleGet(request: NextRequest) {
         twoFactorEnabled,
         twoFactorRequired,
         workspace,
+        pendingInvites,
         ...(access.quotaDegraded ? { quotaDegraded: true } : {}),
       },
       { headers: { "Cache-Control": "no-store" } },

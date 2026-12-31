@@ -18,7 +18,7 @@ import {
 } from "../../../lib/leads-store";
 import { MAX_DELETE_BATCH_SIZE, isValidLeadId } from "../../../lib/outreach-batch";
 import { dispatchWorkspaceWebhookEvent } from "../../../lib/outbound-webhooks";
-import { resolveWorkspaceForUser } from "../../../lib/team-store";
+import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../lib/team-store";
 import { paginateItems, parsePaginationParams } from "../../../lib/pagination";
 import { projectAvailableLead, projectSavedLeadForRole } from "../../../lib/field-permissions";
 import { jsonWithEtag } from "../../../lib/http-etag";
@@ -101,6 +101,9 @@ async function handleGet(request: NextRequest) {
         { headers: { "Cache-Control": "private, no-store" } },
       );
     }
+
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner", "manager"], "view marketplace discovery leads");
 
     const available = await listAvailableLeadsWithFallback(db, { fresh });
     const filteredAvailable = applyLeadFilters(available.leads);

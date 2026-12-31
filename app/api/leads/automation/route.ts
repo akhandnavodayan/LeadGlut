@@ -44,15 +44,17 @@ async function handleGet(request: NextRequest) {
   const today = new Date().toISOString().slice(0, 10);
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
-    uid = user.uid;
-    const mongoAccount = await loadMongoWalletAccount(user.uid).catch(() => null);
+    const { db } = adminServices();
+    const workspace = await resolveWorkspaceForUser(db, user);
+    assertWorkspaceRole(workspace, ["owner", "manager"], "view auto-lead discovery rules");
+    uid = workspace.workspaceOwnerUid;
+    const mongoAccount = await loadMongoWalletAccount(uid).catch(() => null);
     if (mongoAccount && typeof mongoAccount.autoLeadEnabled === "boolean") {
       return NextResponse.json(formatAutomationResponse(mongoAccount, today));
     }
-    const { db } = adminServices();
-    const snapshot = await db.collection("users").doc(user.uid).get();
+    const snapshot = await db.collection("users").doc(uid).get();
     const data = (snapshot.data() || {}) as Record<string, unknown>;
-    await syncWalletAccountToMongo(user.uid, {
+    await syncWalletAccountToMongo(uid, {
       autoLeadEnabled: data.autoLeadEnabled ?? defaults.enabled,
       autoLeadAutoContact: data.autoLeadAutoContact ?? defaults.autoContact,
       autoLeadRandom: data.autoLeadRandom ?? defaults.random,

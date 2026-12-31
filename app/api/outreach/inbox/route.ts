@@ -43,10 +43,33 @@ async function handleGet(request: NextRequest) {
 
     if (!leadId) {
       if (isMongoConfigured()) {
-        const repliesCol = await tryMongoCollection<Record<string, unknown>>("outreach_replies");
+        const [repliesCol, savedCol] = await Promise.all([
+          tryMongoCollection<Record<string, unknown>>("outreach_replies"),
+          isTelecaller ? tryMongoCollection<Record<string, unknown>>("saved_leads") : Promise.resolve(null),
+        ]);
+        let filter: Record<string, unknown> = { userId: ownerUid };
+        if (isTelecaller) {
+          if (!savedCol) {
+            return NextResponse.json({ replies: [] }, { headers: { "Cache-Control": "no-store" } });
+          }
+          const orAssign: Array<Record<string, unknown>> = [{ assignedToUid: user.uid }];
+          if (workspace.actorEmail) orAssign.push({ assignedToEmail: workspace.actorEmail });
+          const assignedDocs = await savedCol
+            .find({ userId: ownerUid, $or: orAssign } as never, { projection: { leadId: 1, id: 1 } } as never)
+            .limit(500)
+            .toArray()
+            .catch(() => []);
+          const allowedLeadIds = assignedDocs
+            .map((d) => String(d.leadId || d.id || "").trim())
+            .filter(Boolean);
+          if (allowedLeadIds.length === 0) {
+            return NextResponse.json({ replies: [] }, { headers: { "Cache-Control": "no-store" } });
+          }
+          filter = { userId: ownerUid, leadId: { $in: allowedLeadIds } };
+        }
         const docs = repliesCol
           ? await repliesCol
-              .find({ userId: ownerUid } as never)
+              .find(filter as never)
               .sort({ receivedAt: -1 })
               .limit(30)
               .toArray()

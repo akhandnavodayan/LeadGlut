@@ -12,6 +12,7 @@ export declare const WRITABLE_FIELDS: {
   profile: string[];
   leadCrm: string[];
   teamInvite: string[];
+  teamInviteDecision: string[];
   teamAssign: string[];
 };
 

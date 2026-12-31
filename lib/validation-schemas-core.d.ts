@@ -227,4 +227,9 @@ export declare const AdminActionSchema: z.ZodType<{
   action: string;
   [key: string]: unknown;
 }>;
+export declare const TeamInviteDecisionSchema: z.ZodType<{
+  token?: string;
+  inviteId?: string;
+  decision: "accept" | "decline";
+}>;
 export declare const GenericObjectBodySchema: z.ZodType<Record<string, unknown>>;
