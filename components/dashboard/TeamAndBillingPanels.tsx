@@ -320,6 +320,7 @@ type PlanViewItem = {
   creditsInr: number;
   seatLimit: number;
   webhookLimit: number;
+  removeWhatsappBranding?: boolean;
   badge: string;
   features: string[];
 };
@@ -328,6 +329,7 @@ export function WorkspacePlansCard({
   getToken,
   onCheckoutOrder,
   onNotify,
+  onPlanChange,
 }: {
   getToken: () => Promise<string | null>;
   onCheckoutOrder: (order: {
@@ -338,9 +340,15 @@ export function WorkspacePlansCard({
     planName: string;
   }) => Promise<void>;
   onNotify: (msg: string) => void;
+  onPlanChange?: (plan: {
+    planId: string;
+    removeWhatsappBranding: boolean;
+    expiresAt: string | null;
+  }) => void;
 }) {
   const [plans, setPlans] = useState<PlanViewItem[]>([]);
   const [activePlanId, setActivePlanId] = useState("payg");
+  const [removeBranding, setRemoveBranding] = useState(false);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [alertRupees, setAlertRupees] = useState("50");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -356,14 +364,25 @@ export function WorkspacePlansCard({
       const data = await res.json().catch(() => ({}));
       if (res.ok && Array.isArray(data.plans)) {
         setPlans(data.plans);
-        if (data.activePlan?.planId) setActivePlanId(data.activePlan.planId);
-        setExpiresAt(data.activePlan?.expiresAt || null);
+        const nextPlanId = data.activePlan?.planId || "payg";
+        const nextRemove = Boolean(
+          data.activePlan?.removeWhatsappBranding ?? (nextPlanId !== "payg"),
+        );
+        const nextExp = data.activePlan?.expiresAt || null;
+        setActivePlanId(nextPlanId);
+        setRemoveBranding(nextRemove);
+        setExpiresAt(nextExp);
+        onPlanChange?.({
+          planId: nextPlanId,
+          removeWhatsappBranding: nextRemove,
+          expiresAt: nextExp,
+        });
         if (data.lowBalanceAlertRupees !== undefined) setAlertRupees(String(data.lowBalanceAlertRupees));
       }
     } catch {
       // Optional panel refresh
     }
-  }, [getToken]);
+  }, [getToken, onPlanChange]);
 
   useEffect(() => {
     void loadPlans();
@@ -384,7 +403,13 @@ export function WorkspacePlansCard({
       if (!res.ok) throw new Error(data.error || "Could not start plan checkout.");
       if (data.freeSwitch) {
         setActivePlanId(plan.id);
+        setRemoveBranding(false);
         setExpiresAt(null);
+        onPlanChange?.({
+          planId: plan.id,
+          removeWhatsappBranding: false,
+          expiresAt: null,
+        });
         onNotify("Switched to Pay-As-You-Go plan.");
       } else if (data.orderId && data.keyId) {
         await onCheckoutOrder({
@@ -428,22 +453,29 @@ export function WorkspacePlansCard({
   };
 
   return (
-    <div className="wallet-card macos-card" style={{ marginTop: 14 }}>
-      <div className="library-header-row">
-        <div>
-          <span className="panel-kicker">Monthly Growth Plans & Balance Guard</span>
+    <div className="wallet-card macos-card workspace-plans-card">
+      <div className="plans-header-row">
+        <div className="plans-header-copy">
+          <div className="plans-kicker-line">
+            <span className="panel-kicker">Monthly Growth Plans &amp; Balance Guard</span>
+            <span className={removeBranding ? "plan-whitelabel-pill active" : "plan-whitelabel-pill"}>
+              {removeBranding
+                ? "White-Label WhatsApp ✓ · No 'Powered by LeadGlut' footer"
+                : "Any Growth Plan removes 'Powered by LeadGlut' WhatsApp footer"}
+            </span>
+          </div>
           <h3>Workspace Plans ({activePlanId.toUpperCase()})</h3>
           <p>
-            Unlock bonus wallet credits, extra telecaller seats, and more Google Sheets / Pabbly webhooks.
+            Unlock bonus wallet credits, remove the &ldquo;Powered by LeadGlut&rdquo; WhatsApp footer, and add extra seats &amp; webhooks.
             {expiresAt ? ` Active until ${new Date(expiresAt).toLocaleDateString("en-IN")}.` : ""}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}>
+        <div className="plans-alert-control">
+          <label htmlFor="low-balance-threshold-input">
             Low-balance alert at ₹
             <input
+              id="low-balance-threshold-input"
               className="macos-input"
-              style={{ width: 78 }}
               type="number"
               min={0}
               max={5000}
@@ -453,7 +485,7 @@ export function WorkspacePlansCard({
           </label>
           <button
             type="button"
-            className="text-button macos-control"
+            className="text-button macos-control plans-alert-save-btn"
             disabled={busyId !== null}
             onClick={() => void saveAlertThreshold()}
           >
@@ -462,42 +494,42 @@ export function WorkspacePlansCard({
         </div>
       </div>
       {plans.length > 0 && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12, marginTop: 12 }}>
+        <div className="plans-tier-grid">
           {plans.map((plan) => {
             const isCurrent = activePlanId === plan.id;
             return (
               <div
                 key={plan.id}
-                style={{
-                  padding: 14,
-                  borderRadius: 12,
-                  border: isCurrent ? "1.5px solid #166534" : "1px solid rgba(15,23,42,0.1)",
-                  background: isCurrent ? "rgba(22,101,52,0.04)" : "transparent",
-                  display: "grid",
-                  gap: 8,
-                }}
+                className={isCurrent ? "plan-tier-card active" : "plan-tier-card"}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div className="plan-tier-head">
                   <strong>{plan.name}</strong>
-                  <span className="audit-pill">{isCurrent ? "Active" : plan.badge}</span>
+                  <span className={isCurrent ? "audit-pill plan-active-badge" : "audit-pill"}>
+                    {isCurrent ? "Active" : plan.badge}
+                  </span>
                 </div>
-                <div style={{ fontSize: 20, fontWeight: 700 }}>
-                  {plan.priceInr === 0 ? "Free" : `₹${plan.priceInr}/mo`}
+                <div className="plan-tier-price">
+                  {plan.priceInr === 0 ? "Free" : `₹${plan.priceInr.toLocaleString("en-IN")}`}
+                  {plan.priceInr > 0 && <small>/month</small>}
                 </div>
-                <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, opacity: 0.85, display: "grid", gap: 4 }}>
+                <ul className="plan-tier-features">
                   {plan.features.map((f, i) => (
                     <li key={i}>{f}</li>
                   ))}
                 </ul>
                 <button
                   type="button"
-                  className={isCurrent ? "text-button macos-control" : "primary-button macos-control"}
+                  className={
+                    isCurrent
+                      ? "text-button macos-control plan-tier-cta"
+                      : "primary-button macos-control plan-tier-cta"
+                  }
                   disabled={busyId !== null || isCurrent}
                   onClick={() => void handlePlanSelect(plan)}
                 >
                   {isCurrent ? (
                     <>
-                      <Check size={13} /> Current Plan
+                      <Check size={14} /> Current Plan
                     </>
                   ) : busyId === plan.id ? (
                     "Preparing…"
@@ -505,7 +537,7 @@ export function WorkspacePlansCard({
                     "Switch to PayG"
                   ) : (
                     <>
-                      <Sparkles size={13} /> Activate Plan
+                      <Sparkles size={14} /> Activate Plan
                     </>
                   )}
                 </button>
@@ -615,61 +647,127 @@ export function OutboundWebhooksCard({
   };
 
   return (
-    <div className="settings-card macos-card settings-wide-card" style={{ marginTop: 14 }}>
-      <span className="panel-kicker">Google Sheets · Pabbly · Zapier Sync</span>
-      <h3><Webhook size={16} style={{ verticalAlign: "text-bottom" }} /> Outbound Signed Webhooks</h3>
-      <p>Push real-time events to your HTTPS automation URL signed with <code>X-LeadGlut-Signature</code>.</p>
+    <div className="settings-card macos-card settings-wide-card webhooks-card">
+      <div className="webhooks-header-row">
+        <div>
+          <span className="panel-kicker">Google Sheets · Pabbly · Zapier Sync</span>
+          <h3>
+            <Webhook size={16} /> Outbound Signed Webhooks
+          </h3>
+          <p>
+            Push real-time events to your HTTPS automation URL signed with <code>X-LeadGlut-Signature</code>.
+          </p>
+        </div>
+        <span className="integration-badge connected">
+          {webhooks.length} active {webhooks.length === 1 ? "endpoint" : "endpoints"}
+        </span>
+      </div>
 
-      <form className="template-editor-box" onSubmit={(e) => void createHook(e)}>
-        <div className="template-editor-grid">
+      <form className="webhook-form" onSubmit={(e) => void createHook(e)}>
+        <div className="webhook-form-grid">
           <label>
             Integration Name
-            <input className="macos-input" placeholder="e.g. Pabbly CRM Sheet" value={name} onChange={(e) => setName(e.target.value)} required />
+            <input
+              className="macos-input"
+              placeholder="e.g. Pabbly CRM Sheet"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
           </label>
           <label>
             HTTPS Webhook URL
-            <input className="macos-input" type="url" placeholder="https://connect.pabbly.com/..." value={url} onChange={(e) => setUrl(e.target.value)} required />
+            <input
+              className="macos-input"
+              type="url"
+              placeholder="https://connect.pabbly.com/..."
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              required
+            />
           </label>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 12 }}>
-          {["lead.replied", "lead.stage_changed", "quote.paid", "contact.opted_out"].map((evt) => (
-            <label key={evt} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <input
-                type="checkbox"
-                checked={events.includes(evt)}
-                onChange={() =>
-                  setEvents((cur) => (cur.includes(evt) ? cur.filter((x) => x !== evt) : [...cur, evt]))
-                }
-              />
-              <code>{evt}</code>
-            </label>
-          ))}
+        <div className="webhook-events-group">
+          <span className="webhook-events-label">Trigger events</span>
+          <div className="webhook-events-row">
+            {["lead.replied", "lead.stage_changed", "quote.paid", "contact.opted_out"].map((evt) => {
+              const checked = events.includes(evt);
+              return (
+                <label
+                  key={evt}
+                  className={checked ? "webhook-event-chip selected" : "webhook-event-chip"}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      setEvents((cur) => (cur.includes(evt) ? cur.filter((x) => x !== evt) : [...cur, evt]))
+                    }
+                  />
+                  <code>{evt}</code>
+                </label>
+              );
+            })}
+          </div>
         </div>
-        <button type="submit" className="primary-button macos-control" disabled={busy}>
-          {busy ? "Saving…" : "Add HTTPS Webhook →"}
-        </button>
+        <div className="webhook-form-footer">
+          <button type="submit" className="primary-button macos-control" disabled={busy}>
+            {busy ? "Saving…" : "Add HTTPS Webhook →"}
+          </button>
+        </div>
       </form>
 
       {newSecret && (
-        <div className="outreach-preview-box" style={{ marginTop: 10 }}>
-          <strong>Copy One-Time Signing Secret:</strong> <code>{newSecret}</code>
+        <div className="webhook-secret-banner" role="status">
+          <div className="webhook-secret-copy">
+            <strong>Copy One-Time Signing Secret</strong>
+            <code>{newSecret}</code>
+          </div>
+          <button
+            type="button"
+            className="text-button macos-control"
+            onClick={() => {
+              void navigator.clipboard?.writeText(newSecret).then(() => {
+                onNotify("Signing secret copied.");
+              });
+            }}
+          >
+            <Copy size={13} /> Copy Secret
+          </button>
         </div>
       )}
 
       {webhooks.length > 0 && (
-        <div className="team-member-list" style={{ marginTop: 12 }}>
+        <div className="webhook-item-list">
           {webhooks.map((hook) => (
-            <div className="team-member-row" key={hook.id}>
-              <div>
+            <div className="webhook-item-row" key={hook.id}>
+              <div className="webhook-item-meta">
                 <strong>{hook.name}</strong>
-                <small>{hook.url} · {hook.events.join(", ")} · {hook.lastStatus ? `HTTP ${hook.lastStatus}` : "Idle"}</small>
+                <small>{hook.url}</small>
+                <div className="webhook-item-badges">
+                  <span>{hook.events.join(" · ")}</span>
+                  <span className={hook.lastStatus && hook.lastStatus >= 200 && hook.lastStatus < 300 ? "audit-pill" : ""}>
+                    {hook.lastStatus ? `HTTP ${hook.lastStatus}` : "Idle"}
+                  </span>
+                </div>
               </div>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button type="button" className="text-button macos-control" disabled={busy} onClick={() => void testOrDeleteHook("test", hook.id)}>
+              <div className="webhook-item-actions">
+                <button
+                  type="button"
+                  className="text-button macos-control"
+                  disabled={busy}
+                  onClick={() => void testOrDeleteHook("test", hook.id)}
+                >
                   <Send size={13} /> Test
                 </button>
-                <button type="button" className="text-button macos-control" disabled={busy} onClick={() => void testOrDeleteHook("delete", hook.id)}>
-                  <Trash2 size={13} />
+                <button
+                  type="button"
+                  className="text-button macos-control webhook-delete-btn"
+                  aria-label={`Delete webhook ${hook.name}`}
+                  disabled={busy}
+                  onClick={() => void testOrDeleteHook("delete", hook.id)}
+                >
+                  <Trash2 size={14} />
                 </button>
               </div>
             </div>

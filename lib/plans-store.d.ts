@@ -5,6 +5,7 @@ export type WorkspacePlanTier = {
   creditsInr: number;
   seatLimit: number;
   webhookLimit: number;
+  removeWhatsappBranding?: boolean;
   badge: string;
   features: string[];
 };
@@ -17,6 +18,7 @@ export type ActiveWorkspacePlan = {
   seatLimit: number;
   webhookLimit: number;
   creditsGrantedInr: number;
+  removeWhatsappBranding?: boolean;
 };
 
 export declare const PLAN_CATALOG: WorkspacePlanTier[];

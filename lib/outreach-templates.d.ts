@@ -17,6 +17,11 @@ export declare function normalizeTemplateChannel(value: unknown): OutreachTempla
 export declare function normalizeTemplatePayload(
   raw: unknown,
 ): { ok: true; template: OutreachTemplate } | { ok: false; error: string };
+export declare function stripWhatsappBrandingFooter(text: string): string;
+export declare function applyWhatsappBrandingFooter(
+  text: string,
+  options?: { removeWhatsappBranding?: boolean; isReply?: boolean; signature?: string },
+): string;
 export declare function renderOutreachTemplate(
   templateBody: string,
   lead?: {

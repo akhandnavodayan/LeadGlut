@@ -10,6 +10,7 @@ const {
   getPlanDefinition,
   loadWorkspacePlan,
 } = require("../lib/plans-store");
+const { applyWhatsappBrandingFooter } = require("../lib/outreach-templates");
 const {
   createWorkspaceWebhook,
   deliverSingleWebhook,
@@ -38,13 +39,58 @@ test("workspace plans resolve server-side pricing, activate for 30 days, and fal
   assert.equal(active.planId, "pro");
   assert.equal(active.seatLimit, 5);
   assert.equal(active.status, "active");
+  assert.equal(active.removeWhatsappBranding, true);
 
   const bob = await loadWorkspacePlan({ db, userId: "bob", now: t0 });
   assert.equal(bob.planId, "payg");
+  assert.equal(bob.removeWhatsappBranding, false);
 
   const expired = await loadWorkspacePlan({ db, userId: "alice", now: new Date("2027-01-10T00:00:00.000Z") });
   assert.equal(expired.planId, "payg");
   assert.equal(expired.status, "expired");
+  assert.equal(expired.removeWhatsappBranding, false);
+});
+
+test("WhatsApp branding footer is enforced on free PayG outreach and removed automatically on active Growth Plans", () => {
+  const freeMsg = applyWhatsappBrandingFooter("Hello Rajesh Ji, website ready.", {
+    removeWhatsappBranding: false,
+    isReply: false,
+  });
+  assert.equal(freeMsg, "Hello Rajesh Ji, website ready.\n\nPowered by LeadGlut");
+
+  const paidMsg = applyWhatsappBrandingFooter("Hello Rajesh Ji, website ready.\n\nPowered by LeadGlut", {
+    removeWhatsappBranding: true,
+    isReply: false,
+  });
+  assert.equal(paidMsg, "Hello Rajesh Ji, website ready.");
+
+  const replyMsg = applyWhatsappBrandingFooter("Sure, calling at 4 PM.", {
+    removeWhatsappBranding: false,
+    isReply: true,
+  });
+  assert.equal(replyMsg, "Sure, calling at 4 PM.");
+
+  const waSendSrc = fs.readFileSync(path.join(__dirname, "../app/api/whatsapp/send/route.ts"), "utf8");
+  assert.match(waSendSrc, /loadWorkspacePlan/);
+  assert.match(waSendSrc, /applyWhatsappBrandingFooter/);
+});
+
+test("header single-line desktop layout, Wallet plan grid span, and Integrations webhook checkboxes stay properly formatted", () => {
+  const css = fs.readFileSync(path.join(__dirname, "../app/globals.css"), "utf8");
+  const panels = fs.readFileSync(path.join(__dirname, "../components/dashboard/TeamAndBillingPanels.tsx"), "utf8");
+  const plansStoreSrc = fs.readFileSync(path.join(__dirname, "../lib/plans-store.js"), "utf8");
+
+  assert.match(css, /\.dashboard-page \.settings-card input:not\(\[type=checkbox\]\):not\(\[type=radio\]\)/);
+  assert.match(css, /\.dashboard-page \.dashboard-header\.macos-header[\s\S]*flex-wrap:\s*nowrap/);
+  assert.match(css, /\.dashboard-page \.wallet-grid \.workspace-plans-card[\s\S]*grid-column:\s*1 \/ -1/);
+  assert.match(css, /\.plans-tier-grid/);
+  assert.match(css, /\.webhook-event-chip/);
+
+  assert.match(plansStoreSrc, /No 'Powered by LeadGlut' WhatsApp footer/);
+  assert.match(panels, /workspace-plans-card/);
+  assert.match(panels, /No 'Powered by LeadGlut' footer/);
+  assert.match(panels, /webhooks-card/);
+  assert.match(panels, /webhook-event-chip/);
 });
 
 test("outbound webhooks block SSRF targets, redact stored secrets, sign HMAC payloads, and retry failures", async () => {

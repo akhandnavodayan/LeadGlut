@@ -6,6 +6,8 @@ import { runWithTimeout } from "../../../../lib/timeout";
 import { parsePaginationParams } from "../../../../lib/pagination";
 import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { loadWorkspacePlan } from "../../../../lib/plans-store";
+import { resolveWorkspaceForUser } from "../../../../lib/team-store";
 import {
   listMongoWalletTransactions,
   loadMongoWalletAccount,
@@ -66,7 +68,13 @@ async function handleInitialize(request: NextRequest) {
         { limit: request.nextUrl.searchParams.get("historyLimit") || "50" },
         { defaultLimit: 50, maxLimit: 100 },
       );
-      const history = await getWalletTransactionHistory(db, user.uid, historyPaging.limit).catch(() => []);
+      const workspaceOwnerUid = await resolveWorkspaceForUser(db, user)
+        .then((ws) => ws.workspaceOwnerUid)
+        .catch(() => user.uid);
+      const [history, activePlan] = await Promise.all([
+        getWalletTransactionHistory(db, user.uid, historyPaging.limit).catch(() => []),
+        loadWorkspacePlan({ db, userId: workspaceOwnerUid }).catch(() => null),
+      ]);
 
       return NextResponse.json(
         {
@@ -79,6 +87,7 @@ async function handleInitialize(request: NextRequest) {
             limit: historyPaging.limit,
             maxLimit: historyPaging.maxLimit,
           },
+          ...(activePlan ? { activePlan } : {}),
           ...(initialization.quotaDegraded ? { quotaDegraded: true } : {}),
         },
         { headers: { "Cache-Control": "no-store" } },
@@ -116,6 +125,11 @@ async function handleInitialize(request: NextRequest) {
           }
         }
 
+        const workspaceOwnerUid = await resolveWorkspaceForUser(db, user)
+          .then((ws) => ws.workspaceOwnerUid)
+          .catch(() => user.uid);
+        const activePlan = await loadWorkspacePlan({ db, userId: workspaceOwnerUid }).catch(() => null);
+
         return NextResponse.json(
           {
             balance: fallbackBalancePaise / 100,
@@ -123,6 +137,7 @@ async function handleInitialize(request: NextRequest) {
             phoneE164,
             firstRechargeBonusClaimed: mongoAccount?.firstRechargeBonusClaimed === true,
             history: Array.isArray(mongoHistory) ? mongoHistory : [],
+            ...(activePlan ? { activePlan } : {}),
             quotaDegraded: true,
           },
           { headers: { "Cache-Control": "no-store" } },

@@ -12,6 +12,8 @@ import {
   type BatchExecutionItemResult,
 } from "../../../../lib/outreach-batch";
 import { recordOutreachEvent, checkLeadOwnershipWithFallback } from "../../../../lib/outreach-store";
+import { applyWhatsappBrandingFooter } from "../../../../lib/outreach-templates";
+import { loadWorkspacePlan } from "../../../../lib/plans-store";
 import { isContactDndBlocked } from "../../../../lib/dnd-store";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { adminServices } from "../../../../lib/firebase-admin";
@@ -256,6 +258,9 @@ async function handlePost(request: NextRequest) {
     const workspace = await resolveWorkspaceForUser(db, user);
     const ownerUid = workspace.workspaceOwnerUid;
     const isTelecaller = workspace.isSubAccount && workspace.role === "telecaller";
+    const activePlan = await loadWorkspacePlan({ db, userId: ownerUid }).catch(() => ({
+      removeWhatsappBranding: false,
+    }));
 
     const channelSlot = acquireUserChannelSlot(ownerUid, "whatsapp", 1);
     if (!channelSlot.acquired) {
@@ -364,13 +369,17 @@ async function handlePost(request: NextRequest) {
                 error: "This contact is on your workspace DND / opt-out list and was skipped safely.",
               };
             }
+            const formattedMessage = applyWhatsappBrandingFooter(value.message, {
+              removeWhatsappBranding: Boolean(activePlan?.removeWhatsappBranding),
+              isReply: false,
+            });
             const result = await enqueueWhatsAppLead({
               db,
               userId: ownerUid,
               url,
               apiKey,
               leadId,
-              message: value.message,
+              message: formattedMessage,
               idempotencyKey: value.idempotencyKey,
             });
             return {
@@ -485,13 +494,17 @@ async function handlePost(request: NextRequest) {
       );
     }
     const { url, apiKey } = whatsappService();
+    const formattedMessage = applyWhatsappBrandingFooter(body.message.trim(), {
+      removeWhatsappBranding: Boolean(activePlan?.removeWhatsappBranding),
+      isReply: Boolean(body.reply),
+    });
     const result = await enqueueWhatsAppLead({
       db,
       userId: ownerUid,
       url,
       apiKey,
       leadId: cleanLeadId,
-      message: body.message.trim(),
+      message: formattedMessage,
       idempotencyKey: body.idempotencyKey,
       reply: Boolean(body.reply),
     });

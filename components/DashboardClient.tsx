@@ -450,9 +450,13 @@ function removeLegacyAttribution(template: string) {
     .trim();
 }
 
-function renderWhatsAppTemplate(template: string, lead: Lead) {
+function renderWhatsAppTemplate(
+  template: string,
+  lead: Lead,
+  removeWhatsappBranding = false,
+) {
   return renderOutreachTemplate(template, lead, {
-    signature: WHATSAPP_SIGNATURE,
+    signature: removeWhatsappBranding ? undefined : WHATSAPP_SIGNATURE,
   });
 }
 
@@ -715,6 +719,11 @@ export default function DashboardClient({
     warmupBypass: false,
   });
   const [waWarmupBypass, setWaWarmupBypass] = useState(false);
+  const [activeWorkspacePlan, setActiveWorkspacePlan] = useState<{
+    planId: string;
+    removeWhatsappBranding: boolean;
+    expiresAt: string | null;
+  }>({ planId: "payg", removeWhatsappBranding: false, expiresAt: null });
   const [smsSecretInput, setSmsSecretInput] = useState("");
   const [smsTestPhoneInput, setSmsTestPhoneInput] = useState("");
   const [sendingSmsLeadIds, setSendingSmsLeadIds] = useState<string[]>([]);
@@ -1140,6 +1149,11 @@ export default function DashboardClient({
                 phoneE164?: string | null;
                 firstRechargeBonusClaimed?: boolean;
                 history?: WalletHistoryItem[];
+                activePlan?: {
+                  planId?: string;
+                  removeWhatsappBranding?: boolean;
+                  expiresAt?: string | null;
+                };
                 quotaDegraded?: boolean;
               }>(response),
             ),
@@ -1185,6 +1199,15 @@ export default function DashboardClient({
       }
       if (Array.isArray(wallet.history)) {
         setWalletHistory(wallet.history.filter((item): item is WalletHistoryItem => Boolean(item)));
+      }
+      if (wallet.activePlan && typeof wallet.activePlan.planId === "string") {
+        setActiveWorkspacePlan({
+          planId: wallet.activePlan.planId,
+          removeWhatsappBranding: Boolean(
+            wallet.activePlan.removeWhatsappBranding ?? (wallet.activePlan.planId !== "payg"),
+          ),
+          expiresAt: wallet.activePlan.expiresAt || null,
+        });
       }
       if (typeof wallet.balance === "number") {
         try {
@@ -4050,7 +4073,11 @@ export default function DashboardClient({
         location,
       };
       const customWaTpl = getSelectedChannelTemplate("whatsapp");
-      const message = renderWhatsAppTemplate(customWaTpl?.body || whatsappTemplate, lead);
+      const message = renderWhatsAppTemplate(
+        customWaTpl?.body || whatsappTemplate,
+        lead,
+        activeWorkspacePlan.removeWhatsappBranding,
+      );
       const user = auth.currentUser;
       if (!user)
         throw new Error("Please sign in again before contacting a lead.");
@@ -4155,7 +4182,11 @@ export default function DashboardClient({
       .map((lead) => {
         const number = normalizePhoneToE164(lead.phone) || lead.phone || "";
         const message = number
-          ? renderWhatsAppTemplate(customWaTpl?.body || whatsappTemplate, { ...lead, phone: number })
+          ? renderWhatsAppTemplate(
+              customWaTpl?.body || whatsappTemplate,
+              { ...lead, phone: number },
+              activeWorkspacePlan.removeWhatsappBranding,
+            )
           : "";
         return {
           leadId: lead.id,
@@ -6728,12 +6759,12 @@ export default function DashboardClient({
           </aside>
           <section className="dashboard-content macos-content" id="main-content" tabIndex={-1}>
             <header className="dashboard-header macos-header">
-              <div>
+              <div className="dashboard-header-intro">
                 <p className="eyebrow">
                   {new Date().toLocaleDateString("en-IN", {
-                    weekday: "long",
+                    weekday: "short",
                     day: "numeric",
-                    month: "long",
+                    month: "short",
                     year: "numeric",
                   })}
                 </p>
@@ -8078,7 +8109,11 @@ export default function DashboardClient({
                     const explicitPresetId = selectedTemplateByChannel[savedTemplateTab];
                     const libraryDefaultPreset = channelPresets.find((tpl) => tpl.isDefault) || null;
                     const effectivePreset = getSelectedChannelTemplate(savedTemplateTab);
-                    const renderedWa = renderWhatsAppTemplate(effectivePreset?.body || whatsappTemplate, sampleLead);
+                    const renderedWa = renderWhatsAppTemplate(
+                      effectivePreset?.body || whatsappTemplate,
+                      sampleLead,
+                      activeWorkspacePlan.removeWhatsappBranding,
+                    );
                     const renderedSms = renderSmsTemplate(effectivePreset?.body || smsTemplateBody, sampleLead);
                     const renderedEmail = renderEmailForLead(sampleLead);
                     const smsLen = smsTemplateBody.trim().length;
@@ -8329,7 +8364,9 @@ export default function DashboardClient({
                                 <div className="saved-template-footer-row">
                                   <span className="saved-template-hint">
                                     {savedTemplateTab === "whatsapp"
-                                      ? "Footer: Powered by LeadGlut added automatically."
+                                      ? activeWorkspacePlan.removeWhatsappBranding
+                                        ? "White-Label Active ✓ · 'Powered by LeadGlut' footer removed."
+                                        : "Footer: 'Powered by LeadGlut' added (Remove with any Growth Plan)."
                                       : savedTemplateTab === "sms"
                                         ? `${smsLen} chars · ~${smsSegments} SMS segment${smsSegments === 1 ? "" : "s"}`
                                         : "Sent via your verified SMTP mailbox."}
@@ -9534,6 +9571,7 @@ export default function DashboardClient({
                     <SectionErrorBoundary sectionName="Workspace Plans">
                       <WorkspacePlansCard
                         getToken={async () => (await auth.currentUser?.getIdToken()) ?? null}
+                        onPlanChange={(nextPlan) => setActiveWorkspacePlan(nextPlan)}
                         onNotify={(msg) => showToast(msg)}
                         onCheckoutOrder={async (order) => {
                           const user = auth.currentUser;
@@ -9964,9 +10002,32 @@ export default function DashboardClient({
                                 />
                               </label>
                               <div className="required-attribution">
-                                <span>Required Footer</span>
-                                <strong>Powered by LeadGlut</strong>
-                                <small>Appended automatically on delivery.</small>
+                                <span>
+                                  {activeWorkspacePlan.removeWhatsappBranding
+                                    ? "White-Label WhatsApp Active"
+                                    : "Default Footer"}
+                                </span>
+                                <strong>
+                                  {activeWorkspacePlan.removeWhatsappBranding
+                                    ? "✓ No 'Powered by LeadGlut' footer"
+                                    : "Powered by LeadGlut"}
+                                </strong>
+                                <small>
+                                  {activeWorkspacePlan.removeWhatsappBranding
+                                    ? `${activeWorkspacePlan.planId.toUpperCase()} Growth Plan removes LeadGlut branding automatically.`
+                                    : (
+                                      <>
+                                        Appended on PayG ·{" "}
+                                        <button
+                                          type="button"
+                                          className="inline-plan-link"
+                                          onClick={() => changeSection("Wallet")}
+                                        >
+                                          Upgrade Growth Plan to remove →
+                                        </button>
+                                      </>
+                                    )}
+                                </small>
                               </div>
                               <button
                                 className="primary-button macos-control"
@@ -9982,7 +10043,11 @@ export default function DashboardClient({
                                 <small>Sample: {sampleLead.name}</small>
                               </div>
                               <pre className="outreach-preview-bubble">
-                                {renderWhatsAppTemplate(whatsappTemplate, sampleLead)}
+                                {renderWhatsAppTemplate(
+                                  whatsappTemplate,
+                                  sampleLead,
+                                  activeWorkspacePlan.removeWhatsappBranding,
+                                )}
                               </pre>
                             </div>
                           </div>
