@@ -295,11 +295,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue"
 .auth-modal label{color:#4f5c52;font-size:12px}
 .auth-modal input,.form-grid select{border-color:#e0e5de;border-radius:11px;background:rgba(255,255,255,.82);padding:13px 14px;font:14px -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;transition:border-color .2s,box-shadow .2s,background .2s}
 .auth-modal input:focus,.form-grid select:focus{border-color:#9bb39a;background:#fff;box-shadow:0 0 0 4px #a8c1a21f}
-.auth-modal .primary-button,.auth-modal .google-button,.auth-modal .facebook-button{min-height:46px;border-radius:999px}
+.auth-modal .primary-button,.auth-modal .google-button,.auth-modal .facebook-button,.auth-modal .passkey-button{min-height:46px;border-radius:999px;padding:11px 16px;line-height:1.25}
 .auth-modal .primary-button{background:#203328}
-.auth-modal .google-button,.auth-modal .facebook-button{border:1px solid #e0e5de;background:rgba(255,255,255,.74)}
-.auth-modal .google-button+.facebook-button{margin-top:8px}
-.auth-modal .auth-divider{color:#929a92}
+.auth-modal .google-button,.auth-modal .facebook-button,.auth-modal .passkey-button{border:1px solid #e0e5de;background:rgba(255,255,255,.74)}
+.auth-provider-stack{display:flex;flex-direction:column;gap:10px;width:100%}
+.auth-modal .auth-provider-stack > button{margin-top:0}
+.auth-modal .google-button+.facebook-button,.auth-modal .facebook-button+.google-button,.auth-modal .facebook-button+.passkey-button,.auth-modal .google-button+.passkey-button,.auth-modal .google-button+.google-button{margin-top:10px}
+.passkey-mark{display:grid;place-items:center;width:17px;height:17px;border-radius:50%;background:#eef3ec;color:#203328;flex-shrink:0}
+.auth-modal .auth-divider{color:#929a92;margin:18px 0 14px}
+.phone-popup-form .auth-divider{margin:6px 0 2px}
 .auth-modal .close-button{width:30px;height:30px;display:grid;place-items:center;top:18px;right:18px;border:1px solid #e3e7e1;border-radius:50%;background:#fff9;color:#6b756c;font-size:20px;line-height:1}
 .auth-switch{color:#778178}
 .auth-switch button,.text-button{color:#5d7e5d}
@@ -1727,6 +1731,7 @@ input[type=radio]{
 .auth-modal input,
 .auth-modal .google-button,
 .auth-modal .facebook-button,
+.auth-modal .passkey-button,
 .auth-modal .close-button,
 .whatsapp-modal .close-button{
   border:1px solid rgba(255,255,255,.84);
@@ -5624,10 +5629,15 @@ input[type=radio]{
 [data-theme="dark"] .outreach-subtab,
 [data-theme="dark"] .google-button,
 [data-theme="dark"] .facebook-button,
+[data-theme="dark"] .passkey-button,
 [data-theme="dark"] .queue-pill-btn{
   background:#1a241e;
   border-color:#2c3c33;
   color:#d9e5dc;
+}
+[data-theme="dark"] .passkey-mark{
+  background:#233128;
+  color:#bbef75;
 }
 [data-theme="dark"] .theme-mode-pill.active,
 [data-theme="dark"] .finder-chip-btn.active,

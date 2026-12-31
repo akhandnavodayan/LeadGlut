@@ -5,23 +5,28 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   browserLocalPersistence,
   createUserWithEmailAndPassword,
-  FacebookAuthProvider,
-  GoogleAuthProvider,
   onAuthStateChanged,
   reload,
   setPersistence,
   signInWithCustomToken,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signOut as firebaseSignOut,
   updateProfile,
+  type AuthProvider,
 } from "firebase/auth";
-import { auth } from "../lib/firebase";
+import {
+  auth,
+  createFacebookAuthProvider,
+  createGoogleAuthProvider,
+  signInWithSocialPopup,
+} from "../lib/firebase";
 import { canonicalEmail, isDisposableEmail } from "../lib/email-identity";
 import { sendCustomAuthEmail } from "../lib/custom-auth-email";
 import { performPasskeySignIn } from "../lib/webauthn-client";
 import {
+  isPopupDismissedCode,
   mapSignInAuthError,
+  mapSocialAuthError,
   SIGN_IN_AUTH_MESSAGES,
   waitForAuthTimingFloor,
 } from "../lib/auth-error-copy";
@@ -574,7 +579,7 @@ export default function Home() {
   };
 
   const signInWithSocialProvider = async (
-    provider: GoogleAuthProvider | FacebookAuthProvider,
+    provider: AuthProvider,
     providerName: "Google" | "Facebook",
   ) => {
     if (
@@ -591,7 +596,8 @@ export default function Home() {
     setAuthError("");
     setAuthMessage("");
     try {
-      const credential = await signInWithPopup(auth, provider);
+      // Trigger popup directly in the click turn so browsers preserve user gesture.
+      const credential = await signInWithSocialPopup(provider);
       if (isDisposableEmail(credential.user.email)) {
         await firebaseSignOut(auth);
         throw new Error("Disposable email addresses are not supported.");
@@ -609,23 +615,21 @@ export default function Home() {
     } catch (error) {
       const code =
         error instanceof Error && "code" in error ? String(error.code) : "";
-      const messages: Record<string, string> = {
-        "auth/popup-closed-by-user": `${providerName} sign-in was cancelled.`,
-        "auth/popup-blocked": `Your browser blocked the ${providerName} sign-in popup.`,
-        "auth/account-exists-with-different-credential":
-          "An account already exists with another sign-in method.",
-        "auth/operation-not-allowed": `Enable ${providerName} as a sign-in provider in Firebase Authentication.`,
-        "auth/unauthorized-domain":
-          "This domain is not enabled for sign-in in Firebase Authentication.",
-        "auth/quota-exceeded":
-          "Authentication service is temporarily busy. Please try again in a moment.",
-      };
-      setAuthError(
-        code
-          ? messages[code] ||
-              sanitizeUiError(error, `${providerName} sign-in failed. Please try again.`)
-          : sanitizeUiError(error, `${providerName} sign-in failed. Please try again.`),
-      );
+      if (isPopupDismissedCode(code)) {
+        setAuthError("");
+        setAuthMessage(mapSocialAuthError(code, providerName));
+      } else {
+        setAuthMessage("");
+        setAuthError(
+          code
+            ? mapSocialAuthError(
+                code,
+                providerName,
+                sanitizeUiError(error, `${providerName} sign-in failed. Please try again.`),
+              )
+            : sanitizeUiError(error, `${providerName} sign-in failed. Please try again.`),
+        );
+      }
       setAuthReady(true);
       setView("landing");
     } finally {
@@ -634,13 +638,10 @@ export default function Home() {
   };
 
   const signInWithGoogle = () =>
-    signInWithSocialProvider(new GoogleAuthProvider(), "Google");
+    signInWithSocialProvider(createGoogleAuthProvider(), "Google");
 
-  const signInWithFacebook = () => {
-    const provider = new FacebookAuthProvider();
-    provider.addScope("email");
-    return signInWithSocialProvider(provider, "Facebook");
-  };
+  const signInWithFacebook = () =>
+    signInWithSocialProvider(createFacebookAuthProvider(), "Facebook");
 
   const signInWithPasskey = async () => {
     if (authLoading) return;
@@ -1566,34 +1567,52 @@ export default function Home() {
                         <div className="auth-divider">
                           <span>or</span>
                         </div>
-                        <button
-                          type="button"
-                          disabled={authLoading}
-                          className="google-button"
-                          onClick={signInWithGoogle}
-                        >
-                          <span className="google-mark">G</span>Continue with
-                          Google
-                        </button>
-                        <button
-                          type="button"
-                          disabled={authLoading}
-                          className="facebook-button"
-                          onClick={signInWithFacebook}
-                        >
-                          <span className="facebook-mark">f</span>Continue with
-                          Facebook
-                        </button>
-                        {authMode === "signin" && (
+                        <div className="auth-provider-stack">
                           <button
                             type="button"
                             disabled={authLoading}
                             className="google-button"
-                            onClick={() => void signInWithPasskey()}
+                            onClick={signInWithGoogle}
                           >
-                            Sign in with Passkey (Touch ID / Device)
+                            <span className="google-mark">G</span>
+                            <span>Continue with Google</span>
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            disabled={authLoading}
+                            className="facebook-button"
+                            onClick={signInWithFacebook}
+                          >
+                            <span className="facebook-mark">f</span>
+                            <span>Continue with Facebook</span>
+                          </button>
+                          {authMode === "signin" && (
+                            <button
+                              type="button"
+                              disabled={authLoading}
+                              className="google-button passkey-button"
+                              onClick={() => void signInWithPasskey()}
+                            >
+                              <span className="passkey-mark" aria-hidden="true">
+                                <svg
+                                  width="15"
+                                  height="15"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <circle cx="7.5" cy="15.5" r="4.5" />
+                                  <path d="m21 2-9.6 9.6" />
+                                  <path d="m15.5 7.5 2.5 2.5" />
+                                </svg>
+                              </span>
+                              <span>Sign in with Passkey (Touch ID / Device)</span>
+                            </button>
+                          )}
+                        </div>
                       </>
                     )}
                     <div className="auth-switch">

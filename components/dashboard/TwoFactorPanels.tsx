@@ -3,9 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import {
   EmailAuthProvider,
-  GoogleAuthProvider,
   reauthenticateWithCredential,
-  reauthenticateWithPopup,
   signInWithEmailAndPassword,
 } from "firebase/auth";
 import { Copy, Eye, EyeOff, Fingerprint, KeyRound, Laptop, Lock, LogOut, Mail, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react";
@@ -26,7 +24,12 @@ type SavedPasskeySummary = {
   lastUsedAt: string | null;
 };
 
-import { auth } from "../../lib/firebase";
+import {
+  auth,
+  createGoogleAuthProvider,
+  reauthenticateWithSocialPopup,
+} from "../../lib/firebase";
+import { isPopupDismissedCode, mapSocialAuthError } from "../../lib/auth-error-copy";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
 import { createBrowserPasskeyCredential, isPasskeySupported } from "../../lib/webauthn-client";
 import { pushAppToast } from "../ToastViewport";
@@ -898,15 +901,26 @@ export function AccountCredentialsCard({
     setBusy(true);
     setErrors((prev) => ({ ...prev, reauth: undefined, general: undefined }));
     try {
-      await reauthenticateWithPopup(activeUser, new GoogleAuthProvider());
+      await reauthenticateWithSocialPopup(activeUser, createGoogleAuthProvider());
       await activeUser.getIdToken(true);
       setGoogleVerifiedAt(Date.now());
       pushAppToast({ type: "success", message: "Google identity re-verified for 5 minutes." });
     } catch (err) {
-      setErrors((prev) => ({
-        ...prev,
-        reauth: sanitizeUiError(err, "Google re-verification did not complete. Please try again."),
-      }));
+      const code = err && typeof err === "object" && "code" in err ? String(err.code) : "";
+      if (isPopupDismissedCode(code)) {
+        pushAppToast({ type: "info", message: mapSocialAuthError(code, "Google") });
+      } else {
+        setErrors((prev) => ({
+          ...prev,
+          reauth: code
+            ? mapSocialAuthError(
+                code,
+                "Google",
+                sanitizeUiError(err, "Google re-verification did not complete. Please try again."),
+              )
+            : sanitizeUiError(err, "Google re-verification did not complete. Please try again."),
+        }));
+      }
     } finally {
       setBusy(false);
     }

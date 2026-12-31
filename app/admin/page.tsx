@@ -2,13 +2,12 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
-  GoogleAuthProvider,
   onAuthStateChanged,
-  signInWithPopup,
   signOut,
   User,
 } from "firebase/auth";
-import { auth } from "../../lib/firebase";
+import { auth, createGoogleAuthProvider, signInWithSocialPopup } from "../../lib/firebase";
+import { isPopupDismissedCode, mapSocialAuthError } from "../../lib/auth-error-copy";
 import { ActionFeedback } from "../../components/ActionFeedback";
 import { ThemeToggleButton } from "../../components/ThemeToggle";
 import { pushAppToast } from "../../components/ToastViewport";
@@ -467,9 +466,7 @@ export default function AdminPage() {
     setLoginError("");
     setActionFeedback("loading");
     try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      await signInWithPopup(auth, provider);
+      await signInWithSocialPopup(createGoogleAuthProvider());
       setLoginError("");
       await loadData(false);
       setActionFeedback("success");
@@ -479,11 +476,15 @@ export default function AdminPage() {
         ? String(error.code)
         : "";
       setLoginError(
-        code === "auth/popup-closed-by-user"
-          ? "Sign-in was cancelled."
+        code
+          ? mapSocialAuthError(
+              code,
+              "Google",
+              sanitizeUiError(error, "Google sign-in failed."),
+            )
           : sanitizeUiError(error, "Google sign-in failed."),
       );
-      setActionFeedback("error");
+      setActionFeedback(isPopupDismissedCode(code) ? "idle" : "error");
       window.setTimeout(() => setActionFeedback("idle"), 1800);
     } finally {
       setLoading(false);

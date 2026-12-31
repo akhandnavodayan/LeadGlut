@@ -83,9 +83,14 @@ test("OAuth social logins delegate exclusively to Firebase Auth SDK without ungu
   }
 
   const pageSrc = fs.readFileSync(path.join(__dirname, "../app/page.tsx"), "utf8");
-  assert.match(pageSrc, /new GoogleAuthProvider\(\)/);
-  assert.match(pageSrc, /new FacebookAuthProvider\(\)/);
-  assert.match(pageSrc, /signInWithPopup\(auth, provider\)/);
+  assert.match(pageSrc, /createGoogleAuthProvider\(\)/);
+  assert.match(pageSrc, /createFacebookAuthProvider\(\)/);
+  assert.match(pageSrc, /signInWithSocialPopup\(provider\)/);
+
+  const firebaseSrc = fs.readFileSync(path.join(__dirname, "../lib/firebase.ts"), "utf8");
+  assert.match(firebaseSrc, /new GoogleAuthProvider\(\)/);
+  assert.match(firebaseSrc, /new FacebookAuthProvider\(\)/);
+  assert.match(firebaseSrc, /signInWithPopup\(auth, provider, browserPopupRedirectResolver\)/);
 
   const authApiSrc = fs.readFileSync(path.join(__dirname, "../lib/api-auth.ts"), "utf8");
   assert.match(authApiSrc, /verifyIdToken\(/);

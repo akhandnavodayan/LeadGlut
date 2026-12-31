@@ -70,6 +70,18 @@ export default function nextConfig(phase: string): NextConfig {
       "/api/leads/discover": ["./node_modules/@sparticuz/chromium/bin/**"],
     },
     serverExternalPackages: ["firebase-admin", "@sparticuz/chromium", "puppeteer-core"],
+    async rewrites() {
+      return [
+        {
+          source: "/__/auth/:path*",
+          destination: "https://leadglut.firebaseapp.com/__/auth/:path*",
+        },
+        {
+          source: "/__/firebase/:path*",
+          destination: "https://leadglut.firebaseapp.com/__/firebase/:path*",
+        },
+      ];
+    },
     async headers() {
       return [
         {
@@ -122,6 +134,7 @@ export default function nextConfig(phase: string): NextConfig {
           headers: [
             { key: "X-Content-Type-Options", value: "nosniff" },
             { key: "X-Frame-Options", value: "SAMEORIGIN" },
+            { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
             { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
             { key: csp.headerName, value: csp.headerValue },
             ...(process.env.NODE_ENV === "production"
