@@ -94,6 +94,15 @@ export default function nextConfig(phase: string): NextConfig {
           ],
         },
         {
+          source: "/",
+          headers: [
+            {
+              key: "Cache-Control",
+              value: "public, max-age=0, must-revalidate",
+            },
+          ],
+        },
+        {
           source: "/(our-story|privacy|contact)",
           headers: [
             {

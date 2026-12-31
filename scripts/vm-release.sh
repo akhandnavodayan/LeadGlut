@@ -88,6 +88,10 @@ if [ "$SKIP_BUILD" != "1" ]; then
   fi
 fi
 
+# Purge any stale ISR/route-cache HTML written by the previous server process during `next build`
+# so clients never receive HTML pointing to deleted JS chunk hashes.
+rm -rf "$WEB_DIR/.next/server/route-cache" "$WEB_DIR/.next/cache/fetch-cache"
+
 bash -c "$RESTART_CMD"
 
 if ! wait_for_health; then

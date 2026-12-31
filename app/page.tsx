@@ -168,6 +168,10 @@ export default function Home() {
   const [maintenanceNoticeOpen, setMaintenanceNoticeOpen] = useState(false);
 
   const pendingVerificationRef = useRef(false);
+  const maintenanceRef = useRef(maintenance);
+  maintenanceRef.current = maintenance;
+  const authMessageRef = useRef(authMessage);
+  authMessageRef.current = authMessage;
   const maintenanceCacheRef = useRef<{
     value: DashboardMaintenanceSettings;
     checkedAt: number;
@@ -231,7 +235,7 @@ export default function Home() {
         const parsed = await readApiJson<{
           maintenance?: DashboardMaintenanceSettings;
         }>(response);
-        if (!parsed.ok || !parsed.data.maintenance) return maintenance;
+        if (!parsed.ok || !parsed.data.maintenance) return maintenanceRef.current;
         maintenanceCacheRef.current = {
           value: parsed.data.maintenance,
           checkedAt: Date.now(),
@@ -239,7 +243,7 @@ export default function Home() {
         if (mounted) setMaintenance(parsed.data.maintenance);
         return parsed.data.maintenance;
       } catch {
-        return maintenance;
+        return maintenanceRef.current;
       }
     };
 
@@ -275,7 +279,7 @@ export default function Home() {
             setAuthReady(true);
             setAuthOpen(true);
             setAuthMode("verify");
-            if (!authMessage) {
+            if (!authMessageRef.current) {
               setAuthMessage("Please verify your email before continuing.");
             }
             return;
@@ -417,7 +421,7 @@ export default function Home() {
       window.clearTimeout(startupSafetyTimer);
       unsubscribe();
     };
-  }, [authMessage, maintenance]);
+  }, []);
 
   const openAuth = (mode: "signin" | "signup") => {
     if (
