@@ -33,6 +33,8 @@ import {
   OutreachQueuePostSchema,
   OutreachPitchSchema,
   DndActionSchema,
+  LeadAuditSchema,
+  LeadQuotePostSchema,
   AdminActionSchema,
   GenericObjectBodySchema,
 } from "./validation-schemas-core";
@@ -70,6 +72,8 @@ export {
   OutreachQueuePostSchema,
   OutreachPitchSchema,
   DndActionSchema,
+  LeadAuditSchema,
+  LeadQuotePostSchema,
   AdminActionSchema,
   GenericObjectBodySchema,
 };

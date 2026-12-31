@@ -172,6 +172,22 @@ export declare const DndActionSchema: z.ZodType<{
   reason?: string;
   contactKey?: string;
 }>;
+export declare const LeadAuditSchema: z.ZodType<{
+  leadId: string;
+  url?: string;
+}>;
+export declare const LeadQuotePostSchema: z.ZodType<{
+  action: "create" | "mark_paid" | "mark_declined";
+  leadId?: string;
+  token?: string;
+  title?: string;
+  amountInr?: number;
+  deliverables?: string[];
+  upiId?: string;
+  paymentLinkUrl?: string;
+  notes?: string;
+  validDays?: number;
+}>;
 export declare const OutreachPitchSchema: z.ZodType<{
   leadId?: string;
   channel?: "whatsapp" | "sms" | "email";
