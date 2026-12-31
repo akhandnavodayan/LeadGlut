@@ -487,13 +487,15 @@ function renderSmsTemplate(template: string, lead: Lead) {
 
 type RazorpayOptions = {
   key: string;
-  amount: number;
-  currency: string;
+  amount?: number;
+  currency?: string;
   name: string;
   description: string;
-  order_id: string;
+  order_id?: string;
+  subscription_id?: string;
   handler: (response: {
-    razorpay_order_id: string;
+    razorpay_order_id?: string;
+    razorpay_subscription_id?: string;
     razorpay_payment_id: string;
     razorpay_signature: string;
   }) => void;
@@ -10139,15 +10141,53 @@ export default function DashboardClient({
                               reject(new Error("Payment checkout unavailable."));
                               return;
                             }
+                            const isAutopay = order.mode === "autopay" && Boolean(order.subscriptionId);
                             const checkout = new window.Razorpay({
                               key: order.keyId,
-                              amount: order.amount,
-                              currency: order.currency,
                               name: "LeadGlut",
-                              description: `${order.planName} Plan Upgrade`,
-                              order_id: order.orderId,
+                              description: isAutopay
+                                ? `${order.planName} · Monthly Autopay`
+                                : `${order.planName} Plan Upgrade`,
+                              ...(isAutopay
+                                ? { subscription_id: order.subscriptionId }
+                                : {
+                                    amount: order.amount,
+                                    currency: order.currency,
+                                    order_id: order.orderId,
+                                  }),
                               theme: { color: "#17211d" },
                               handler: async (resp) => {
+                                if (isAutopay) {
+                                  const verification = await fetchWithTimeout("/api/billing/plans", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                                    body: JSON.stringify({
+                                      action: "verify_plan_subscription",
+                                      planId: order.planId,
+                                      subscriptionId: resp.razorpay_subscription_id || order.subscriptionId,
+                                      paymentId: resp.razorpay_payment_id,
+                                      signature: resp.razorpay_signature,
+                                    }),
+                                  }, 15_000);
+                                  const parsedVerify = await readApiJson<{ balance?: number; error?: string }>(verification);
+                                  if (!parsedVerify.ok) {
+                                    const errMsg = sanitizeUiError(
+                                      parsedVerify.data.error,
+                                      "Autopay mandate verification failed.",
+                                    );
+                                    setPaymentError(errMsg);
+                                    reject(new Error(errMsg));
+                                    return;
+                                  }
+                                  if (typeof parsedVerify.data.balance === "number") {
+                                    setBalance(parsedVerify.data.balance);
+                                  }
+                                  showToast(`${order.planName} Autopay enabled and wallet credited.`);
+                                  void refreshWallet(token, false, true);
+                                  resolve();
+                                  return;
+                                }
+
                                 const verification = await fetchWithTimeout("/api/razorpay/verify", {
                                   method: "POST",
                                   headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

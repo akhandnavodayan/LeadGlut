@@ -2,13 +2,13 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { resolveApiError } from "../../../../lib/api-errors";
-import { activateWorkspacePlan } from "../../../../lib/plans-store";
+import { activateWorkspacePlan, getPlanDefinition, updateWorkspaceAutopayState } from "../../../../lib/plans-store";
 import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import { sanitizeGatewayText } from "../../../../lib/razorpay-errors";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { logger } from "../../../../lib/structured-logger";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
-import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
+import { creditVerifiedSubscriptionPayment, creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
 import { withApiRoute } from "../../../../lib/api-route";
 
 export const runtime = "nodejs";
@@ -65,6 +65,7 @@ async function handlePost(request: NextRequest) {
           entity?: {
             id?: string;
             order_id?: string;
+            invoice_id?: string;
             amount?: number;
             currency?: string;
             status?: string;
@@ -76,6 +77,16 @@ async function handlePost(request: NextRequest) {
         order?: {
           entity?: {
             id?: string;
+            notes?: Record<string, unknown>;
+          };
+        };
+        subscription?: {
+          entity?: {
+            id?: string;
+            plan_id?: string;
+            status?: string;
+            current_end?: number | null;
+            charge_at?: number | null;
             notes?: Record<string, unknown>;
           };
         };
@@ -105,6 +116,100 @@ async function handlePost(request: NextRequest) {
       );
     }
 
+    if (
+      payload.event === "subscription.activated" ||
+      payload.event === "subscription.charged" ||
+      payload.event === "subscription.authenticated" ||
+      payload.event === "subscription.pending" ||
+      payload.event === "subscription.halted" ||
+      payload.event === "subscription.cancelled" ||
+      payload.event === "subscription.completed" ||
+      payload.event === "subscription.paused" ||
+      payload.event === "subscription.resumed"
+    ) {
+      const subscription = payload.payload?.subscription?.entity;
+      const payment = payload.payload?.payment?.entity;
+      const subscriptionId = typeof subscription?.id === "string" ? subscription.id.trim() : "";
+      const subNotes = subscription?.notes && typeof subscription.notes === "object" ? subscription.notes : {};
+      const uid = typeof subNotes.firebaseUid === "string" ? subNotes.firebaseUid.trim() : "";
+      const planId = typeof subNotes.planId === "string" ? subNotes.planId.trim() : "starter";
+
+      if (!subscriptionId || !uid) {
+        return NextResponse.json({ ok: true, skipped: true }, { headers: { "Cache-Control": "no-store" } });
+      }
+
+      const { db } = adminServices();
+      const nextUnix = Number(subscription?.charge_at || subscription?.current_end || 0);
+      const nextBillingAt = nextUnix > 0 ? new Date(nextUnix * 1000) : null;
+      const subStatus = typeof subscription?.status === "string" ? subscription.status : payload.event.split(".")[1];
+
+      if (payload.event === "subscription.charged" || payload.event === "subscription.activated") {
+        let credited = false;
+        const plan = getPlanDefinition(planId);
+        const paymentId = typeof payment?.id === "string" ? payment.id.trim() : "";
+        const amountPaise = Number(payment?.amount ?? 0);
+        if (
+          paymentId &&
+          payment?.status === "captured" &&
+          payment?.currency === "INR" &&
+          Number.isSafeInteger(amountPaise) &&
+          amountPaise === plan.priceInr * 100 &&
+          plan.id !== "payg"
+        ) {
+          const creditRes = await creditVerifiedSubscriptionPayment(db, {
+            uid,
+            subscriptionId,
+            paymentId,
+            planId: plan.id,
+            gatewayAmountPaise: amountPaise,
+            gatewayCurrency: "INR",
+            note: `${plan.name} · Monthly Autopay renewal`,
+          });
+          credited = creditRes.credited;
+          if (credited) {
+            await settleReferralOnFirstTopup(db, uid).catch(() => undefined);
+          }
+        }
+
+        const durationDays =
+          nextBillingAt && nextBillingAt.getTime() > Date.now()
+            ? Math.max(30, Math.ceil((nextBillingAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000)) + 2)
+            : 32;
+        await activateWorkspacePlan({
+          db,
+          userId: uid,
+          planId: plan.id,
+          subscriptionId,
+          paymentId: paymentId || null,
+          billingMode: "autopay",
+          autopayEnabled: true,
+          autopayStatus: subStatus || "active",
+          nextBillingAt,
+          durationDays,
+        });
+        invalidateCachePrefix("admin:");
+        return NextResponse.json(
+          { ok: true, subscriptionId, event: payload.event, credited },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      const activeStatuses = new Set(["authenticated", "active", "resumed"]);
+      await updateWorkspaceAutopayState({
+        db,
+        userId: uid,
+        subscriptionId,
+        autopayEnabled: activeStatuses.has(subStatus),
+        autopayStatus: subStatus,
+        nextBillingAt: activeStatuses.has(subStatus) ? nextBillingAt : null,
+      });
+      invalidateCachePrefix("admin:");
+      return NextResponse.json(
+        { ok: true, subscriptionId, event: payload.event, status: subStatus },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     if (payload.event !== "payment.captured" && payload.event !== "order.paid") {
       return NextResponse.json({ ok: true, ignored: true }, { headers: { "Cache-Control": "no-store" } });
     }
@@ -120,6 +225,14 @@ async function handlePost(request: NextRequest) {
     const uid = typeof notes.firebaseUid === "string" ? notes.firebaseUid.trim() : "";
     const amountPaise = Number(payment?.amount ?? 0);
 
+    // Recurring subscription charges fire both payment.captured and subscription.charged; avoid 404 ORDER_NOT_FOUND
+    if (notes.purpose === "plan_autopay") {
+      return NextResponse.json(
+        { ok: true, skipped: true, reason: "handled_by_subscription_event" },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     if (
       !paymentId ||
       !orderId ||
@@ -133,13 +246,28 @@ async function handlePost(request: NextRequest) {
     }
 
     const { db } = adminServices();
-    const result = await creditVerifiedWalletOrder(db, {
-      uid,
-      orderId,
-      paymentId,
-      gatewayAmountPaise: amountPaise,
-      gatewayCurrency: "INR",
-    });
+    let result: { credited: boolean; balancePaise: number; firstRechargeBonusGranted?: boolean };
+    try {
+      result = await creditVerifiedWalletOrder(db, {
+        uid,
+        orderId,
+        paymentId,
+        gatewayAmountPaise: amountPaise,
+        gatewayCurrency: "INR",
+      });
+    } catch (orderErr) {
+      const code = orderErr && typeof orderErr === "object" && "code" in orderErr
+        ? String((orderErr as { code?: unknown }).code || "")
+        : "";
+      // Razorpay auto-generates invoice orders for subscription renewals without wallet_orders rows
+      if (code === "ORDER_NOT_FOUND" && payment?.invoice_id) {
+        return NextResponse.json(
+          { ok: true, skipped: true, reason: "subscription_invoice_payment" },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      throw orderErr;
+    }
 
     if (result.credited) {
       await settleReferralOnFirstTopup(db, uid).catch(() => undefined);

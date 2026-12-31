@@ -1,5 +1,7 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import Razorpay from "razorpay";
+import { recordAuditEvent } from "../../../../lib/audit-log";
 import { requireUser } from "../../../../lib/api-auth";
 import {
   isFirestoreQuotaOpen,
@@ -9,14 +11,18 @@ import {
 } from "../../../../lib/api-errors";
 import { withApiRoute } from "../../../../lib/api-route";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import {
   PLAN_CATALOG,
   activateWorkspacePlan,
+  ensureRazorpayPlanId,
   getPlanDefinition,
   loadWorkspacePlan,
+  updateWorkspaceAutopayState,
 } from "../../../../lib/plans-store";
-import { enforceRateLimit } from "../../../../lib/rate-limit";
+import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
+import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { loadUserOutreachAutomation, saveUserOutreachAutomation } from "../../../../lib/templates-store";
 import { withSpan } from "../../../../lib/telemetry";
@@ -29,7 +35,10 @@ import {
   sanitizeGatewayText,
 } from "../../../../lib/razorpay-errors";
 import { BillingPlanPostSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
-import { reserveWalletOrder } from "../../../../lib/wallet-ledger";
+import {
+  creditVerifiedSubscriptionPayment,
+  reserveWalletOrder,
+} from "../../../../lib/wallet-ledger";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 
 export const runtime = "nodejs";
@@ -121,6 +130,299 @@ async function handlePost(request: NextRequest) {
       );
     }
 
+    if (data.action === "cancel_autopay") {
+      const cancelRate = enforceRateLimit(`plans-cancel:${user.uid}`, 15, 60 * 60 * 1000);
+      if (!cancelRate.allowed) {
+        return NextResponse.json(
+          {
+            error: "Too many Autopay cancellation requests. Try again shortly.",
+            code: "BILLING_PLAN_RATE_LIMITED",
+            retryAfterSec: cancelRate.retryAfter,
+          },
+          { status: 429, headers: { "Retry-After": String(cancelRate.retryAfter), "Cache-Control": "no-store" } },
+        );
+      }
+
+      const activePlan = await loadWorkspacePlan({ db, userId: ownerUid });
+      const subscriptionId = activePlan.subscriptionId;
+      if (!subscriptionId) {
+        const cleaned = await updateWorkspaceAutopayState({
+          db,
+          userId: ownerUid,
+          autopayEnabled: false,
+          autopayStatus: "cancelled",
+        });
+        return NextResponse.json(
+          { ok: true, activePlan: cleaned, message: "No active Autopay mandate found." },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      const keyId = process.env.RAZORPAY_KEY_ID?.trim() || "";
+      const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || "";
+      if (!keyId || !keySecret) {
+        return NextResponse.json(
+          { error: "Razorpay gateway credentials are not configured.", code: "RAZORPAY_NOT_CONFIGURED" },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
+      const cancelAtCycleEnd = !Boolean(data.cancelImmediately);
+      try {
+        await withSpan("external.razorpay.subscription_cancel", { kind: "CLIENT" }, () =>
+          runWithTimeout(
+            () => razorpay.subscriptions.cancel(subscriptionId, cancelAtCycleEnd),
+            10_000,
+            "Payment gateway timed out while cancelling Autopay.",
+          ),
+        );
+      } catch (gatewayError) {
+        const sdkObj = gatewayError && typeof gatewayError === "object" ? (gatewayError as Record<string, unknown>) : {};
+        const rzpErr = sdkObj.error && typeof sdkObj.error === "object" ? (sdkObj.error as Record<string, unknown>) : {};
+        const desc = typeof rzpErr.description === "string" ? rzpErr.description : "";
+        // If Razorpay already marks it cancelled/completed, sync local state cleanly instead of trapping the user
+        if (!/already\s+(?:cancelled|completed|expired)|not\s+cancellable/i.test(desc)) {
+          const mapped = mapRazorpayGatewayError(gatewayError, "Unable to cancel Autopay right now.");
+          return NextResponse.json(
+            { error: mapped.message, code: mapped.code },
+            { status: mapped.status, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+      }
+
+      const updated = await updateWorkspaceAutopayState({
+        db,
+        userId: ownerUid,
+        subscriptionId,
+        autopayEnabled: false,
+        autopayStatus: cancelAtCycleEnd ? "cancel_scheduled" : "cancelled",
+      });
+      await recordAuditEvent({
+        actorUid: user.uid,
+        actorRole: "user",
+        action: "billing.autopay_cancelled",
+        targetType: "subscription",
+        targetId: subscriptionId,
+        ip: extractClientIp(request.headers),
+        details: { planId: activePlan.planId, cancelAtCycleEnd },
+      });
+      return NextResponse.json(
+        {
+          ok: true,
+          activePlan: updated,
+          message: cancelAtCycleEnd
+            ? "Autopay cancelled. Current plan benefits remain active until your billing period ends."
+            : "Autopay mandate cancelled immediately.",
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    if (data.action === "verify_plan_subscription") {
+      const subscriptionId = typeof data.subscriptionId === "string" ? data.subscriptionId.trim() : "";
+      const paymentId = typeof data.paymentId === "string" ? data.paymentId.trim() : "";
+      const signature = typeof data.signature === "string" ? data.signature.trim() : "";
+      if (!subscriptionId || !paymentId || !signature) {
+        return NextResponse.json(
+          { error: "Incomplete subscription verification details.", code: "INVALID_SUBSCRIPTION_VERIFY" },
+          { status: 400, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      const keyId = process.env.RAZORPAY_KEY_ID?.trim() || "";
+      const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || "";
+      if (!keyId || !keySecret) {
+        return NextResponse.json(
+          { error: "Razorpay gateway credentials are not configured.", code: "RAZORPAY_NOT_CONFIGURED" },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      const credentialEpoch = getRazorpayCredentialEpoch(keyId, keySecret);
+      const verifyRate = enforceRateLimit(`payment-verify:${user.uid}:${credentialEpoch}`, 30, 60 * 60 * 1000);
+      if (!verifyRate.allowed) {
+        return NextResponse.json(
+          {
+            error: "Payment verification rate limit reached.",
+            code: "PAYMENT_VERIFY_RATE_LIMITED",
+            retryAfterSec: verifyRate.retryAfter,
+          },
+          { status: 429, headers: { "Retry-After": String(verifyRate.retryAfter), "Cache-Control": "no-store" } },
+        );
+      }
+
+      const expected = crypto
+        .createHmac("sha256", keySecret)
+        .update(`${paymentId}|${subscriptionId}`)
+        .digest();
+      const received = Buffer.from(signature, "hex");
+      if (received.length !== expected.length || !crypto.timingSafeEqual(expected, received)) {
+        return NextResponse.json(
+          { error: "Invalid subscription payment signature.", code: "INVALID_PAYMENT_SIGNATURE" },
+          { status: 400, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
+      let subscription: {
+        id: string;
+        status?: string;
+        current_end?: number | null;
+        charge_at?: number | null;
+        notes?: Record<string, string | number | null | undefined>;
+      };
+      let payment: {
+        id: string;
+        amount: number | string;
+        currency: string;
+        status: string;
+      };
+      try {
+        [subscription, payment] = await withSpan(
+          "external.razorpay.subscription_verify_fetch",
+          { kind: "CLIENT" },
+          () =>
+            runWithTimeout(
+              () =>
+                Promise.all([
+                  razorpay.subscriptions.fetch(subscriptionId) as unknown as Promise<typeof subscription>,
+                  razorpay.payments.fetch(paymentId) as unknown as Promise<typeof payment>,
+                ]),
+              9_500,
+              "Verification timed out while checking Autopay status with Razorpay.",
+            ),
+        );
+      } catch (gatewayError) {
+        const mapped = mapRazorpayGatewayError(gatewayError, "Unable to verify Autopay mandate with Razorpay.");
+        return NextResponse.json(
+          { error: mapped.message, code: mapped.code },
+          {
+            status: mapped.status,
+            headers: {
+              "Cache-Control": "no-store",
+              ...(mapped.status === 429 ? { "Retry-After": "30" } : {}),
+            },
+          },
+        );
+      }
+
+      if (subscription.notes?.firebaseUid && String(subscription.notes.firebaseUid) !== user.uid) {
+        return NextResponse.json(
+          { error: "Subscription does not belong to this workspace owner." },
+          { status: 403, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      const subsCol = isMongoConfigured()
+        ? await tryMongoCollection<Record<string, unknown>>("workspace_subscriptions")
+        : null;
+      const storedSub = subsCol ? await subsCol.findOne({ _id: subscriptionId } as never).catch(() => null) : null;
+      if (storedSub?.uid && storedSub.uid !== user.uid) {
+        return NextResponse.json(
+          { error: "Subscription does not belong to this workspace owner." },
+          { status: 403, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      const resolvedPlanId = String(
+        subscription.notes?.planId || storedSub?.planId || data.planId || "starter",
+      );
+      const plan = getPlanDefinition(resolvedPlanId);
+      const expectedPaise = plan.priceInr * 100;
+      const paymentAmountPaise = Number(payment.amount);
+      if (
+        payment.currency !== "INR" ||
+        !Number.isSafeInteger(paymentAmountPaise) ||
+        paymentAmountPaise !== expectedPaise ||
+        (payment.status !== "captured" && payment.status !== "authorized")
+      ) {
+        return NextResponse.json(
+          { error: "Autopay mandate authorization has not completed for the expected plan amount.", code: "PAYMENT_NOT_CAPTURED" },
+          { status: 400, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      let balancePaise: number | null = null;
+      let credited = false;
+      if (payment.status === "captured") {
+        const creditRes = await creditVerifiedSubscriptionPayment(db, {
+          uid: ownerUid,
+          subscriptionId,
+          paymentId,
+          planId: plan.id,
+          gatewayAmountPaise: paymentAmountPaise,
+          gatewayCurrency: "INR",
+          note: `${plan.name} · Monthly Autopay`,
+        });
+        credited = creditRes.credited;
+        balancePaise = creditRes.balancePaise;
+        if (credited) {
+          await settleReferralOnFirstTopup(db, ownerUid).catch(() => undefined);
+        }
+      }
+
+      const nextChargeUnix = Number(subscription.charge_at || subscription.current_end || 0);
+      const nextBillingAt = nextChargeUnix > 0 ? new Date(nextChargeUnix * 1000) : null;
+      const durationDays =
+        nextBillingAt && nextBillingAt.getTime() > Date.now()
+          ? Math.max(30, Math.ceil((nextBillingAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000)) + 2)
+          : 32;
+
+      const activePlan = await activateWorkspacePlan({
+        db,
+        userId: ownerUid,
+        planId: plan.id,
+        paymentId,
+        subscriptionId,
+        billingMode: "autopay",
+        autopayEnabled: true,
+        autopayStatus: subscription.status || "active",
+        nextBillingAt,
+        durationDays,
+      });
+
+      if (subsCol) {
+        await subsCol
+          .updateOne(
+            { _id: subscriptionId } as never,
+            {
+              $set: {
+                uid: ownerUid,
+                planId: plan.id,
+                status: subscription.status || "active",
+                autopayEnabled: true,
+                lastPaymentId: paymentId,
+                nextBillingAt,
+                updatedAt: new Date(),
+              },
+            },
+            { upsert: true },
+          )
+          .catch(() => undefined);
+      }
+
+      await recordAuditEvent({
+        actorUid: user.uid,
+        actorRole: "user",
+        action: "billing.autopay_activated",
+        targetType: "subscription",
+        targetId: subscriptionId,
+        ip: extractClientIp(request.headers),
+        details: { planId: plan.id, paymentId, amountPaise: paymentAmountPaise, credited },
+      });
+
+      return NextResponse.json(
+        {
+          ok: true,
+          activePlan,
+          credited,
+          ...(balancePaise !== null ? { balance: balancePaise / 100 } : {}),
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     const plan = getPlanDefinition(data.planId);
     if (plan.id === "payg" || plan.priceInr <= 0) {
       const switchRate = enforceRateLimit(`plans-write:${user.uid}:payg`, 20, 60 * 60 * 1000);
@@ -192,8 +494,123 @@ async function handlePost(request: NextRequest) {
       : keyId.startsWith("rzp_test_")
         ? "test"
         : "unknown";
-    const safeReceipt = `lgplan_${plan.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8)}_${user.uid.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8)}_${Date.now()}`.slice(0, 40);
     const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
+
+    if (data.action === "create_plan_subscription") {
+      let rzpPlanId: string;
+      let subscription: { id: string; status?: string; short_url?: string };
+      try {
+        rzpPlanId = await withSpan("external.razorpay.plan_register", { kind: "CLIENT" }, () =>
+          ensureRazorpayPlanId({
+            razorpay,
+            plan,
+            credentialEpoch,
+            db,
+          }),
+        );
+        subscription = await withSpan("external.razorpay.subscription_create", { kind: "CLIENT" }, () =>
+          runWithTimeout(
+            () =>
+              razorpay.subscriptions.create({
+                plan_id: rzpPlanId,
+                total_count: 120,
+                quantity: 1,
+                customer_notify: 1,
+                notes: {
+                  firebaseUid: user.uid,
+                  purpose: "plan_autopay",
+                  planId: plan.id,
+                  creditsPaise: String(creditsPaise),
+                },
+              }) as unknown as Promise<{ id: string; status?: string; short_url?: string }>,
+            12_000,
+            "Payment gateway timed out while creating your Autopay subscription.",
+          ),
+        );
+      } catch (gatewayError) {
+        const mapped = mapRazorpayGatewayError(gatewayError, "Unable to start Autopay subscription checkout.");
+        const sdkObj = gatewayError && typeof gatewayError === "object" ? (gatewayError as Record<string, unknown>) : {};
+        const rzpErr = sdkObj.error && typeof sdkObj.error === "object" ? (sdkObj.error as Record<string, unknown>) : {};
+        logger.warn("billing.plan_subscription_gateway_failed", {
+          planId: plan.id,
+          amountPaise: payablePaise,
+          keyMode,
+          sdkStatus: Number(sdkObj.statusCode || sdkObj.status || 0) || null,
+          razorpayCode: typeof rzpErr.code === "string" ? rzpErr.code : null,
+          razorpayDescription: sanitizeGatewayText(
+            typeof rzpErr.description === "string"
+              ? rzpErr.description
+              : gatewayError instanceof Error
+                ? gatewayError.message
+                : "",
+          ),
+          mappedStatus: mapped.status,
+          mappedCode: mapped.code,
+        });
+        return NextResponse.json(
+          { error: mapped.message, code: mapped.code },
+          {
+            status: mapped.status,
+            headers: {
+              "Cache-Control": "no-store",
+              ...(mapped.status === 429 ? { "Retry-After": "30" } : {}),
+            },
+          },
+        );
+      }
+
+      if (!subscription?.id) {
+        return NextResponse.json(
+          { error: "Payment gateway returned an invalid Autopay subscription.", code: "RAZORPAY_INVALID_SUBSCRIPTION_RESPONSE" },
+          { status: 502, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
+      const subsCol = isMongoConfigured()
+        ? await tryMongoCollection<Record<string, unknown>>("workspace_subscriptions")
+        : null;
+      if (subsCol) {
+        const now = new Date();
+        await subsCol
+          .updateOne(
+            { _id: subscription.id } as never,
+            {
+              $set: {
+                uid: user.uid,
+                planId: plan.id,
+                rzpPlanId,
+                status: subscription.status || "created",
+                autopayEnabled: false,
+                amountPaise: payablePaise,
+                creditsPaise,
+                updatedAt: now,
+              },
+              $setOnInsert: { createdAt: now },
+            },
+            { upsert: true },
+          )
+          .catch(() => undefined);
+      }
+
+      return NextResponse.json(
+        {
+          mode: "autopay",
+          subscriptionId: subscription.id,
+          rzpPlanId,
+          shortUrl: subscription.short_url || null,
+          amount: payablePaise,
+          currency: "INR",
+          keyId,
+          planId: plan.id,
+          planName: plan.name,
+          payableAmount: plan.priceInr,
+          includedCredits: plan.creditsInr,
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const safeReceipt = `lgplan_${plan.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8)}_${user.uid.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8)}_${Date.now()}`.slice(0, 40);
     let order: { id: string; amount: number | string; currency: string };
     try {
       order = await withSpan("external.razorpay.plan_order_create", { kind: "CLIENT" }, () =>

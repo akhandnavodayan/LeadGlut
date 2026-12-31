@@ -88,6 +88,19 @@ export function creditVerifiedWalletOrder(
   },
   now?: Date,
 ): Promise<{ credited: boolean; balancePaise: number; firstRechargeBonusGranted?: boolean }>;
+export function creditVerifiedSubscriptionPayment(
+  db: FirebaseFirestore.Firestore,
+  payment: {
+    uid: string;
+    subscriptionId: string;
+    paymentId: string;
+    planId?: string | null;
+    gatewayAmountPaise: number;
+    gatewayCurrency: string;
+    note?: string | null;
+  },
+  now?: Date,
+): Promise<{ credited: boolean; balancePaise: number }>;
 export function reserveDiscoverySearch(
   db: FirebaseFirestore.Firestore,
   input: {

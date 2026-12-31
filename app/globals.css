@@ -7897,3 +7897,129 @@ summary:focus-visible,
   background: #151d19;
   border-top-color: #26342c;
 }
+
+/* Workspace Subscription Autopay Toggle & Banner */
+.plans-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(23, 33, 29, 0.08);
+  background: rgba(246, 249, 246, 0.85);
+}
+
+.plans-mode-toggle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.plans-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(23, 33, 29, 0.14);
+  background: #ffffff;
+  color: #24352b;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.plans-mode-btn.active {
+  background: #17211d;
+  border-color: #17211d;
+  color: #ffffff;
+}
+
+.plans-mode-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.plans-autopay-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-top: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(46, 101, 53, 0.25);
+  background: #edf7e8;
+}
+
+.plans-autopay-banner strong {
+  display: block;
+  font-size: 12.5px;
+  color: #1c4422;
+}
+
+.plans-autopay-banner small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #3f5d44;
+}
+
+.plans-autopay-cancel-btn {
+  min-height: 36px;
+  padding: 6px 13px;
+  border: 1px solid rgba(169, 56, 41, 0.35);
+  border-radius: 999px;
+  color: #9e3124;
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .plans-mode-btn,
+  .plans-autopay-cancel-btn {
+    min-height: 44px;
+  }
+}
+
+[data-theme="dark"] .plans-mode-bar {
+  background: #101713;
+  border-color: #26342c;
+}
+
+[data-theme="dark"] .plans-mode-btn {
+  background: #17201b;
+  border-color: #2c3c33;
+  color: #dbe8de;
+}
+
+[data-theme="dark"] .plans-mode-btn.active {
+  background: #bbef75;
+  border-color: #bbef75;
+  color: #121c16;
+}
+
+[data-theme="dark"] .plans-autopay-banner {
+  background: #16281c;
+  border-color: #376444;
+}
+
+[data-theme="dark"] .plans-autopay-banner strong {
+  color: #bbef75;
+}
+
+[data-theme="dark"] .plans-autopay-banner small {
+  color: #b4cbb8;
+}
+
+[data-theme="dark"] .plans-autopay-cancel-btn {
+  background: #2b1a19;
+  border-color: #6b3831;
+  color: #f6a395;
+}

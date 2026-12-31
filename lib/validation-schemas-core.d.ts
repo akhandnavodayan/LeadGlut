@@ -197,8 +197,17 @@ export declare const OutreachInboxPostSchema: z.ZodType<{
   crmStage?: string;
 }>;
 export declare const BillingPlanPostSchema: z.ZodType<{
-  action: "create_plan_order" | "set_low_balance_alert";
+  action:
+    | "create_plan_order"
+    | "create_plan_subscription"
+    | "verify_plan_subscription"
+    | "cancel_autopay"
+    | "set_low_balance_alert";
   planId?: "payg" | "starter" | "pro" | "agency";
+  subscriptionId?: string;
+  paymentId?: string;
+  signature?: string;
+  cancelImmediately?: boolean;
   lowBalanceAlertRupees?: number;
 }>;
 export declare const WebhookPostSchema: z.ZodType<{

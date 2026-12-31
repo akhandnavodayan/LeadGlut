@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, Gift, Receipt, Send, Sparkles, Trash2, UserPlus, Webhook } from "lucide-react";
+import { Check, Copy, Gift, Receipt, Repeat, Send, Sparkles, Trash2, UserPlus, Webhook } from "lucide-react";
 import { dedupeRequest, invalidateDedupedRequests } from "../../lib/request-dedupe";
 
 let billingPlansRateLimitedUntilMs = 0;
@@ -401,10 +401,13 @@ export function WorkspacePlansCard({
 }: {
   getToken: () => Promise<string | null>;
   onCheckoutOrder: (order: {
-    orderId: string;
+    mode?: "one_time" | "autopay";
+    orderId?: string;
+    subscriptionId?: string;
     amount: number;
     currency: string;
     keyId: string;
+    planId?: string;
     planName: string;
   }) => Promise<void>;
   onNotify: (msg: string, options?: { type?: "success" | "error" | "warning" | "info" }) => void;
@@ -418,6 +421,12 @@ export function WorkspacePlansCard({
   const [activePlanId, setActivePlanId] = useState("payg");
   const [removeBranding, setRemoveBranding] = useState(false);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
+  const [billingMode, setBillingMode] = useState<"autopay" | "one_time">("autopay");
+  const [autopayEnabled, setAutopayEnabled] = useState(false);
+  const [autopayStatus, setAutopayStatus] = useState<string | null>(null);
+  const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
+  const [nextBillingAt, setNextBillingAt] = useState<string | null>(null);
+  const [autopayUnavailable, setAutopayUnavailable] = useState(false);
   const [alertRupees, setAlertRupees] = useState("50");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [planError, setPlanError] = useState("");
@@ -462,7 +471,15 @@ export function WorkspacePlansCard({
         setPlans(data.plans as PlanViewItem[]);
         const activePlanObj = (data.activePlan && typeof data.activePlan === "object"
           ? data.activePlan
-          : {}) as { planId?: string; removeWhatsappBranding?: boolean; expiresAt?: string | null };
+          : {}) as {
+            planId?: string;
+            removeWhatsappBranding?: boolean;
+            expiresAt?: string | null;
+            autopayEnabled?: boolean;
+            autopayStatus?: string | null;
+            subscriptionId?: string | null;
+            nextBillingAt?: string | null;
+          };
         const nextPlanId = activePlanObj.planId || "payg";
         const nextRemove = Boolean(
           activePlanObj.removeWhatsappBranding ?? (nextPlanId !== "payg"),
@@ -471,7 +488,11 @@ export function WorkspacePlansCard({
         setActivePlanId(nextPlanId);
         setRemoveBranding(nextRemove);
         setExpiresAt(nextExp);
-        const sig = `${nextPlanId}|${nextRemove ? "1" : "0"}|${nextExp || ""}`;
+        setAutopayEnabled(Boolean(activePlanObj.autopayEnabled));
+        setAutopayStatus(typeof activePlanObj.autopayStatus === "string" ? activePlanObj.autopayStatus : null);
+        setSubscriptionId(typeof activePlanObj.subscriptionId === "string" ? activePlanObj.subscriptionId : null);
+        setNextBillingAt(typeof activePlanObj.nextBillingAt === "string" ? activePlanObj.nextBillingAt : null);
+        const sig = `${nextPlanId}|${nextRemove ? "1" : "0"}|${nextExp || ""}|${activePlanObj.autopayEnabled ? "a1" : "a0"}`;
         if (lastSyncedPlanSigRef.current !== sig) {
           lastSyncedPlanSigRef.current = sig;
           onPlanChangeRef.current?.({
@@ -491,38 +512,66 @@ export function WorkspacePlansCard({
     void loadPlans(false);
   }, [loadPlans]);
 
-  const handlePlanSelect = async (plan: PlanViewItem) => {
+  const handlePlanSelect = async (plan: PlanViewItem, modeOverride?: "autopay" | "one_time") => {
     if (busyId) return;
+    const selectedMode = modeOverride || billingMode;
     setPlanError("");
+    setAutopayUnavailable(false);
     setBusyId(plan.id);
     try {
       const token = await getTokenRef.current();
       if (!token) throw new Error("Sign in again.");
+      const action = plan.priceInr > 0 && selectedMode === "autopay"
+        ? "create_plan_subscription"
+        : "create_plan_order";
       const res = await fetch("/api/billing/plans", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ action: "create_plan_order", planId: plan.id }),
+        body: JSON.stringify({ action, planId: plan.id }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not start plan checkout.");
+      if (!res.ok) {
+        if (data.code === "RAZORPAY_AUTOPAY_UNAVAILABLE") {
+          setAutopayUnavailable(true);
+        }
+        throw new Error(data.error || "Could not start plan checkout.");
+      }
       if (data.freeSwitch) {
         setActivePlanId(plan.id);
         setRemoveBranding(false);
         setExpiresAt(null);
+        setAutopayEnabled(false);
+        setAutopayStatus(null);
+        setSubscriptionId(null);
+        setNextBillingAt(null);
         invalidateDedupedRequests("wallet:billing-plans");
-        lastSyncedPlanSigRef.current = `${plan.id}|0|`;
+        lastSyncedPlanSigRef.current = `${plan.id}|0||a0`;
         onPlanChangeRef.current?.({
           planId: plan.id,
           removeWhatsappBranding: false,
           expiresAt: null,
         });
         onNotifyRef.current("Switched to Pay-As-You-Go plan.", { type: "success" });
+      } else if (data.subscriptionId && data.keyId) {
+        await onCheckoutOrderRef.current({
+          mode: "autopay",
+          subscriptionId: data.subscriptionId,
+          amount: data.amount,
+          currency: data.currency || "INR",
+          keyId: data.keyId,
+          planId: plan.id,
+          planName: plan.name,
+        });
+        invalidateDedupedRequests("wallet:billing-plans");
+        await loadPlans(true);
       } else if (data.orderId && data.keyId) {
         await onCheckoutOrderRef.current({
+          mode: "one_time",
           orderId: data.orderId,
           amount: data.amount,
           currency: data.currency || "INR",
           keyId: data.keyId,
+          planId: plan.id,
           planName: plan.name,
         });
         invalidateDedupedRequests("wallet:billing-plans");
@@ -530,6 +579,35 @@ export function WorkspacePlansCard({
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Plan upgrade failed.";
+      setPlanError(msg);
+      onNotifyRef.current(msg, { type: "error" });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCancelAutopay = async () => {
+    if (busyId) return;
+    setPlanError("");
+    setBusyId("cancel-autopay");
+    try {
+      const token = await getTokenRef.current();
+      if (!token) throw new Error("Sign in again.");
+      const res = await fetch("/api/billing/plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: "cancel_autopay" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not cancel Autopay.");
+      invalidateDedupedRequests("wallet:billing-plans");
+      await loadPlans(true);
+      onNotifyRef.current(
+        data.message || "Autopay cancelled. Current plan remains active until expiry.",
+        { type: "success" },
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not cancel Autopay.";
       setPlanError(msg);
       onNotifyRef.current(msg, { type: "error" });
     } finally {
@@ -606,15 +684,91 @@ export function WorkspacePlansCard({
           </button>
         </div>
       </div>
+      <div className="plans-mode-bar">
+        <div className="plans-mode-toggle" role="group" aria-label="Subscription billing mode">
+          <button
+            type="button"
+            className={billingMode === "autopay" ? "plans-mode-btn active" : "plans-mode-btn"}
+            onClick={() => {
+              setBillingMode("autopay");
+              setPlanError("");
+              setAutopayUnavailable(false);
+            }}
+          >
+            <Repeat size={13} /> Autopay (Auto-Renew Monthly)
+          </button>
+          <button
+            type="button"
+            className={billingMode === "one_time" ? "plans-mode-btn active" : "plans-mode-btn"}
+            onClick={() => {
+              setBillingMode("one_time");
+              setPlanError("");
+              setAutopayUnavailable(false);
+            }}
+          >
+            One-Time (30 Days)
+          </button>
+        </div>
+        <span className="plans-mode-hint">
+          {billingMode === "autopay"
+            ? "Auto-renews every month via UPI Autopay / Card mandate · Cancel anytime"
+            : "Single 30-day pass · No recurring mandate"}
+        </span>
+      </div>
+      {(autopayEnabled || autopayStatus === "cancel_scheduled" || autopayStatus === "halted" || autopayStatus === "pending") && (
+        <div className="plans-autopay-banner">
+          <div>
+            <strong>
+              {autopayEnabled
+                ? "Autopay Mandate Active"
+                : autopayStatus === "cancel_scheduled"
+                  ? "Autopay Scheduled to End"
+                  : `Autopay Status: ${autopayStatus || "Attention needed"}`}
+            </strong>
+            <small>
+              {subscriptionId ? `Subscription ${subscriptionId.slice(0, 18)} · ` : ""}
+              {nextBillingAt
+                ? `Next renewal on ${new Date(nextBillingAt).toLocaleDateString("en-IN")}`
+                : expiresAt
+                  ? `Benefits active until ${new Date(expiresAt).toLocaleDateString("en-IN")}`
+                  : "Managed via Razorpay Subscriptions"}
+            </small>
+          </div>
+          {autopayEnabled && (
+            <button
+              type="button"
+              className="text-button macos-control plans-autopay-cancel-btn"
+              disabled={busyId !== null}
+              onClick={() => void handleCancelAutopay()}
+            >
+              {busyId === "cancel-autopay" ? "Cancelling…" : "Cancel Autopay"}
+            </button>
+          )}
+        </div>
+      )}
       {planError && (
-        <p className="auth-error" role="alert">
-          {planError}
-        </p>
+        <div className="auth-error" role="alert" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+          <span>{planError}</span>
+          {autopayUnavailable && (
+            <button
+              type="button"
+              className="text-button macos-control"
+              onClick={() => {
+                setBillingMode("one_time");
+                setAutopayUnavailable(false);
+                setPlanError("");
+              }}
+            >
+              Switch to One-Time (30 Days) →
+            </button>
+          )}
+        </div>
       )}
       {plans.length > 0 && (
         <div className="plans-tier-grid">
           {plans.map((plan) => {
             const isCurrent = activePlanId === plan.id;
+            const canSwitchToAutopay = isCurrent && billingMode === "autopay" && !autopayEnabled && plan.priceInr > 0;
             return (
               <div
                 key={plan.id}
@@ -623,7 +777,7 @@ export function WorkspacePlansCard({
                 <div className="plan-tier-head">
                   <strong>{plan.name}</strong>
                   <span className={isCurrent ? "audit-pill plan-active-badge" : "audit-pill"}>
-                    {isCurrent ? "Active" : plan.badge}
+                    {isCurrent ? (autopayEnabled ? "Active · Autopay" : "Active") : plan.badge}
                   </span>
                 </div>
                 <div className="plan-tier-price">
@@ -638,21 +792,29 @@ export function WorkspacePlansCard({
                 <button
                   type="button"
                   className={
-                    isCurrent
+                    isCurrent && !canSwitchToAutopay
                       ? "text-button macos-control plan-tier-cta"
                       : "primary-button macos-control plan-tier-cta"
                   }
-                  disabled={busyId !== null || isCurrent}
+                  disabled={busyId !== null || (isCurrent && !canSwitchToAutopay)}
                   onClick={() => void handlePlanSelect(plan)}
                 >
-                  {isCurrent ? (
+                  {isCurrent && !canSwitchToAutopay ? (
                     <>
-                      <Check size={14} /> Current Plan
+                      <Check size={14} /> {autopayEnabled ? "Active · Autopay" : "Current Plan"}
                     </>
                   ) : busyId === plan.id ? (
                     "Preparing…"
                   ) : plan.priceInr === 0 ? (
                     "Switch to PayG"
+                  ) : canSwitchToAutopay ? (
+                    <>
+                      <Repeat size={14} /> Enable Autopay
+                    </>
+                  ) : billingMode === "autopay" ? (
+                    <>
+                      <Repeat size={14} /> Start Autopay
+                    </>
                   ) : (
                     <>
                       <Sparkles size={14} /> Activate Plan
