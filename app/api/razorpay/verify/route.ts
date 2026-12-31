@@ -17,6 +17,8 @@ import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
 import { isTimeoutError, runWithTimeout } from "../../../../lib/timeout";
 import { withSpan } from "../../../../lib/telemetry";
 import { withApiRoute } from "../../../../lib/api-route";
+import { logger } from "../../../../lib/structured-logger";
+import { mapRazorpayGatewayError, sanitizeGatewayText } from "../../../../lib/razorpay-errors";
 import { parseJsonWithSchema, RazorpayVerifySchema } from "../../../../lib/validation-schemas";
 
 async function handlePost(request: NextRequest) {
@@ -52,10 +54,10 @@ async function handlePost(request: NextRequest) {
     });
     if (!parsedBody.ok) return parsedBody.response;
     const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = parsedBody.data;
-    const secret = process.env.RAZORPAY_KEY_SECRET;
-    const keyId = process.env.RAZORPAY_KEY_ID;
+    const secret = process.env.RAZORPAY_KEY_SECRET?.trim() || "";
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim() || "";
     if (!secret || !keyId) {
-      return NextResponse.json({ error: "Incomplete payment verification request." }, { status: 400 });
+      return NextResponse.json({ error: "Incomplete payment verification request.", code: "RAZORPAY_NOT_CONFIGURED" }, { status: 400 });
     }
 
     const expected = crypto.createHmac("sha256", secret)
@@ -89,20 +91,58 @@ async function handlePost(request: NextRequest) {
     }
 
     const razorpay = new Razorpay({ key_id: keyId, key_secret: secret });
-    const [order, payment] = await withSpan(
-      "external.razorpay.verify_fetch",
-      { kind: "CLIENT" },
-      () =>
-        runWithTimeout(
-          () =>
-            Promise.all([
-              razorpay.orders.fetch(orderId),
-              razorpay.payments.fetch(paymentId),
-            ]),
-          9_500,
-          "Verification timed out while checking Razorpay. Check your wallet balance or retry safely—you will never be double-credited.",
+    type VerifiedOrderShape = {
+      id: string;
+      amount: number | string;
+      currency: string;
+      notes?: Record<string, string | number | null | undefined>;
+    };
+    type VerifiedPaymentShape = {
+      id: string;
+      order_id: string | null;
+      amount: number | string;
+      currency: string;
+      status: string;
+    };
+    let order: VerifiedOrderShape;
+    let payment: VerifiedPaymentShape;
+    try {
+      [order, payment] = await withSpan(
+        "external.razorpay.verify_fetch",
+        { kind: "CLIENT" },
+        () =>
+          runWithTimeout(
+            () =>
+              Promise.all([
+                razorpay.orders.fetch(orderId) as unknown as Promise<VerifiedOrderShape>,
+                razorpay.payments.fetch(paymentId) as unknown as Promise<VerifiedPaymentShape>,
+              ]),
+            9_500,
+            "Verification timed out while checking Razorpay. Check your wallet balance or retry safely—you will never be double-credited.",
+          ),
+      );
+    } catch (gatewayError) {
+      const mapped = mapRazorpayGatewayError(gatewayError, "Unable to verify payment with Razorpay.");
+      const sdkObj = gatewayError && typeof gatewayError === "object" ? (gatewayError as Record<string, unknown>) : {};
+      const rzpErr = sdkObj.error && typeof sdkObj.error === "object" ? (sdkObj.error as Record<string, unknown>) : {};
+      logger.warn("razorpay.verify_gateway_failed", {
+        sdkStatus: Number(sdkObj.statusCode || sdkObj.status || 0) || null,
+        razorpayCode: typeof rzpErr.code === "string" ? rzpErr.code : null,
+        razorpayDescription: sanitizeGatewayText(
+          typeof rzpErr.description === "string"
+            ? rzpErr.description
+            : gatewayError instanceof Error
+              ? gatewayError.message
+              : "",
         ),
-    );
+        mappedStatus: mapped.status,
+        mappedCode: mapped.code,
+      });
+      return NextResponse.json(
+        { error: mapped.message, code: mapped.code },
+        { status: mapped.status, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const orderAmountPaise = Number(order.amount);
     const paymentAmountPaise = Number(payment.amount);
     if (order.notes?.firebaseUid !== user.uid) {

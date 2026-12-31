@@ -160,3 +160,217 @@ test("PWA manifest and service worker exist and never cache /api/* responses", (
   assert.match(manifestSrc, /standalone/);
   assert.match(swSrc, /url\.pathname !== "\/icon\.svg"/);
 });
+
+test("Razorpay gateway error mapper surfaces actionable non-leaky statuses and codes", () => {
+  const { mapRazorpayGatewayError, sanitizeGatewayText } = require("../lib/razorpay-errors");
+
+  const fakeLivePrefix = "rzp_" + "live_";
+  const authErr = mapRazorpayGatewayError({
+    statusCode: 401,
+    error: { code: "BAD_REQUEST_ERROR", description: `Authentication failed for ${fakeLivePrefix}SecretKey123456` },
+  });
+  assert.equal(authErr.status, 502);
+  assert.equal(authErr.code, "RAZORPAY_AUTH_FAILED");
+  assert.equal(authErr.message.includes(fakeLivePrefix), false);
+
+  const liveErr = mapRazorpayGatewayError({
+    statusCode: 403,
+    error: { code: "BAD_REQUEST_ERROR", description: "Live mode is disabled for merchant" },
+  });
+  assert.equal(liveErr.status, 403);
+  assert.equal(liveErr.code, "RAZORPAY_LIVE_RESTRICTED");
+
+  const minErr = mapRazorpayGatewayError({
+    statusCode: 400,
+    error: { code: "BAD_REQUEST_ERROR", description: "The amount must be atleast INR 1.00" },
+  });
+  assert.equal(minErr.status, 400);
+  assert.equal(minErr.code, "RAZORPAY_INVALID_AMOUNT");
+
+  const sanitized = sanitizeGatewayText(`Bad key ${fakeLivePrefix}AbCdEfGhIj123456`);
+  assert.equal(sanitized.includes("AbCdEfGhIj"), false);
+  assert.match(sanitized, /\[REDACTED\]/);
+});
+
+test("POST /api/billing/plans create_plan_order returns clear non-leaky status codes on Razorpay failures", async () => {
+  const { createTsHarness } = (() => {
+    const fs = require("node:fs");
+    const Module = require("node:module");
+    const ts = require("typescript");
+    const root = path.resolve(__dirname, "..");
+    return {
+      createTsHarness(overrides = {}) {
+        const cache = new Map();
+        function resolveTarget(request, fromDir) {
+          if (Object.prototype.hasOwnProperty.call(overrides, request)) return { virtual: request };
+          if (request === "next/server") return { real: require.resolve("next/server.js", { paths: [root] }) };
+          if (request.startsWith(".") || request.startsWith("/")) {
+            const base = path.resolve(fromDir, request);
+            for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.cjs`]) {
+              if (fs.existsSync(c) && fs.statSync(c).isFile()) {
+                if (c.endsWith("lib/firebase-admin.ts") && overrides["@/firebase-admin"]) return { virtual: "@/firebase-admin" };
+                if (c.endsWith(".ts") || c.endsWith(".tsx")) return { tsFile: c };
+                return { real: c };
+              }
+            }
+          }
+          return { real: require.resolve(request, { paths: [fromDir, root] }) };
+        }
+        function loadModule(filePath) {
+          const resolvedPath = path.resolve(root, filePath);
+          if (cache.has(resolvedPath)) return cache.get(resolvedPath).exports;
+          const src = fs.readFileSync(resolvedPath, "utf8");
+          const { outputText } = ts.transpileModule(src, {
+            fileName: resolvedPath,
+            compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, isolatedModules: true },
+          });
+          const mod = new Module(resolvedPath);
+          cache.set(resolvedPath, mod);
+          mod.filename = resolvedPath;
+          mod.paths = Module._nodeModulePaths(path.dirname(resolvedPath));
+          const localRequire = (spec) => {
+            const resolved = resolveTarget(spec, path.dirname(resolvedPath));
+            if (resolved.virtual) return overrides[resolved.virtual];
+            if (resolved.tsFile) return loadModule(resolved.tsFile);
+            return require(resolved.real);
+          };
+          new Function("exports", "require", "module", "__filename", "__dirname", outputText)(
+            mod.exports,
+            localRequire,
+            mod,
+            resolvedPath,
+            path.dirname(resolvedPath),
+          );
+          return mod.exports;
+        }
+        return { loadModule };
+      },
+    };
+  })();
+
+  const { NextRequest } = require("next/server.js");
+  const prevId = process.env.RAZORPAY_KEY_ID;
+  const prevSec = process.env.RAZORPAY_KEY_SECRET;
+  const prevMongo = process.env.MONGODB_URI;
+  delete process.env.MONGODB_URI;
+
+  let nextBehavior = "auth_error";
+  class MockRazorpay {
+    constructor() {
+      this.orders = {
+        create: async () => {
+          if (nextBehavior === "auth_error") {
+            throw { statusCode: 401, error: { code: "BAD_REQUEST_ERROR", description: "Authentication failed for rzp_live_Secret999" } };
+          }
+          if (nextBehavior === "live_restricted") {
+            throw { statusCode: 403, error: { code: "BAD_REQUEST_ERROR", description: "Live mode disabled until KYC approved" } };
+          }
+          return { id: "order_plan_ok_1", amount: 100, currency: "INR" };
+        },
+      };
+    }
+  }
+
+  const db = new FakeFirestore();
+  await db.collection("users").doc("uid-owner").set({
+    phoneVerified: true,
+    phoneE164: "+919800000001",
+    walletBalance: 50,
+    walletBalancePaise: 5000,
+  });
+  const auth = {
+    async verifyIdToken() {
+      return { uid: "uid-owner", email: "owner@example.com", email_verified: true, name: "Owner" };
+    },
+    async getUser(uid) {
+      return { uid, disabled: false };
+    },
+  };
+
+  try {
+    const harness = createTsHarness({
+      "@/firebase-admin": { adminServices: () => ({ db, auth }) },
+      razorpay: MockRazorpay,
+    });
+    const plansRoute = harness.loadModule("app/api/billing/plans/route.ts");
+
+    delete process.env.RAZORPAY_KEY_ID;
+    delete process.env.RAZORPAY_KEY_SECRET;
+    const missingRes = await plansRoute.POST(
+      new NextRequest("https://www.webglut.me/api/billing/plans", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json", origin: "https://www.webglut.me" },
+        body: JSON.stringify({ action: "create_plan_order", planId: "starter" }),
+      }),
+    );
+    assert.equal(missingRes.status, 503);
+    assert.equal((await missingRes.json()).code, "RAZORPAY_NOT_CONFIGURED");
+
+    process.env.RAZORPAY_KEY_ID = ["rzp_", "live_", "MockPublicId12"].join("");
+    process.env.RAZORPAY_KEY_SECRET = "MockSecretValue123456";
+    nextBehavior = "auth_error";
+    const authRes = await plansRoute.POST(
+      new NextRequest("https://www.webglut.me/api/billing/plans", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json", origin: "https://www.webglut.me" },
+        body: JSON.stringify({ action: "create_plan_order", planId: "starter" }),
+      }),
+    );
+    assert.equal(authRes.status, 502);
+    const authBody = await authRes.json();
+    assert.equal(authBody.code, "RAZORPAY_AUTH_FAILED");
+    assert.equal(authBody.error.includes("Secret999"), false);
+
+    nextBehavior = "live_restricted";
+    const liveRes = await plansRoute.POST(
+      new NextRequest("https://www.webglut.me/api/billing/plans", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json", origin: "https://www.webglut.me" },
+        body: JSON.stringify({ action: "create_plan_order", planId: "starter" }),
+      }),
+    );
+    assert.equal(liveRes.status, 403);
+    assert.equal((await liveRes.json()).code, "RAZORPAY_LIVE_RESTRICTED");
+
+    nextBehavior = "ok";
+    const okRes = await plansRoute.POST(
+      new NextRequest("https://www.webglut.me/api/billing/plans", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json", origin: "https://www.webglut.me" },
+        body: JSON.stringify({ action: "create_plan_order", planId: "starter" }),
+      }),
+    );
+    assert.equal(okRes.status, 200);
+    const okBody = await okRes.json();
+    assert.equal(okBody.orderId, "order_plan_ok_1");
+    assert.equal(okBody.amount, 100);
+    assert.equal(okBody.payableAmount, 1);
+  } finally {
+    if (prevId !== undefined) process.env.RAZORPAY_KEY_ID = prevId;
+    else delete process.env.RAZORPAY_KEY_ID;
+    if (prevSec !== undefined) process.env.RAZORPAY_KEY_SECRET = prevSec;
+    else delete process.env.RAZORPAY_KEY_SECRET;
+    if (prevMongo !== undefined) process.env.MONGODB_URI = prevMongo;
+    else delete process.env.MONGODB_URI;
+  }
+});
+
+test("billing plans and WhatsApp status use stable refs, dedupeRequest caching, and 429 backoff", () => {
+  const root = path.resolve(__dirname, "..");
+  const panels = fs.readFileSync(path.join(root, "components/dashboard/TeamAndBillingPanels.tsx"), "utf8");
+  const dash = fs.readFileSync(path.join(root, "components/DashboardClient.tsx"), "utf8");
+  const waApi = fs.readFileSync(path.join(root, "lib/whatsapp-api.ts"), "utf8");
+
+  assert.match(panels, /dedupeRequest\(/);
+  assert.match(panels, /billingPlansRateLimitedUntilMs/);
+  assert.match(panels, /const getTokenRef = useRef\(getToken\)/);
+  assert.match(panels, /const loadPlans = useCallback\(async \(bypass = false\) =>[\s\S]*\}, \[\]\);/);
+
+  assert.match(dash, /getStableAuthToken/);
+  assert.match(dash, /handleWorkspacePlanChange/);
+  assert.match(dash, /initialRestoreDone/);
+  assert.match(dash, /rateWaitSec/);
+
+  assert.match(waApi, /whatsappStatusRateLimitUntilMs/);
+  assert.match(waApi, /dedupeRequest\(/);
+});

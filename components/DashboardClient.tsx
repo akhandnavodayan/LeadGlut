@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Script from "next/script";
 import {
   Activity,
@@ -625,6 +625,23 @@ export default function DashboardClient({
       "Overview";
     return clampTabForWorkspace(raw, initialWorkspace, "Saved leads").tab;
   });
+  const getStableAuthToken = useCallback(async () => {
+    return (await auth.currentUser?.getIdToken()) ?? null;
+  }, []);
+  const notifyStableToast = useCallback((message: string) => {
+    if (!message) return;
+    pushAppToast({ type: "info", message });
+  }, []);
+  const handleWorkspacePlanChange = useCallback(
+    (nextPlan: {
+      planId: string;
+      removeWhatsappBranding: boolean;
+      expiresAt: string | null;
+    }) => {
+      setActiveWorkspacePlan(nextPlan);
+    },
+    [],
+  );
   const [featureFlags, setFeatureFlags] = useState<FeatureFlagsMap>(DEFAULT_FEATURE_FLAGS);
   const [leadCount, setLeadCount] = useState(25);
   const [balance, setBalance] = useState(0);
@@ -2408,12 +2425,13 @@ export default function DashboardClient({
   useEffect(() => {
     let active = true;
     let pollTimer = 0;
+    let initialRestoreDone = false;
 
     const syncWhatsAppStatus = async () => {
       let nextDelay = 30_000;
       try {
         if (!auth.currentUser) return;
-        const data = await fetchWhatsAppStatus({ restore: true });
+        const data = await fetchWhatsAppStatus(initialRestoreDone ? {} : { restore: true });
         if (!active) return;
         const ready = data.state === "ready";
         const recovering =
@@ -2421,6 +2439,14 @@ export default function DashboardClient({
           data.state === "queued" ||
           data.state === "reconnecting" ||
           data.status === "connecting";
+        if (
+          ready ||
+          data.state === "qr" ||
+          data.state === "disconnected" ||
+          (!data.linked && !data.sessionExists)
+        ) {
+          initialRestoreDone = true;
+        }
         setWhatsappState(data.state || "disconnected");
         setWhatsappError(data.state === "queued" ? (data.message || data.error || "") : (data.error || ""));
         setWhatsappConnected(ready);
@@ -2432,7 +2458,7 @@ export default function DashboardClient({
           window.localStorage.removeItem("leadglut-whatsapp-connected");
         }
         if (recovering && !ready) {
-          nextDelay = 3_500;
+          nextDelay = 5_000;
         }
       } catch (error) {
         if (active) {
@@ -2442,7 +2468,13 @@ export default function DashboardClient({
               ? error.message
               : "WhatsApp status could not be loaded.",
           );
-          nextDelay = 12_000;
+          const rateWaitSec = (error as { retryAfterSec?: number })?.retryAfterSec;
+          const isRateLimit =
+            (error as { status?: number })?.status === 429 ||
+            Boolean(rateWaitSec);
+          nextDelay = isRateLimit
+            ? Math.max(30_000, (rateWaitSec || 30) * 1000)
+            : 15_000;
         }
       } finally {
         if (active) {
@@ -2450,7 +2482,7 @@ export default function DashboardClient({
             if (!document.hidden) {
               void syncWhatsAppStatus();
             } else {
-              pollTimer = window.setTimeout(() => void syncWhatsAppStatus(), 5_000);
+              pollTimer = window.setTimeout(() => void syncWhatsAppStatus(), 10_000);
             }
           }, nextDelay);
         }
@@ -10023,9 +10055,9 @@ export default function DashboardClient({
                     {(walletSectionTab === "all" || walletSectionTab === "plans") && (
                     <SectionErrorBoundary sectionName="Workspace Plans">
                       <WorkspacePlansCard
-                        getToken={async () => (await auth.currentUser?.getIdToken()) ?? null}
-                        onPlanChange={(nextPlan) => setActiveWorkspacePlan(nextPlan)}
-                        onNotify={(msg) => showToast(msg)}
+                        getToken={getStableAuthToken}
+                        onPlanChange={handleWorkspacePlanChange}
+                        onNotify={notifyStableToast}
                         onCheckoutOrder={async (order) => {
                           const user = auth.currentUser;
                           if (!user || !window.Razorpay) {
@@ -11567,9 +11599,9 @@ export default function DashboardClient({
                         </div>
                       )}
                       <OutboundWebhooksCard
-                        getToken={async () => (await auth.currentUser?.getIdToken()) ?? null}
+                        getToken={getStableAuthToken}
                         isSubAccount={workspaceContext.isSubAccount}
-                        onNotify={(msg) => showToast(msg)}
+                        onNotify={notifyStableToast}
                       />
                     </div>
                   )}

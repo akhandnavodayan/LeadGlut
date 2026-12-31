@@ -22,6 +22,8 @@ import { loadUserOutreachAutomation, saveUserOutreachAutomation } from "../../..
 import { withSpan } from "../../../../lib/telemetry";
 import { runWithTimeout } from "../../../../lib/timeout";
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
+import { logger } from "../../../../lib/structured-logger";
+import { mapRazorpayGatewayError, sanitizeGatewayText } from "../../../../lib/razorpay-errors";
 import { BillingPlanPostSchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 import { reserveWalletOrder } from "../../../../lib/wallet-ledger";
 import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
@@ -133,35 +135,76 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const keyId = process.env.RAZORPAY_KEY_ID;
-    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim() || "";
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || "";
     if (!keyId || !keySecret) {
-      return NextResponse.json({ error: "Payment gateway is not configured." }, { status: 500 });
+      logger.warn("billing.plan_order_missing_keys", {
+        hasKeyId: Boolean(keyId),
+        hasKeySecret: Boolean(keySecret),
+        planId: plan.id,
+      });
+      return NextResponse.json(
+        { error: "Razorpay gateway credentials are not configured.", code: "RAZORPAY_NOT_CONFIGURED" },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     const payablePaise = plan.priceInr * 100;
     const creditsPaise = plan.creditsInr * 100;
+    const keyMode = keyId.startsWith("rzp_live_")
+      ? "live"
+      : keyId.startsWith("rzp_test_")
+        ? "test"
+        : "unknown";
+    const safeReceipt = `lgplan_${plan.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8)}_${user.uid.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8)}_${Date.now()}`.slice(0, 40);
     const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
-    const order = await withSpan("external.razorpay.plan_order_create", { kind: "CLIENT" }, () =>
-      runWithTimeout(
-        () =>
-          razorpay.orders.create({
-            amount: payablePaise,
-            currency: "INR",
-            receipt: `lgplan_${plan.id}_${user.uid.slice(0, 10)}_${Date.now()}`,
-            notes: {
-              firebaseUid: user.uid,
-              purpose: "plan_upgrade",
-              planId: plan.id,
-              topUpPaise: String(creditsPaise),
-              discountPaise: "0",
-              bonusPaise: "0",
-            },
-          }),
-        12_000,
-        "Payment gateway timed out while creating your plan order.",
-      ),
-    );
+    let order: { id: string; amount: number | string; currency: string };
+    try {
+      order = await withSpan("external.razorpay.plan_order_create", { kind: "CLIENT" }, () =>
+        runWithTimeout(
+          () =>
+            razorpay.orders.create({
+              amount: payablePaise,
+              currency: "INR",
+              receipt: safeReceipt,
+              notes: {
+                firebaseUid: user.uid,
+                purpose: "plan_upgrade",
+                planId: plan.id,
+                topUpPaise: String(creditsPaise),
+                discountPaise: "0",
+                bonusPaise: "0",
+              },
+            }) as unknown as Promise<{ id: string; amount: number | string; currency: string }>,
+          12_000,
+          "Payment gateway timed out while creating your plan order.",
+        ),
+      );
+    } catch (gatewayError) {
+      const mapped = mapRazorpayGatewayError(gatewayError, "Unable to create plan checkout order.");
+      const sdkObj = gatewayError && typeof gatewayError === "object" ? (gatewayError as Record<string, unknown>) : {};
+      const rzpErr = sdkObj.error && typeof sdkObj.error === "object" ? (sdkObj.error as Record<string, unknown>) : {};
+      logger.warn("billing.plan_order_gateway_failed", {
+        planId: plan.id,
+        amountPaise: payablePaise,
+        keyMode,
+        sdkStatus: Number(sdkObj.statusCode || sdkObj.status || 0) || null,
+        razorpayCode: typeof rzpErr.code === "string" ? rzpErr.code : null,
+        razorpayDescription: sanitizeGatewayText(
+          typeof rzpErr.description === "string"
+            ? rzpErr.description
+            : gatewayError instanceof Error
+              ? gatewayError.message
+              : "",
+        ),
+        mappedStatus: mapped.status,
+        mappedCode: mapped.code,
+      });
+      return NextResponse.json(
+        { error: mapped.message, code: mapped.code },
+        { status: mapped.status, headers: { "Cache-Control": "no-store" } },
+      );
+    }
 
     await reserveWalletOrder(db, {
       orderId: order.id,
@@ -192,6 +235,11 @@ async function handlePost(request: NextRequest) {
     );
   } catch (error) {
     const resolved = resolveApiError(error, "Unable to process plan upgrade.", 500);
+    logger.error("billing.plan_post_failed", {
+      status: resolved.status,
+      code: resolved.code || "INTERNAL_ERROR",
+      errorMessage: sanitizeGatewayText(error instanceof Error ? error.message : resolved.error),
+    });
     return NextResponse.json(
       { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
       { status: resolved.status, headers: { "Cache-Control": "no-store" } },

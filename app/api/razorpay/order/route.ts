@@ -19,6 +19,8 @@ import { reserveWalletOrder } from "../../../../lib/wallet-ledger";
 import { runWithTimeout } from "../../../../lib/timeout";
 import { withSpan } from "../../../../lib/telemetry";
 import { withApiRoute } from "../../../../lib/api-route";
+import { logger } from "../../../../lib/structured-logger";
+import { mapRazorpayGatewayError, sanitizeGatewayText } from "../../../../lib/razorpay-errors";
 import { parseJsonWithSchema, RazorpayOrderSchema } from "../../../../lib/validation-schemas";
 
 async function handlePost(request: NextRequest) {
@@ -131,35 +133,74 @@ async function handlePost(request: NextRequest) {
     const discountPaise = Math.floor(topUpPaise * discountPercent / 100);
     const bonusPaise = creditAmount * 100;
     const payableAmountPaise = Math.max(100, topUpPaise - discountPaise);
-    const keyId = process.env.RAZORPAY_KEY_ID;
-    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim() || "";
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || "";
     if (!keyId || !keySecret) {
-      return NextResponse.json({ error: "Razorpay is not configured on the server." }, { status: 503 });
+      logger.warn("razorpay.order_missing_keys", {
+        hasKeyId: Boolean(keyId),
+        hasKeySecret: Boolean(keySecret),
+      });
+      return NextResponse.json(
+        { error: "Razorpay is not configured on the server.", code: "RAZORPAY_NOT_CONFIGURED" },
+        { status: 503 },
+      );
     }
 
+    const keyMode = keyId.startsWith("rzp_live_")
+      ? "live"
+      : keyId.startsWith("rzp_test_")
+        ? "test"
+        : "unknown";
+    const safeReceipt = `leadglut_${user.uid.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}_${Date.now()}`.slice(0, 40);
     const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
-    const order = await withSpan(
-      "external.razorpay.orders_create",
-      { kind: "CLIENT" },
-      () =>
-        runWithTimeout(
-          () =>
-            razorpay.orders.create({
-              amount: payableAmountPaise,
-              currency: "INR",
-              receipt: `leadglut_${user.uid.slice(0, 12)}_${Date.now()}`,
-              notes: {
-                firebaseUid: user.uid,
-                topUpPaise: String(topUpPaise),
-                discountPaise: String(discountPaise),
-                bonusPaise: String(bonusPaise),
-                coupon: normalizedCoupon,
-              },
-            }),
-          12_000,
-          "Payment gateway timed out while creating your order. Please try again.",
+    let order: { id: string; amount: number | string; currency: string };
+    try {
+      order = await withSpan(
+        "external.razorpay.orders_create",
+        { kind: "CLIENT" },
+        () =>
+          runWithTimeout(
+            () =>
+              razorpay.orders.create({
+                amount: payableAmountPaise,
+                currency: "INR",
+                receipt: safeReceipt,
+                notes: {
+                  firebaseUid: user.uid,
+                  topUpPaise: String(topUpPaise),
+                  discountPaise: String(discountPaise),
+                  bonusPaise: String(bonusPaise),
+                  coupon: normalizedCoupon,
+                },
+              }) as unknown as Promise<{ id: string; amount: number | string; currency: string }>,
+            12_000,
+            "Payment gateway timed out while creating your order. Please try again.",
+          ),
+      );
+    } catch (gatewayError) {
+      const mapped = mapRazorpayGatewayError(gatewayError, "Unable to create payment order.");
+      const sdkObj = gatewayError && typeof gatewayError === "object" ? (gatewayError as Record<string, unknown>) : {};
+      const rzpErr = sdkObj.error && typeof sdkObj.error === "object" ? (sdkObj.error as Record<string, unknown>) : {};
+      logger.warn("razorpay.order_gateway_failed", {
+        amountPaise: payableAmountPaise,
+        keyMode,
+        sdkStatus: Number(sdkObj.statusCode || sdkObj.status || 0) || null,
+        razorpayCode: typeof rzpErr.code === "string" ? rzpErr.code : null,
+        razorpayDescription: sanitizeGatewayText(
+          typeof rzpErr.description === "string"
+            ? rzpErr.description
+            : gatewayError instanceof Error
+              ? gatewayError.message
+              : "",
         ),
-    );
+        mappedStatus: mapped.status,
+        mappedCode: mapped.code,
+      });
+      return NextResponse.json(
+        { error: mapped.message, code: mapped.code },
+        { status: mapped.status, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     if (order.amount !== payableAmountPaise || order.currency !== "INR") {
       throw new Error("Razorpay returned an order with an unexpected amount or currency.");
     }
@@ -195,6 +236,11 @@ async function handlePost(request: NextRequest) {
     });
   } catch (error) {
     const resolved = resolveApiError(error, "Unable to create payment order.");
+    logger.error("razorpay.order_post_failed", {
+      status: resolved.status,
+      code: resolved.code || "INTERNAL_ERROR",
+      errorMessage: sanitizeGatewayText(error instanceof Error ? error.message : resolved.error),
+    });
     return NextResponse.json(
       { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
       { status: resolved.status },

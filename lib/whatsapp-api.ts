@@ -1,6 +1,9 @@
 import { auth } from "./firebase";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "./safe-fetch";
 import { retryIdempotent } from "./retry";
+import { dedupeRequest } from "./request-dedupe";
+
+let whatsappStatusRateLimitUntilMs = 0;
 
 export type WhatsAppStatus = {
   status?: "disconnected" | "connecting" | "connected";
@@ -46,6 +49,18 @@ export async function fetchWhatsAppStatus(
 ): Promise<WhatsAppStatus> {
   const user = auth.currentUser;
   if (!user) throw new Error("Please sign in again before connecting WhatsApp.");
+  const now = Date.now();
+  if (now < whatsappStatusRateLimitUntilMs) {
+    const waitSec = Math.max(1, Math.ceil((whatsappStatusRateLimitUntilMs - now) / 1000));
+    const err = new Error(`Too many WhatsApp status checks. Please wait ${waitSec}s.`) as Error & {
+      status?: number;
+      retryAfterSec?: number;
+    };
+    err.status = 429;
+    err.retryAfterSec = waitSec;
+    throw err;
+  }
+
   const params = new URLSearchParams();
   if (options.restore) params.set("restore", "1");
   if (options.start) params.set("start", "1");
@@ -53,31 +68,50 @@ export async function fetchWhatsAppStatus(
   const query = params.toString();
   const target = query ? `/api/whatsapp/status?${query}` : "/api/whatsapp/status";
 
-  const response = await retryIdempotent({
-    method: "GET",
-    maxAttempts: 3,
-    baseMs: 300,
-    maxDelayMs: 2500,
-    fn: async (attempt) => {
-      let res = await fetchWithTimeout(target, {
-        cache: "no-store",
-        headers: { Authorization: `Bearer ${await user.getIdToken()}` },
-      }, 18_000);
-      if (res.status === 401) {
-        res = await fetchWithTimeout(target, {
-          cache: "no-store",
-          headers: { Authorization: `Bearer ${await user.getIdToken(true)}` },
-        }, 18_000);
-      }
-      if (attempt < 3 && (res.status === 502 || res.status === 503 || res.status === 504)) {
-        const err = new Error(`Transient worker HTTP ${res.status}`) as Error & { status?: number };
-        err.status = res.status;
-        throw err;
-      }
-      return res;
+  return dedupeRequest(
+    `wa-status:${user.uid}:${query || "poll"}`,
+    async () => {
+      const response = await retryIdempotent({
+        method: "GET",
+        maxAttempts: 3,
+        baseMs: 300,
+        maxDelayMs: 2500,
+        fn: async (attempt) => {
+          let res = await fetchWithTimeout(target, {
+            cache: "no-store",
+            headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+          }, 18_000);
+          if (res.status === 401) {
+            res = await fetchWithTimeout(target, {
+              cache: "no-store",
+              headers: { Authorization: `Bearer ${await user.getIdToken(true)}` },
+            }, 18_000);
+          }
+          if (res.status === 429) {
+            const retryAfterRaw = Number(res.headers.get("retry-after") || 30);
+            const retryAfterSec = Number.isFinite(retryAfterRaw) && retryAfterRaw > 0
+              ? Math.min(90, Math.ceil(retryAfterRaw))
+              : 30;
+            whatsappStatusRateLimitUntilMs = Date.now() + retryAfterSec * 1000;
+            const rateErr = new Error(
+              `Too many WhatsApp status checks. Retrying in ${retryAfterSec}s.`,
+            ) as Error & { status?: number; retryAfterSec?: number };
+            rateErr.status = 429;
+            rateErr.retryAfterSec = retryAfterSec;
+            throw rateErr;
+          }
+          if (attempt < 3 && (res.status === 502 || res.status === 503 || res.status === 504)) {
+            const err = new Error(`Transient worker HTTP ${res.status}`) as Error & { status?: number };
+            err.status = res.status;
+            throw err;
+          }
+          return res;
+        },
+      });
+      return readStatusResponse(response);
     },
-  });
-  return readStatusResponse(response);
+    { ttlMs: 1500, bypass: Boolean(options.start || options.retry) },
+  );
 }
 
 export async function disconnectWhatsAppSession() {

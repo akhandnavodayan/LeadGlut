@@ -1,7 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Gift, Receipt, Send, Sparkles, Trash2, UserPlus, Webhook } from "lucide-react";
+import { dedupeRequest, invalidateDedupedRequests } from "../../lib/request-dedupe";
+
+let billingPlansRateLimitedUntilMs = 0;
+let webhooksRateLimitedUntilMs = 0;
 
 export type TeamSeatStatus = "pending" | "active" | "declined" | "revoked";
 
@@ -416,47 +420,78 @@ export function WorkspacePlansCard({
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [alertRupees, setAlertRupees] = useState("50");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
+  const onCheckoutOrderRef = useRef(onCheckoutOrder);
+  onCheckoutOrderRef.current = onCheckoutOrder;
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
+  const onPlanChangeRef = useRef(onPlanChange);
+  onPlanChangeRef.current = onPlanChange;
+  const lastSyncedPlanSigRef = useRef<string>("");
 
-  const loadPlans = useCallback(async () => {
+  const loadPlans = useCallback(async (bypass = false) => {
     try {
-      const token = await getToken();
+      if (!bypass && Date.now() < billingPlansRateLimitedUntilMs) return;
+      const token = await getTokenRef.current();
       if (!token) return;
-      const res = await fetch("/api/billing/plans", {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && Array.isArray(data.plans)) {
-        setPlans(data.plans);
-        const nextPlanId = data.activePlan?.planId || "payg";
+      const tokenScope = token.slice(-12);
+      const outcome = await dedupeRequest(
+        `wallet:billing-plans:${tokenScope}`,
+        async () => {
+          const res = await fetch("/api/billing/plans", {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: "no-store",
+          });
+          if (res.status === 429) {
+            const retrySec = Math.max(10, Math.min(90, Number(res.headers.get("retry-after") || 30) || 30));
+            billingPlansRateLimitedUntilMs = Date.now() + retrySec * 1000;
+            return { ok: false, status: 429, data: {} as Record<string, unknown> };
+          }
+          const data = await res.json().catch(() => ({}));
+          return { ok: res.ok, status: res.status, data };
+        },
+        { ttlMs: 30_000, bypass },
+      );
+      const { ok, data } = outcome;
+      if (ok && Array.isArray(data.plans)) {
+        setPlans(data.plans as PlanViewItem[]);
+        const activePlanObj = (data.activePlan && typeof data.activePlan === "object"
+          ? data.activePlan
+          : {}) as { planId?: string; removeWhatsappBranding?: boolean; expiresAt?: string | null };
+        const nextPlanId = activePlanObj.planId || "payg";
         const nextRemove = Boolean(
-          data.activePlan?.removeWhatsappBranding ?? (nextPlanId !== "payg"),
+          activePlanObj.removeWhatsappBranding ?? (nextPlanId !== "payg"),
         );
-        const nextExp = data.activePlan?.expiresAt || null;
+        const nextExp = activePlanObj.expiresAt || null;
         setActivePlanId(nextPlanId);
         setRemoveBranding(nextRemove);
         setExpiresAt(nextExp);
-        onPlanChange?.({
-          planId: nextPlanId,
-          removeWhatsappBranding: nextRemove,
-          expiresAt: nextExp,
-        });
+        const sig = `${nextPlanId}|${nextRemove ? "1" : "0"}|${nextExp || ""}`;
+        if (lastSyncedPlanSigRef.current !== sig) {
+          lastSyncedPlanSigRef.current = sig;
+          onPlanChangeRef.current?.({
+            planId: nextPlanId,
+            removeWhatsappBranding: nextRemove,
+            expiresAt: nextExp,
+          });
+        }
         if (data.lowBalanceAlertRupees !== undefined) setAlertRupees(String(data.lowBalanceAlertRupees));
       }
     } catch {
       // Optional panel refresh
     }
-  }, [getToken, onPlanChange]);
+  }, []);
 
   useEffect(() => {
-    void loadPlans();
+    void loadPlans(false);
   }, [loadPlans]);
 
   const handlePlanSelect = async (plan: PlanViewItem) => {
     if (busyId) return;
     setBusyId(plan.id);
     try {
-      const token = await getToken();
+      const token = await getTokenRef.current();
       if (!token) throw new Error("Sign in again.");
       const res = await fetch("/api/billing/plans", {
         method: "POST",
@@ -469,24 +504,27 @@ export function WorkspacePlansCard({
         setActivePlanId(plan.id);
         setRemoveBranding(false);
         setExpiresAt(null);
-        onPlanChange?.({
+        invalidateDedupedRequests("wallet:billing-plans");
+        lastSyncedPlanSigRef.current = `${plan.id}|0|`;
+        onPlanChangeRef.current?.({
           planId: plan.id,
           removeWhatsappBranding: false,
           expiresAt: null,
         });
-        onNotify("Switched to Pay-As-You-Go plan.");
+        onNotifyRef.current("Switched to Pay-As-You-Go plan.");
       } else if (data.orderId && data.keyId) {
-        await onCheckoutOrder({
+        await onCheckoutOrderRef.current({
           orderId: data.orderId,
           amount: data.amount,
           currency: data.currency || "INR",
           keyId: data.keyId,
           planName: plan.name,
         });
-        await loadPlans();
+        invalidateDedupedRequests("wallet:billing-plans");
+        await loadPlans(true);
       }
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Plan upgrade failed.");
+      onNotifyRef.current(err instanceof Error ? err.message : "Plan upgrade failed.");
     } finally {
       setBusyId(null);
     }
@@ -496,7 +534,7 @@ export function WorkspacePlansCard({
     if (busyId) return;
     setBusyId("alert");
     try {
-      const token = await getToken();
+      const token = await getTokenRef.current();
       if (!token) throw new Error("Sign in again.");
       const res = await fetch("/api/billing/plans", {
         method: "POST",
@@ -508,9 +546,10 @@ export function WorkspacePlansCard({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not update alert threshold.");
-      onNotify(data.message || "Low-balance threshold updated.");
+      invalidateDedupedRequests("wallet:billing-plans");
+      onNotifyRef.current(data.message || "Low-balance threshold updated.");
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Could not save threshold.");
+      onNotifyRef.current(err instanceof Error ? err.message : "Could not save threshold.");
     } finally {
       setBusyId(null);
     }
@@ -639,24 +678,43 @@ export function OutboundWebhooksCard({
   const [events, setEvents] = useState<string[]>(["lead.replied", "lead.stage_changed", "quote.paid"]);
   const [newSecret, setNewSecret] = useState("");
   const [busy, setBusy] = useState(false);
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
 
-  const loadHooks = useCallback(async () => {
+  const loadHooks = useCallback(async (bypass = false) => {
     try {
-      const token = await getToken();
+      if (!bypass && Date.now() < webhooksRateLimitedUntilMs) return;
+      const token = await getTokenRef.current();
       if (!token) return;
-      const res = await fetch("/api/webhooks", {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && Array.isArray(data.webhooks)) setWebhooks(data.webhooks);
+      const outcome = await dedupeRequest(
+        `settings:outbound-webhooks:${token.slice(-12)}`,
+        async () => {
+          const res = await fetch("/api/webhooks", {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: "no-store",
+          });
+          if (res.status === 429) {
+            const retrySec = Math.max(10, Math.min(90, Number(res.headers.get("retry-after") || 30) || 30));
+            webhooksRateLimitedUntilMs = Date.now() + retrySec * 1000;
+            return { ok: false, data: {} as Record<string, unknown> };
+          }
+          const data = await res.json().catch(() => ({}));
+          return { ok: res.ok, data };
+        },
+        { ttlMs: 15_000, bypass },
+      );
+      if (outcome.ok && Array.isArray(outcome.data.webhooks)) {
+        setWebhooks(outcome.data.webhooks as WebhookViewItem[]);
+      }
     } catch {
       // Optional refresh
     }
-  }, [getToken]);
+  }, []);
 
   useEffect(() => {
-    if (!isSubAccount) void loadHooks();
+    if (!isSubAccount) void loadHooks(false);
   }, [isSubAccount, loadHooks]);
 
   if (isSubAccount) return null;
@@ -667,7 +725,7 @@ export function OutboundWebhooksCard({
     setBusy(true);
     setNewSecret("");
     try {
-      const token = await getToken();
+      const token = await getTokenRef.current();
       if (!token) throw new Error("Sign in again.");
       const res = await fetch("/api/webhooks", {
         method: "POST",
@@ -679,10 +737,11 @@ export function OutboundWebhooksCard({
       if (data.secret) setNewSecret(data.secret);
       setName("");
       setUrl("");
-      onNotify("Signed webhook created. Copy the signing secret below now.");
-      await loadHooks();
+      onNotifyRef.current("Signed webhook created. Copy the signing secret below now.");
+      invalidateDedupedRequests("settings:outbound-webhooks");
+      await loadHooks(true);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Could not save webhook.");
+      onNotifyRef.current(err instanceof Error ? err.message : "Could not save webhook.");
     } finally {
       setBusy(false);
     }
@@ -692,7 +751,7 @@ export function OutboundWebhooksCard({
     if (busy) return;
     setBusy(true);
     try {
-      const token = await getToken();
+      const token = await getTokenRef.current();
       if (!token) throw new Error("Sign in again.");
       const res = await fetch("/api/webhooks", {
         method: "POST",
@@ -701,10 +760,11 @@ export function OutboundWebhooksCard({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Webhook action failed.");
-      onNotify(action === "test" ? (data.ok ? "Test webhook delivered (HTTP 2xx)." : "Webhook endpoint returned an error.") : "Webhook removed.");
-      await loadHooks();
+      onNotifyRef.current(action === "test" ? (data.ok ? "Test webhook delivered (HTTP 2xx)." : "Webhook endpoint returned an error.") : "Webhook removed.");
+      invalidateDedupedRequests("settings:outbound-webhooks");
+      await loadHooks(true);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Webhook action failed.");
+      onNotifyRef.current(err instanceof Error ? err.message : "Webhook action failed.");
     } finally {
       setBusy(false);
     }
