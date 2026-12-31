@@ -7144,6 +7144,43 @@ export default function DashboardClient({
             </div>
           </aside>
           <section className="dashboard-content macos-content" id="main-content" tabIndex={-1}>
+            {workspaceResolved && (
+              <nav className="mobile-dashboard-nav" aria-label="Mobile navigation">
+                <div className="mobile-nav-brand">
+                  <Logo />
+                  <button
+                    type="button"
+                    className="mobile-nav-pill mobile-nav-signout"
+                    onClick={requestSignOut}
+                  >
+                    Sign out
+                  </button>
+                </div>
+                <div className="mobile-nav-scroll">
+                  {navItems
+                    .filter(({ label }) => allowedNavTabs.includes(label))
+                    .map(({ label, icon: Icon }) => (
+                      <button
+                        type="button"
+                        key={`mob-${label}`}
+                        className={`mobile-nav-pill${activeNav === label ? " active" : ""}`}
+                        onClick={() => changeSection(label)}
+                      >
+                        <Icon size={14} />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  <button
+                    type="button"
+                    className={`mobile-nav-pill${activeNav === "Settings" ? " active" : ""}`}
+                    onClick={() => changeSection("Settings")}
+                  >
+                    <SettingsGlyph size={14} />
+                    <span>Settings</span>
+                  </button>
+                </div>
+              </nav>
+            )}
             <header className="dashboard-header macos-header">
               <div className="dashboard-header-intro">
                 <p className="eyebrow">

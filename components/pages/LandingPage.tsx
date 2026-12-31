@@ -19,16 +19,39 @@ export function LandingPage({ children }: { children: ReactNode }) {
   }, [router]);
 
   useEffect(() => {
-    const revealItems = document.querySelectorAll<HTMLElement>("[data-reveal]");
+    const revealItems = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
+    const revealVisibleInViewport = () => {
+      const thresholdY = window.innerHeight + 120;
+      for (const item of revealItems) {
+        if (item.classList.contains("is-visible")) continue;
+        const rect = item.getBoundingClientRect();
+        if (rect.top <= thresholdY) {
+          item.classList.add("is-visible");
+        }
+      }
+    };
     const observer = new IntersectionObserver(
-      (entries) => entries.forEach((entry) => entry.isIntersecting && entry.target.classList.add("is-visible")),
-      { threshold: 0.12 },
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight + 120) {
+            entry.target.classList.add("is-visible");
+            observer.unobserve(entry.target);
+          }
+        }
+      },
+      { threshold: 0.01, rootMargin: "120px 0px 120px 0px" },
     );
     revealItems.forEach((item) => observer.observe(item));
-    const handleScroll = () => setShowBackToTop(window.scrollY > 560);
+    revealVisibleInViewport();
+    const fallbackTimer = window.setTimeout(revealVisibleInViewport, 450);
+    const handleScroll = () => {
+      setShowBackToTop(window.scrollY > 560);
+      revealVisibleInViewport();
+    };
     handleScroll();
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
+      window.clearTimeout(fallbackTimer);
       observer.disconnect();
       window.removeEventListener("scroll", handleScroll);
     };

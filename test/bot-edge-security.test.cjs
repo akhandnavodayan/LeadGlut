@@ -91,7 +91,7 @@ test("Nginx edge config and security inventory enforce dry-run WAF throttling, l
   assert.match(nginxConf, /limit_req_zone \$binary_remote_addr zone=leadglut_auth/);
   assert.match(nginxConf, /limit_req_dry_run on;/);
   assert.match(nginxConf, /location \^~ \/storage\/ \{\s*return 403;/);
-  assert.match(nginxConf, /proxy_pass http:\/\/127\.0\.0\.1:3000;/);
+  assert.match(nginxConf, /proxy_pass http:\/\/(?:127\.0\.0\.1:3000|leadglut_web_upstream);/);
 
   const docSrc = fs.readFileSync(path.join(__dirname, "../docs/SECURITY-ACCESS-INVENTORY.md"), "utf8");
   assert.match(docSrc, /Minimum Required Scope/);
