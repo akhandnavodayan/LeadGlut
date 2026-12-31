@@ -78,9 +78,11 @@ export function ContactPage() {
         <p>Tell us what you need and our team will get back to you within one business day.</p>
       </div>
       <div style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }} aria-hidden="true">
-        <label>
+        <label htmlFor="contact-website">
           Website
           <input
+            id="contact-website"
+            name="website"
             type="text"
             tabIndex={-1}
             autoComplete="off"
@@ -90,9 +92,12 @@ export function ContactPage() {
         </label>
       </div>
       <div className="contact-form-grid">
-        <label>
+        <label htmlFor="contact-name">
           Name
           <input
+            id="contact-name"
+            name="name"
+            autoComplete="name"
             required
             aria-invalid={Boolean(fieldErrors.name)}
             aria-describedby={fieldErrors.name ? "contact-name-error" : undefined}
@@ -109,9 +114,12 @@ export function ContactPage() {
             </span>
           )}
         </label>
-        <label>
+        <label htmlFor="contact-email">
           Email
           <input
+            id="contact-email"
+            name="email"
+            autoComplete="email"
             required
             type="email"
             aria-invalid={Boolean(fieldErrors.email)}
@@ -130,9 +138,11 @@ export function ContactPage() {
           )}
         </label>
       </div>
-      <label>
+      <label htmlFor="contact-subject">
         Subject
         <input
+          id="contact-subject"
+          name="subject"
           required
           aria-invalid={Boolean(fieldErrors.subject)}
           aria-describedby={fieldErrors.subject ? "contact-subject-error" : undefined}
@@ -149,9 +159,11 @@ export function ContactPage() {
           </span>
         )}
       </label>
-      <label>
+      <label htmlFor="contact-message">
         Message
         <textarea
+          id="contact-message"
+          name="message"
           required
           rows={6}
           aria-invalid={Boolean(fieldErrors.message)}

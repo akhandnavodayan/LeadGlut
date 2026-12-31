@@ -208,8 +208,12 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, and noindex private lay
   }
 
   // Ensure HomeClient renders landing SSR when initialSessionHint is false (crawlers/new visitors)
+  const layoutSrc = fs.readFileSync(path.join(ROOT, "app/layout.tsx"), "utf8");
   const homePageSrc = fs.readFileSync(path.join(ROOT, "app/page.tsx"), "utf8");
   const homeClientSrc = fs.readFileSync(path.join(ROOT, "components/pages/HomeClient.tsx"), "utf8");
+  assert.match(layoutSrc, /GOOGLE_SITE_VERIFICATION/);
+  assert.match(layoutSrc, /BING_SITE_VERIFICATION/);
+  assert.match(layoutSrc, /msvalidate\.01/);
   assert.doesNotMatch(homePageSrc, /^"use client";/m);
   assert.match(homePageSrc, /buildHomeJsonLd/);
   assert.match(homeClientSrc, /if \(!authReady && initialSessionHint\)/);

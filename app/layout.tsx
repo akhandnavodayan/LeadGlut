@@ -15,8 +15,12 @@ function resolveMetadataBase() {
   }
 }
 
-const googleVerification = process.env.GOOGLE_SITE_VERIFICATION?.trim();
-const bingVerification = process.env.BING_SITE_VERIFICATION?.trim();
+const googleVerification =
+  process.env.GOOGLE_SITE_VERIFICATION?.trim() ||
+  "9i8nlMTJ44nu6ovps5eSmODbWPSelsLiv8Z6mn4LD0I";
+const bingVerification =
+  process.env.BING_SITE_VERIFICATION?.trim() ||
+  "A2BDB62497F21E176CF70BD9291BA32B";
 
 export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
