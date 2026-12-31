@@ -22,7 +22,10 @@ test("external upload storage keeps media outside webglut-site and rejects tampe
   };
 
   try {
-    assert.equal(resolveUploadStorageRoot({}), path.join(path.resolve(process.cwd(), ".."), "storage", "uploads"));
+    const expectedDefaultBase = path.basename(process.cwd()) === "webglut-site"
+      ? path.resolve(process.cwd(), "..")
+      : process.cwd();
+    assert.equal(resolveUploadStorageRoot({}), path.join(expectedDefaultBase, "storage", "uploads"));
 
     const saved = await putUploadedObject({
       key: "popups/pop-1/banner.png",

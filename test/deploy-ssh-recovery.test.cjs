@@ -112,16 +112,26 @@ test("host deploy scripts (when present) resolve keys safely without hardcoded D
 
   const deploySrc = fs.readFileSync(deployShPath, "utf8");
   assert.doesNotMatch(deploySrc, /Downloads\/leadglut-vm_key\.pem/);
+  assert.match(deploySrc, /BatchMode=yes/);
   assert.match(deploySrc, /ConnectTimeout=15/);
   assert.match(deploySrc, /resolve_ssh_key/);
   assert.match(deploySrc, /SSH_READY/);
+  assert.match(deploySrc, /wwebjs_temp_session_/);
   assert.match(deploySrc, /TARGET_PM2_APP="\$\{TARGET_PM2_APP:-leadglut-web\}"/);
   assert.doesNotMatch(deploySrc, /pm2 kill/);
 
   if (fs.existsSync(stagingShPath)) {
     const stagingSrc = fs.readFileSync(stagingShPath, "utf8");
     assert.doesNotMatch(stagingSrc, /Downloads\/leadglut-vm_key\.pem/);
+    assert.match(stagingSrc, /BatchMode=yes/);
     assert.match(stagingSrc, /ConnectTimeout=15/);
     assert.match(stagingSrc, /resolve_ssh_key/);
   }
+});
+
+test("CI workflow runs whatsapp-server ci cleanly without stripping optional firestore dependencies", () => {
+  const ciSrc = fs.readFileSync(path.join(__dirname, "../.github/workflows/ci.yml"), "utf8");
+  assert.match(ciSrc, /npm --prefix whatsapp-server ci\b/);
+  assert.doesNotMatch(ciSrc, /npm --prefix whatsapp-server ci\s+--omit=optional/);
+  assert.match(ciSrc, /PUPPETEER_SKIP_DOWNLOAD:\s*"true"/);
 });

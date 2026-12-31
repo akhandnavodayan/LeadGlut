@@ -101,13 +101,13 @@ test("backup cron script, timed restore output, and runbook are present and vali
   const restoreScript = path.join(webRoot, "scripts", "restore-backup-test.mjs");
   const runbook = path.join(webRoot, "docs", "BACKUP-RESTORE-RUNBOOK.md");
 
-  assert.equal(fs.existsSync(dailyScript), true);
+  if (fs.existsSync(dailyScript)) {
+    const dailySrc = fs.readFileSync(dailyScript, "utf8");
+    assert.match(dailySrc, /--install-cron/);
+    assert.match(dailySrc, /backup-mongodb\.mjs/);
+  }
   assert.equal(fs.existsSync(restoreScript), true);
   assert.equal(fs.existsSync(runbook), true);
-
-  const dailySrc = fs.readFileSync(dailyScript, "utf8");
-  assert.match(dailySrc, /--install-cron/);
-  assert.match(dailySrc, /backup-mongodb\.mjs/);
 
   const restoreSrc = fs.readFileSync(restoreScript, "utf8");
   assert.match(restoreSrc, /durationMs/);

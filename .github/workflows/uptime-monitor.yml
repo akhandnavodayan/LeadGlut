@@ -17,4 +17,4 @@ jobs:
         env:
           UPTIME_TARGET_URL: ${{ vars.UPTIME_TARGET_URL || 'https://www.webglut.me/api/health/live' }}
           UPTIME_ALERT_WEBHOOK_URL: ${{ secrets.UPTIME_ALERT_WEBHOOK_URL }}
-        run: node webglut-site/scripts/external-uptime-probe.mjs
+        run: node scripts/external-uptime-probe.mjs

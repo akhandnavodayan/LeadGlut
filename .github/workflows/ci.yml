@@ -33,7 +33,9 @@ jobs:
         run: npm ci
 
       - name: Install WhatsApp worker dependencies
-        run: npm --prefix whatsapp-server ci --omit=optional
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "true"
+        run: npm --prefix whatsapp-server ci
 
       - name: TypeScript check
         run: npx tsc --noEmit
