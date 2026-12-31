@@ -216,6 +216,7 @@ import {
 } from "../lib/whatsapp-api";
 import {
   fetchWithTimeout,
+  isAbortLikeError,
   isQuotaErrorText,
   readApiJson,
   sanitizeUiError,
@@ -1364,47 +1365,64 @@ export default function DashboardClient({
 
         let resolvedWorkspace: InitialWorkspaceState = initialWorkspace || workspaceContextRef.current;
         if (!initialWorkspace) {
-          const statusRes = await fetchWithTimeout(
-            "/api/account/status",
-            { headers: leadHeaders, cache: "no-store" },
-            6000,
+          const parsedStatus = await dedupeRequest(
+            `ws:${currentUser.uid}:account-status`,
+            () =>
+              fetchWithTimeout(
+                "/api/account/status",
+                { headers: leadHeaders, cache: "no-store" },
+                12_000,
+              ).then((r) =>
+                readApiJson<{
+                  blocked?: boolean;
+                  permanentlyBlocked?: boolean;
+                  blockedUntil?: string | null;
+                  isAdmin?: boolean;
+                  quotaDegraded?: boolean;
+                  twoFactorRequired?: boolean;
+                  code?: string;
+                  workspace?: InitialWorkspaceState;
+                  pendingInvites?: PendingTeamInviteView[];
+                }>(r),
+              ),
+            { ttlMs: 4000 },
           ).catch(() => null);
           if (!mounted || auth.currentUser?.uid !== currentUser.uid) return;
-          if (statusRes) {
-            const parsedStatus = await readApiJson<{
-              workspace?: InitialWorkspaceState;
-              pendingInvites?: PendingTeamInviteView[];
-            }>(statusRes);
-            if (parsedStatus.ok) {
-              if (parsedStatus.data.workspace) {
-                resolvedWorkspace = parsedStatus.data.workspace;
-                setWorkspaceContext(resolvedWorkspace);
-                workspaceContextRef.current = resolvedWorkspace;
-              }
-              if (Array.isArray(parsedStatus.data.pendingInvites)) {
-                setPendingInvites(parsedStatus.data.pendingInvites);
-              }
+          if (parsedStatus?.ok) {
+            if (parsedStatus.data.workspace) {
+              resolvedWorkspace = parsedStatus.data.workspace;
+              setWorkspaceContext(resolvedWorkspace);
+              workspaceContextRef.current = resolvedWorkspace;
             }
-          } else {
-            const teamRes = await fetchWithTimeout(
-              "/api/team",
-              { headers: leadHeaders, cache: "no-store" },
-              6000,
+            if (Array.isArray(parsedStatus.data.pendingInvites)) {
+              setPendingInvites(parsedStatus.data.pendingInvites);
+            }
+          } else if (!parsedStatus) {
+            const parsedTeam = await dedupeRequest(
+              `ws:${currentUser.uid}:team`,
+              () =>
+                fetchWithTimeout(
+                  "/api/team",
+                  { headers: leadHeaders, cache: "no-store" },
+                  12_000,
+                ).then((r) =>
+                  readApiJson<{
+                    workspace?: InitialWorkspaceState;
+                    members?: TeamMemberView[];
+                    pendingInvites?: PendingTeamInviteView[];
+                  }>(r),
+                ),
+              { ttlMs: 4000 },
             ).catch(() => null);
-            if (teamRes) {
-              const parsedTeam = await readApiJson<{
-                workspace?: InitialWorkspaceState;
-                pendingInvites?: PendingTeamInviteView[];
-              }>(teamRes);
-              if (parsedTeam.ok) {
-                if (parsedTeam.data.workspace) {
-                  resolvedWorkspace = parsedTeam.data.workspace;
-                  setWorkspaceContext(resolvedWorkspace);
-                  workspaceContextRef.current = resolvedWorkspace;
-                }
-                if (Array.isArray(parsedTeam.data.pendingInvites)) {
-                  setPendingInvites(parsedTeam.data.pendingInvites);
-                }
+            if (parsedTeam?.ok) {
+              if (parsedTeam.data.workspace) {
+                resolvedWorkspace = parsedTeam.data.workspace;
+                setWorkspaceContext(resolvedWorkspace);
+                workspaceContextRef.current = parsedTeam.data.workspace;
+              }
+              if (Array.isArray(parsedTeam.data.members)) setTeamMembers(parsedTeam.data.members);
+              if (Array.isArray(parsedTeam.data.pendingInvites)) {
+                setPendingInvites(parsedTeam.data.pendingInvites);
               }
             }
           }
@@ -1423,7 +1441,7 @@ export default function DashboardClient({
                     method: "POST",
                     headers: leadHeaders,
                     cache: "no-store",
-                  }, 10_000).then((r) =>
+                  }, 15_000).then((r) =>
                     readApiJson<{
                       balance?: number;
                       phoneVerified?: boolean;
@@ -1432,20 +1450,20 @@ export default function DashboardClient({
                       history?: WalletHistoryItem[];
                     }>(r),
                   ),
-                { ttlMs: 2000 },
+                { ttlMs: 3000 },
               )
             : Promise.resolve({ ok: true as const, status: 200, data: { skipped: true } }),
           wsCaps.canViewDiscoveryPool
             ? dedupeRequest(
                 `ws:${currentUser.uid}:leads`,
                 () =>
-                  fetchWithTimeout("/api/leads", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) =>
+                  fetchWithTimeout("/api/leads", { headers: leadHeaders, cache: "no-store" }, 15_000).then((r) =>
                     readApiJson<{
                       leads?: Lead[];
                       pagination?: { hasMore?: boolean; totalPages?: number };
                     }>(r),
                   ),
-                { ttlMs: 2000 },
+                { ttlMs: 3000 },
               )
             : Promise.resolve({
                 ok: true as const,
@@ -1460,17 +1478,17 @@ export default function DashboardClient({
           dedupeRequest(
             `ws:${currentUser.uid}:leads-saved`,
             () =>
-              fetchWithTimeout("/api/leads?saved=1", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) =>
+              fetchWithTimeout("/api/leads?saved=1", { headers: leadHeaders, cache: "no-store" }, 15_000).then((r) =>
                 readApiJson<{
                   leads?: Lead[];
                   instagramQuota?: typeof instagramFollowQuota;
                   pagination?: { hasMore?: boolean; totalPages?: number };
                 }>(r),
               ),
-            { ttlMs: 2000 },
+            { ttlMs: 3000 },
           ),
-          fetchWithTimeout("/api/integrations", { headers: leadHeaders, cache: "no-store" }, 10_000),
-          fetchWithTimeout("/api/profile", { headers: leadHeaders, cache: "no-store" }, 10_000),
+          fetchWithTimeout("/api/integrations", { headers: leadHeaders, cache: "no-store" }, 15_000),
+          fetchWithTimeout("/api/profile", { headers: leadHeaders, cache: "no-store" }, 15_000),
         ]);
         if (!mounted || auth.currentUser?.uid !== currentUser.uid) return;
 
@@ -1519,7 +1537,7 @@ export default function DashboardClient({
             setFirstRechargeBonusClaimed(snapshotFirstBonus);
             setWalletHistory((wallet.history ?? []).filter((item): item is WalletHistoryItem => Boolean(item)));
           }
-        } else {
+        } else if (!isAbortLikeError(walletOutcome.reason)) {
           errors.push("Wallet data could not be loaded.");
         }
 
@@ -1550,7 +1568,7 @@ export default function DashboardClient({
               });
             }
           }
-        } else {
+        } else if (!isAbortLikeError(leadsOutcome.reason)) {
           errors.push("Available leads could not be loaded.");
         }
 
@@ -1576,7 +1594,7 @@ export default function DashboardClient({
               setInstagramFollowQuota(savedResult.instagramQuota);
             }
           }
-        } else {
+        } else if (!isAbortLikeError(savedOutcome.reason)) {
           errors.push("Saved leads could not be loaded.");
         }
 
@@ -1655,70 +1673,82 @@ export default function DashboardClient({
           }
         }
 
-        // Load templates, sequences, analytics, alerts, team, referral, queue asynchronously
-        void Promise.allSettled([
-          dedupeRequest(
-            `ws:${currentUser.uid}:templates`,
-            () => fetchWithTimeout("/api/templates", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ templates?: OutreachTemplate[] }>(r)),
-          ),
-          wsCaps.canManageAutomation
-            ? dedupeRequest(
-                `ws:${currentUser.uid}:sequences`,
-                () => fetchWithTimeout("/api/sequences", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ settings?: OutreachAutomationSettings }>(r)),
-              )
-            : Promise.resolve({ ok: true as const, status: 200, data: {} as { settings?: OutreachAutomationSettings } }),
-          dedupeRequest(
-            `ws:${currentUser.uid}:analytics`,
-            () => fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ analytics?: OutreachAnalyticsResult }>(r)),
-          ),
-          dedupeRequest(
-            `ws:${currentUser.uid}:alerts`,
-            () => fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ alerts?: WorkspaceAlertItem[] }>(r)),
-          ),
-          dedupeRequest(
-            `ws:${currentUser.uid}:team`,
-            () => fetchWithTimeout("/api/team", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<{ workspace?: InitialWorkspaceState; members?: TeamMemberView[]; pendingInvites?: PendingTeamInviteView[] }>(r)),
-          ),
-          wsCaps.canViewWallet
-            ? dedupeRequest(
-                `ws:${currentUser.uid}:referral`,
-                () => fetchWithTimeout("/api/wallet/referral", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<ReferralSummaryView>(r)),
-              )
-            : Promise.resolve({ ok: true as const, status: 200, data: {} as ReferralSummaryView }),
-          dedupeRequest(
-            `ws:${currentUser.uid}:queue`,
-            () => fetchWithTimeout("/api/outreach/queue", { headers: leadHeaders, cache: "no-store" }, 10_000).then((r) => readApiJson<QueueSummaryState>(r)),
-          ),
-        ]).then(([tplRes, seqRes, anRes, alRes, tmRes, refRes, qRes]) => {
+        // Schedule secondary analytics, alerts, templates, team & queue during idle time to avoid cold boot bursts
+        scheduleIdleTask(() => {
           if (!mounted || auth.currentUser?.uid !== currentUser.uid) return;
-          if (tplRes.status === "fulfilled" && tplRes.value.ok && Array.isArray(tplRes.value.data.templates)) {
-            setUserTemplates(tplRes.value.data.templates);
-          }
-          if (seqRes.status === "fulfilled" && seqRes.value.ok && seqRes.value.data.settings) {
-            setAutomationSettings(seqRes.value.data.settings);
-          }
-          if (anRes.status === "fulfilled" && anRes.value.ok && anRes.value.data.analytics) {
-            setOverviewAnalytics(anRes.value.data.analytics);
-          }
-          if (alRes.status === "fulfilled" && alRes.value.ok && Array.isArray(alRes.value.data.alerts)) {
-            setWorkspaceAlerts(alRes.value.data.alerts);
-          }
-          if (tmRes.status === "fulfilled" && tmRes.value.ok) {
-            if (tmRes.value.data.workspace) {
-              setWorkspaceContext(tmRes.value.data.workspace);
-              workspaceContextRef.current = tmRes.value.data.workspace;
+          void Promise.allSettled([
+            dedupeRequest(
+              `ws:${currentUser.uid}:templates`,
+              () => fetchWithTimeout("/api/templates", { headers: leadHeaders, cache: "no-store" }, 15_000).then((r) => readApiJson<{ templates?: OutreachTemplate[] }>(r)),
+              { ttlMs: 5000 },
+            ),
+            wsCaps.canManageAutomation
+              ? dedupeRequest(
+                  `ws:${currentUser.uid}:sequences`,
+                  () => fetchWithTimeout("/api/sequences", { headers: leadHeaders, cache: "no-store" }, 15_000).then((r) => readApiJson<{ settings?: OutreachAutomationSettings }>(r)),
+                  { ttlMs: 5000 },
+                )
+              : Promise.resolve({ ok: true as const, status: 200, data: {} as { settings?: OutreachAutomationSettings } }),
+            dedupeRequest(
+              `ws:${currentUser.uid}:analytics`,
+              () => fetchWithTimeout("/api/analytics", { headers: leadHeaders, cache: "no-store" }, 15_000).then((r) => readApiJson<{ analytics?: OutreachAnalyticsResult }>(r)),
+              { ttlMs: 5000 },
+            ),
+            dedupeRequest(
+              `ws:${currentUser.uid}:alerts`,
+              () => fetchWithTimeout("/api/alerts", { headers: leadHeaders, cache: "no-store" }, 15_000).then((r) => readApiJson<{ alerts?: WorkspaceAlertItem[] }>(r)),
+              { ttlMs: 5000 },
+            ),
+            wsCaps.canManageTeam || wsCaps.isManager
+              ? dedupeRequest(
+                  `ws:${currentUser.uid}:team`,
+                  () => fetchWithTimeout("/api/team", { headers: leadHeaders, cache: "no-store" }, 15_000).then((r) => readApiJson<{ workspace?: InitialWorkspaceState; members?: TeamMemberView[]; pendingInvites?: PendingTeamInviteView[] }>(r)),
+                  { ttlMs: 5000 },
+                )
+              : Promise.resolve({ ok: true as const, status: 200, data: {} as { workspace?: InitialWorkspaceState; members?: TeamMemberView[]; pendingInvites?: PendingTeamInviteView[] } }),
+            wsCaps.canViewWallet
+              ? dedupeRequest(
+                  `ws:${currentUser.uid}:referral`,
+                  () => fetchWithTimeout("/api/wallet/referral", { headers: leadHeaders, cache: "no-store" }, 15_000).then((r) => readApiJson<ReferralSummaryView>(r)),
+                  { ttlMs: 5000 },
+                )
+              : Promise.resolve({ ok: true as const, status: 200, data: {} as ReferralSummaryView }),
+            dedupeRequest(
+              `ws:${currentUser.uid}:queue`,
+              () => fetchWithTimeout("/api/outreach/queue", { headers: leadHeaders, cache: "no-store" }, 15_000).then((r) => readApiJson<QueueSummaryState>(r)),
+              { ttlMs: 5000 },
+            ),
+          ]).then(([tplRes, seqRes, anRes, alRes, tmRes, refRes, qRes]) => {
+            if (!mounted || auth.currentUser?.uid !== currentUser.uid) return;
+            if (tplRes.status === "fulfilled" && tplRes.value.ok && Array.isArray(tplRes.value.data.templates)) {
+              setUserTemplates(tplRes.value.data.templates);
             }
-            if (Array.isArray(tmRes.value.data.members)) setTeamMembers(tmRes.value.data.members);
-            if (Array.isArray(tmRes.value.data.pendingInvites)) setPendingInvites(tmRes.value.data.pendingInvites);
-            setWorkspaceResolved(true);
-          }
-          if (refRes.status === "fulfilled" && refRes.value.ok && refRes.value.data.myCode) {
-            setReferralSummary(refRes.value.data as ReferralSummaryView);
-          }
-          if (qRes.status === "fulfilled" && qRes.value.ok && typeof qRes.value.data.whatsappQueued === "number") {
-            setQueueSummary(qRes.value.data as QueueSummaryState);
-          }
-        });
+            if (seqRes.status === "fulfilled" && seqRes.value.ok && seqRes.value.data.settings) {
+              setAutomationSettings(seqRes.value.data.settings);
+            }
+            if (anRes.status === "fulfilled" && anRes.value.ok && anRes.value.data.analytics) {
+              setOverviewAnalytics(anRes.value.data.analytics);
+            }
+            if (alRes.status === "fulfilled" && alRes.value.ok && Array.isArray(alRes.value.data.alerts)) {
+              setWorkspaceAlerts(alRes.value.data.alerts);
+            }
+            if (tmRes.status === "fulfilled" && tmRes.value.ok) {
+              if (tmRes.value.data.workspace) {
+                setWorkspaceContext(tmRes.value.data.workspace);
+                workspaceContextRef.current = tmRes.value.data.workspace;
+              }
+              if (Array.isArray(tmRes.value.data.members)) setTeamMembers(tmRes.value.data.members);
+              if (Array.isArray(tmRes.value.data.pendingInvites)) setPendingInvites(tmRes.value.data.pendingInvites);
+              setWorkspaceResolved(true);
+            }
+            if (refRes.status === "fulfilled" && refRes.value.ok && refRes.value.data.myCode) {
+              setReferralSummary(refRes.value.data as ReferralSummaryView);
+            }
+            if (qRes.status === "fulfilled" && qRes.value.ok && typeof qRes.value.data.whatsappQueued === "number") {
+              setQueueSummary(qRes.value.data as QueueSummaryState);
+            }
+          });
+        }, { timeoutMs: 250 });
 
         if (snapshotBalance !== undefined) {
           try {
@@ -1897,25 +1927,31 @@ export default function DashboardClient({
             onMaintenanceBlocked(maintenanceConfig);
             return;
           }
-          const res = await fetchWithTimeout(
-            "/api/account/status",
-            {
-              headers: { Authorization: `Bearer ${token}` },
-              cache: "no-store",
-            },
-            5000,
+          const parsed = await dedupeRequest(
+            `ws:${user.uid}:account-status`,
+            () =>
+              fetchWithTimeout(
+                "/api/account/status",
+                {
+                  headers: { Authorization: `Bearer ${token}` },
+                  cache: "no-store",
+                },
+                12_000,
+              ).then((res) =>
+                readApiJson<{
+                  blocked?: boolean;
+                  permanentlyBlocked?: boolean;
+                  blockedUntil?: string | null;
+                  isAdmin?: boolean;
+                  quotaDegraded?: boolean;
+                  twoFactorRequired?: boolean;
+                  code?: string;
+                  workspace?: InitialWorkspaceState;
+                  pendingInvites?: PendingTeamInviteView[];
+                }>(res),
+              ),
+            { ttlMs: 4000 },
           );
-          const parsed = await readApiJson<{
-            blocked?: boolean;
-            permanentlyBlocked?: boolean;
-            blockedUntil?: string | null;
-            isAdmin?: boolean;
-            quotaDegraded?: boolean;
-            twoFactorRequired?: boolean;
-            code?: string;
-            workspace?: InitialWorkspaceState;
-            pendingInvites?: PendingTeamInviteView[];
-          }>(res);
           if (!mounted) return;
           if (parsed.ok) {
             if (parsed.data.quotaDegraded) noteQuotaBackoff(30_000);

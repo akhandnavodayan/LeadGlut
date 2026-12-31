@@ -146,6 +146,9 @@ export default function nextConfig(phase: string): NextConfig {
             { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
             { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
             { key: csp.headerName, value: csp.headerValue },
+            ...(csp.upgradeHeaderValue
+              ? [{ key: "Content-Security-Policy", value: csp.upgradeHeaderValue }]
+              : []),
             ...(process.env.NODE_ENV === "production"
               ? [{ key: "Strict-Transport-Security", value: `max-age=${hstsMaxAge}; includeSubDomains` }]
               : []),

@@ -4,5 +4,6 @@ export declare function resolveCspHeaderConfig(env?: Record<string, string | und
   mode: "report-only" | "enforce";
   headerName: "Content-Security-Policy" | "Content-Security-Policy-Report-Only";
   headerValue: string;
+  upgradeHeaderValue: string | null;
   themeHash: string;
 };

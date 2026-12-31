@@ -25,8 +25,10 @@ test("HTTPS redirect, starter short HSTS header, and upgrade-insecure-requests a
   assert.match(nextCfg, /Strict-Transport-Security/);
   assert.match(nextCfg, /HSTS_MAX_AGE \|\| 300/);
 
-  const cspProd = resolveCspHeaderConfig({ NODE_ENV: "production" });
-  assert.match(cspProd.headerValue, /upgrade-insecure-requests/);
+  const cspEnforce = resolveCspHeaderConfig({ NODE_ENV: "production", CSP_MODE: "enforce" });
+  assert.match(cspEnforce.headerValue, /upgrade-insecure-requests/);
+  const cspReport = resolveCspHeaderConfig({ NODE_ENV: "production" });
+  assert.equal(cspReport.upgradeHeaderValue, "upgrade-insecure-requests");
 
   const nginxHttps = fs.readFileSync(path.join(SITE_DIR, "scripts/nginx-https.conf"), "utf8");
   assert.match(nginxHttps, /return 301 https:\/\/\$host\$request_uri;/);
