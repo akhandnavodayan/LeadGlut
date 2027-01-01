@@ -198,7 +198,9 @@ async function handlePost(request: NextRequest) {
       gatewayCurrency: payment.currency,
     });
     if (result.credited) {
-      await settleReferralOnFirstTopup(db, user.uid).catch(() => undefined);
+      if (order.notes?.purpose !== "plan_upgrade") {
+        await settleReferralOnFirstTopup(db, user.uid, result.topUpAmountPaise).catch(() => undefined);
+      }
       if (order.notes?.purpose === "plan_upgrade" && typeof order.notes?.planId === "string") {
         const pricingSettings = await loadAppPricingSettings({ db }).catch(() => null);
         await activateWorkspacePlan({

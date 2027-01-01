@@ -8030,6 +8030,35 @@ summary:focus-visible,
   background: rgba(246, 249, 246, 0.9);
 }
 
+.manual-upi-brand-row {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(23, 33, 29, 0.1);
+}
+
+.manual-upi-brand-row img {
+  flex: 0 0 auto;
+  border-radius: 9px;
+}
+
+.manual-upi-brand-row div {
+  display: grid;
+  gap: 2px;
+}
+
+.manual-upi-brand-row strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.manual-upi-brand-row small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .manual-upi-qr-wrap {
   display: grid;
   place-items: center;

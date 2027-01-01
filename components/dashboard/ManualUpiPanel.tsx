@@ -3,6 +3,7 @@
 import { ChangeEvent, FormEvent, useState } from "react";
 import { Check, Copy, ExternalLink, ImagePlus, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import Image from "next/image";
 import { compressImageToWebp } from "../../lib/image-compression";
 import type { ManualUpiRequestDto } from "../../lib/manual-upi-store";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
@@ -64,7 +65,6 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export function ManualUpiRechargeCard({
-  phoneVerified,
   minRechargeInr,
   topUpAmount,
   onAmountChange,
@@ -73,7 +73,6 @@ export function ManualUpiRechargeCard({
   onNotify,
   onRequestSubmitted,
 }: {
-  phoneVerified: boolean;
   minRechargeInr: number;
   topUpAmount: number;
   onAmountChange: (amount: number) => void;
@@ -157,10 +156,6 @@ export function ManualUpiRechargeCard({
       setFormError("Manual UPI ID is not configured yet. Please contact support.");
       return;
     }
-    if (!phoneVerified) {
-      setFormError("Verify your +91 mobile number above before submitting a UPI recharge request.");
-      return;
-    }
     if (!isValidAmount) {
       setFormError(`Enter a whole rupee amount between ₹${minRechargeInr.toLocaleString("en-IN")} and ₹10,000.`);
       return;
@@ -215,14 +210,10 @@ export function ManualUpiRechargeCard({
     <div className="wallet-card macos-card recharge-card recharge-studio-card manual-upi-card">
       <div className="recharge-card-head">
         <div>
-          <span className="panel-kicker">PhonePe / UPI Recharge</span>
+          <span className="panel-kicker">LeadGlut Secure Checkout · UPI</span>
           <h3>Pay via UPI &amp; submit 12-digit UTR</h3>
         </div>
-        <span className="recharge-live-pill">
-          {phoneVerified
-            ? `Min ₹${minRechargeInr.toLocaleString("en-IN")} · Manual Verify`
-            : `Verify Phone · Min ₹${minRechargeInr.toLocaleString("en-IN")}`}
-        </span>
+        <span className="recharge-live-pill">Min ₹{minRechargeInr.toLocaleString("en-IN")} · Manual Verify</span>
       </div>
 
       <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
@@ -268,6 +259,13 @@ export function ManualUpiRechargeCard({
         </div>
       ) : (
         <div className="manual-upi-pay-box">
+          <div className="manual-upi-brand-row">
+            <Image src="/logo.png" alt="LeadGlut" width={34} height={34} />
+            <div>
+              <strong>LeadGlut Wallet</strong>
+              <small>Secure UPI recharge</small>
+            </div>
+          </div>
           {upiPayUri && (
             <div className="manual-upi-qr-wrap" aria-label="UPI payment QR code">
               <QRCodeSVG

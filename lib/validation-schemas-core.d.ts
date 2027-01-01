@@ -62,6 +62,10 @@ export declare const TwoFactorPostSchema: z.ZodType<{
 export declare const PhoneOtpSchema: z.ZodType<{
   phoneNumber: string | number;
 }>;
+export declare const PhoneLoginOtpVerifySchema: z.ZodType<{
+  phoneNumber: string | number;
+  code: string;
+}>;
 export declare const RazorpayOrderSchema: z.ZodType<{
   amount: number;
   couponCode?: string;

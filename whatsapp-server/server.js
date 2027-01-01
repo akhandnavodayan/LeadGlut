@@ -17,6 +17,7 @@ const { extractParentContext, initOpenTelemetry, withSpan } = require("../lib/te
 const { recordRouteLatency } = require("../lib/latency-monitor");
 const { PersistentRemoteAuth, hasUsableLocalProfile } = require("./persistent-remote-auth");
 const { handlePhoneVerificationMessage } = require("./phone-verification-listener");
+const { createAuthOtpHandler } = require("./auth-otp-route");
 const {
   MAX_BOOT_RESTORE_SESSIONS,
   WA_INIT_TIMEOUT_MS,
@@ -1657,6 +1658,15 @@ app.get("/api/google-messages/summary", async (request, response) => {
     return response.status(500).json({ error: "Google Messages SMS quota could not be loaded." });
   }
 });
+
+app.post(
+  "/api/google-messages/auth-otp",
+  createAuthOtpHandler({
+    hasValidApiKey,
+    manager: { sendSms: (args) => gmManager.sendSms(args), normalizeSmsPhone: normalizeGoogleSmsPhone },
+    getSenderUid: () => process.env.PHONE_OTP_SMS_SENDER_UID,
+  }),
+);
 
 app.post("/api/google-messages/send", async (request, response) => {
   if (!hasValidApiKey(request)) {

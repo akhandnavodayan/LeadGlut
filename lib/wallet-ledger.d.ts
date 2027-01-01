@@ -87,7 +87,12 @@ export function creditVerifiedWalletOrder(
     gatewayCurrency: string;
   },
   now?: Date,
-): Promise<{ credited: boolean; balancePaise: number; firstRechargeBonusGranted?: boolean }>;
+): Promise<{
+  credited: boolean;
+  balancePaise: number;
+  firstRechargeBonusGranted?: boolean;
+  topUpAmountPaise: number;
+}>;
 export function creditVerifiedSubscriptionPayment(
   db: FirebaseFirestore.Firestore,
   payment: {

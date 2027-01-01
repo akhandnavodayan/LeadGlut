@@ -3,7 +3,6 @@ import Razorpay from "razorpay";
 import { requireUser } from "../../../../lib/api-auth";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { canonicalEmail } from "../../../../lib/email-identity";
-import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import { enforceFirestoreRateLimit } from "../../../../lib/firestore-rate-limit";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
@@ -14,7 +13,6 @@ import {
   runFirestoreWithGuard,
 } from "../../../../lib/api-errors";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
-import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 import { reserveWalletOrder } from "../../../../lib/wallet-ledger";
 import { runWithTimeout } from "../../../../lib/timeout";
 import { withSpan } from "../../../../lib/telemetry";
@@ -63,24 +61,6 @@ async function handlePost(request: NextRequest) {
         { status: 400, headers: { "Cache-Control": "no-store" } },
       );
     }
-    let profile: Record<string, unknown> = (await loadMongoWalletAccount(user.uid).catch(() => null)) || {};
-    if (profile.phoneVerified === undefined && !isFirestoreQuotaOpen()) {
-      try {
-        const userSnapshot = await runFirestoreWithGuard(() => db.collection("users").doc(user.uid).get(), 3000);
-        profile = (userSnapshot.data() || {}) as Record<string, unknown>;
-      } catch (error) {
-        if (!isQuotaExceededError(error) && !(error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")) {
-          throw error;
-        }
-      }
-    }
-    if (profile.phoneVerified !== true || !normalizePhoneToE164(profile.phoneE164)) {
-      return NextResponse.json(
-        { error: "Verify your +91 phone number before recharging your wallet." },
-        { status: 403, headers: { "Cache-Control": "no-store" } },
-      );
-    }
-
     const keyId = process.env.RAZORPAY_KEY_ID?.trim() || "";
     const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || "";
     if (!keyId || !keySecret) {

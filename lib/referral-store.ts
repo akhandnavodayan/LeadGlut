@@ -6,6 +6,7 @@ import { isMongoConfigured, tryMongoCollection } from "./mongo-client";
 import {
   REFERRAL_REWARD_PAISE,
   generateReferralCode,
+  isReferralTopupEligible,
   normalizeReferralCode,
 } from "./referral";
 import { recordWalletTransactionToMongo, syncWalletAccountToMongo } from "./wallet-mongo";
@@ -143,11 +144,19 @@ export async function applyReferralCodeForUser(params: {
     applied: true,
     code,
     rewardRupees: REFERRAL_REWARD_PAISE / 100,
-    message: `Referral ${code} linked! ₹${REFERRAL_REWARD_PAISE / 100} bonus will be credited automatically to both accounts on your first wallet top-up.`,
+    message: `Referral ${code} linked! ₹${REFERRAL_REWARD_PAISE / 100} bonus will be credited to both accounts after your first ₹100+ wallet top-up.`,
   };
 }
 
-export async function settleReferralOnFirstTopup(db: FirestoreDb, refereeUid: string, now = new Date()) {
+export async function settleReferralOnFirstTopup(
+  db: FirestoreDb,
+  refereeUid: string,
+  topUpAmountPaise: number,
+  now = new Date(),
+) {
+  if (!isReferralTopupEligible(topUpAmountPaise)) {
+    return { settled: false };
+  }
   if (!isMongoConfigured()) return { settled: false };
   const [claimsCol, walletCol] = await Promise.all([
     tryMongoCollection<Record<string, unknown>>("referral_claims"),

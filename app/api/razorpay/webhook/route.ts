@@ -180,9 +180,6 @@ async function handlePost(request: NextRequest) {
             note: `${plan.name} · Monthly Autopay renewal`,
           });
           credited = creditRes.credited;
-          if (credited) {
-            await settleReferralOnFirstTopup(db, uid).catch(() => undefined);
-          }
         }
 
         const durationDays =
@@ -261,7 +258,12 @@ async function handlePost(request: NextRequest) {
     }
 
     const { db } = adminServices();
-    let result: { credited: boolean; balancePaise: number; firstRechargeBonusGranted?: boolean };
+    let result: {
+      credited: boolean;
+      balancePaise: number;
+      firstRechargeBonusGranted?: boolean;
+      topUpAmountPaise: number;
+    };
     try {
       result = await creditVerifiedWalletOrder(db, {
         uid,
@@ -285,7 +287,9 @@ async function handlePost(request: NextRequest) {
     }
 
     if (result.credited) {
-      await settleReferralOnFirstTopup(db, uid).catch(() => undefined);
+      if (notes.purpose !== "plan_upgrade") {
+        await settleReferralOnFirstTopup(db, uid, result.topUpAmountPaise).catch(() => undefined);
+      }
       if (notes.purpose === "plan_upgrade" && typeof notes.planId === "string") {
         const pricingSettings = await loadAppPricingSettings({ db }).catch(() => null);
         await activateWorkspacePlan({

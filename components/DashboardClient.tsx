@@ -65,10 +65,6 @@ import {
   type FeatureFlagsMap,
 } from "../lib/feature-flags-shared";
 import {
-  type ConfirmationResult,
-  getAdditionalUserInfo,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
   signInWithCustomToken,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
@@ -710,8 +706,7 @@ export default function DashboardClient({
   const [phonePopupLoginOtpSent, setPhonePopupLoginOtpSent] = useState(false);
   const [phonePopupLoginOtpSentTo, setPhonePopupLoginOtpSentTo] = useState("");
   const [phonePopupLoginCooldown, setPhonePopupLoginCooldown] = useState(0);
-  const phonePopupLoginConfirmRef = useRef<ConfirmationResult | null>(null);
-  const phonePopupAutoPromptUidRef = useRef<string | null>(null);
+  const [phonePopupLoginChallengePhone, setPhonePopupLoginChallengePhone] = useState("");
   const [generated, setGenerated] = useState(false);
   const [userName, setUserName] = useState(initialUserName || "there");
   const [profileNameInput, setProfileNameInput] = useState(initialUserName || "there");
@@ -943,25 +938,6 @@ export default function DashboardClient({
   const [leadIntentFilter, setLeadIntentFilter] = useState<PoolIntentFilterKey>("all");
   const [pitchTone, setPitchTone] = useState<PitchTone>("hinglish");
   const [pitchGenerating, setPitchGenerating] = useState(false);
-  const phoneVerifierRef = useRef<RecaptchaVerifier | null>(null);
-  const phoneRecaptchaContainerRef = useRef<HTMLDivElement | null>(null);
-  const phoneRecaptchaCounterRef = useRef(0);
-  const phoneRecaptchaRejectRef = useRef<((err: Error) => void) | null>(null);
-
-  const clearPhoneRecaptcha = () => {
-    phoneRecaptchaRejectRef.current = null;
-    if (phoneVerifierRef.current) {
-      try {
-        phoneVerifierRef.current.clear();
-      } catch {
-        // Ignore stale widget cleanup when the Wallet card has unmounted.
-      }
-      phoneVerifierRef.current = null;
-    }
-    if (phoneRecaptchaContainerRef.current) {
-      phoneRecaptchaContainerRef.current.innerHTML = "";
-    }
-  };
   const [finderMode, setFinderMode] = useState<"manual" | "auto">("manual");
   const [discoveryCategory, setDiscoveryCategory] = useState("");
   const [discoveryCity, setDiscoveryCity] = useState("");
@@ -2878,7 +2854,6 @@ export default function DashboardClient({
 
   const signOut = async () => {
     setSignOutConfirmOpen(false);
-    phonePopupAutoPromptUidRef.current = null;
     const currentUid = auth.currentUser?.uid;
     if (currentUid) {
       try {
@@ -6249,41 +6224,7 @@ export default function DashboardClient({
       setPhonePopupOpen(false);
       return;
     }
-    const uid = auth.currentUser?.uid;
-    if (!uid) return;
-    if (phonePopupAutoPromptUidRef.current === uid) return;
-    phonePopupAutoPromptUidRef.current = uid;
-    let skipped = false;
-    try {
-      skipped =
-        window.sessionStorage.getItem(`leadglut-phone-popup-skipped:${uid}`) ===
-        "1";
-    } catch {
-      skipped = false;
-    }
-    if (!skipped) {
-      setPhonePopupTab("verify");
-      setPhonePopupLoginMethod("account");
-      setPhonePopupLoginError("");
-      setPhonePopupLoginMessage("");
-      setPhonePopupOpen(true);
-    }
   }, [walletReady, phoneVerified]);
-
-  useEffect(() => {
-    clearPhoneRecaptcha();
-  }, [phonePopupOpen]);
-
-  useEffect(() => {
-    if (phonePopupOpen) return;
-    if (activeNav !== "Wallet" || phoneVerified) {
-      clearPhoneRecaptcha();
-    }
-  }, [activeNav, phoneVerified, phonePopupOpen]);
-
-  useEffect(() => {
-    return () => clearPhoneRecaptcha();
-  }, []);
 
   const showToast = (
     message: string,
@@ -6332,66 +6273,7 @@ export default function DashboardClient({
     setPhonePopupLoginOtpSent(false);
     setPhonePopupLoginOtpSentTo("");
     setPhonePopupLoginCooldown(0);
-    phonePopupLoginConfirmRef.current = null;
-    clearPhoneRecaptcha();
-  };
-
-  const runWithPhoneRecaptcha = async <T,>(
-    run: (verifier: RecaptchaVerifier) => Promise<T>,
-  ): Promise<T> => {
-    const recaptchaContainer = phoneRecaptchaContainerRef.current;
-    if (!recaptchaContainer) {
-      throw new Error(
-        "Verification challenge could not initialize. Reload the page and retry.",
-      );
-    }
-
-    const challengeFailure = new Promise<never>((_, reject) => {
-      phoneRecaptchaRejectRef.current = reject;
-    });
-
-    let verifier = phoneVerifierRef.current;
-    if (!verifier) {
-      recaptchaContainer.innerHTML = "";
-      const mountNode = document.createElement("div");
-      phoneRecaptchaCounterRef.current += 1;
-      mountNode.id = `phone-otp-recaptcha-widget-${phoneRecaptchaCounterRef.current}`;
-      recaptchaContainer.appendChild(mountNode);
-
-      verifier = new RecaptchaVerifier(auth, mountNode, {
-        size: "invisible",
-        "expired-callback": () => {
-          phoneRecaptchaRejectRef.current?.(
-            new Error("Security check expired. Click Send login OTP again."),
-          );
-        },
-        "error-callback": () => {
-          phoneRecaptchaRejectRef.current?.(
-            new Error("Security check could not load. Please retry Send login OTP."),
-          );
-        },
-      });
-      phoneVerifierRef.current = verifier;
-    }
-
-    let timeoutId = 0;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = window.setTimeout(() => {
-        reject(
-          new Error(
-            "Security check took too long. Please click Send login OTP again.",
-          ),
-        );
-      }, 60_000);
-    });
-
-    try {
-      await Promise.race([verifier.render(), challengeFailure, timeoutPromise]);
-      return await Promise.race([run(verifier), challengeFailure, timeoutPromise]);
-    } finally {
-      window.clearTimeout(timeoutId);
-      phoneRecaptchaRejectRef.current = null;
-    }
+    setPhonePopupLoginChallengePhone("");
   };
 
   const loginFromPhonePopupWithEmail = async (event: FormEvent<HTMLFormElement>) => {
@@ -6426,7 +6308,6 @@ export default function DashboardClient({
         });
         return;
       }
-      phonePopupAutoPromptUidRef.current = null;
       try {
         window.sessionStorage.removeItem(
           `leadglut-phone-popup-skipped:${credential.user.uid}`,
@@ -6483,7 +6364,6 @@ export default function DashboardClient({
         await firebaseSignOut(auth);
         throw new Error("Disposable email addresses are not supported.");
       }
-      phonePopupAutoPromptUidRef.current = null;
       try {
         window.sessionStorage.removeItem(
           `leadglut-phone-popup-skipped:${credential.user.uid}`,
@@ -6528,19 +6408,24 @@ export default function DashboardClient({
         throw new Error("Enter a valid 10-digit Indian mobile number.");
       }
       setPhonePopupLoginPhone(formatPhoneForDisplay(targetPhoneE164));
-      const confirmation = await runWithPhoneRecaptcha((verifier) =>
-        signInWithPhoneNumber(auth, targetPhoneE164, verifier),
-      );
-      phonePopupLoginConfirmRef.current = confirmation;
+      const response = await fetchWithTimeout("/api/auth/phone/login/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phoneNumber: targetPhoneE164 }),
+      }, 12_000);
+      const parsed = await readApiJson<{ ok?: boolean; error?: string }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not send login OTP.");
+      }
       setPhonePopupLoginOtp("");
       setPhonePopupLoginOtpSent(true);
       setPhonePopupLoginOtpSentTo(targetPhoneE164);
+      setPhonePopupLoginChallengePhone(targetPhoneE164);
       setPhonePopupLoginCooldown(30);
       setPhonePopupLoginMessage(
-        `6-digit OTP sent via SMS to ${formatPhoneForDisplay(targetPhoneE164)}.`,
+        `If a LeadGlut account is linked to this number, a 6-digit OTP will arrive by SMS at ${formatPhoneForDisplay(targetPhoneE164)}.`,
       );
     } catch (error) {
-      clearPhoneRecaptcha();
       setPhonePopupLoginError(
         formatPhoneAuthError(error, "Could not send login OTP."),
       );
@@ -6555,31 +6440,29 @@ export default function DashboardClient({
     setPhonePopupLoginLoading(true);
     setPhonePopupLoginError("");
     try {
-      const confirmation = phonePopupLoginConfirmRef.current;
-      if (!confirmation) throw new Error("Request a login OTP first.");
+      if (!phonePopupLoginChallengePhone) throw new Error("Request a login OTP first.");
       const otpCode = normalizeOtpCode(phonePopupLoginOtp);
       if (!isValidOtpCode(otpCode)) {
         throw new Error("Enter the 6-digit verification code.");
       }
-      const credential = await confirmation.confirm(otpCode);
-      const info = getAdditionalUserInfo(credential);
+      const response = await fetchWithTimeout("/api/auth/phone/login/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phoneNumber: phonePopupLoginChallengePhone,
+          code: otpCode,
+        }),
+      }, 12_000);
+      const parsed = await readApiJson<{ customToken?: string; error?: string }>(response);
+      if (!parsed.ok || !parsed.data.customToken) {
+        throw new Error(parsed.data.error || "Mobile login OTP verification failed.");
+      }
+      const credential = await signInWithCustomToken(auth, parsed.data.customToken);
       if (!canonicalEmail(credential.user.email)) {
-        if (info?.isNewUser) {
-          await credential.user.delete().catch(() => undefined);
-        } else {
-          await firebaseSignOut(auth);
-        }
-        setPhonePopupOpen(false);
-        onSignedOut({
-          openAuth: true,
-          authMode: "signin",
-          authError:
-            "No registered LeadGlut email account is linked to that mobile number yet. Sign in with Email, Google, or Facebook, then verify your phone.",
-        });
-        return;
+        await firebaseSignOut(auth);
+        throw new Error("Sign in with Email, Google, or Facebook before using mobile OTP login.");
       }
 
-      phonePopupAutoPromptUidRef.current = null;
       try {
         window.sessionStorage.removeItem(
           `leadglut-phone-popup-skipped:${credential.user.uid}`,
@@ -6590,13 +6473,12 @@ export default function DashboardClient({
       setPhonePopupLoginOtp("");
       setPhonePopupLoginOtpSent(false);
       setPhonePopupLoginOtpSentTo("");
-      phonePopupLoginConfirmRef.current = null;
-      clearPhoneRecaptcha();
+      setPhonePopupLoginChallengePhone("");
       setPhonePopupOpen(false);
       showToast("Signed in with your verified mobile number.");
     } catch (error) {
       setPhonePopupLoginError(
-        formatPhoneAuthError(error, "Mobile login OTP verification failed."),
+        sanitizeUiError(error, "Mobile login OTP verification failed."),
       );
     } finally {
       setPhonePopupLoginLoading(false);
@@ -6975,12 +6857,6 @@ export default function DashboardClient({
       setPaymentError("");
       setActiveNav("Wallet");
       setWalletSectionTab("recharge");
-      return;
-    }
-    if (!phoneVerified) {
-      setTopUpError("Verify your +91 mobile number on this page before recharging.");
-      setPaymentError("Verify your +91 phone number from the Wallet page before recharging.");
-      setActiveNav("Wallet");
       return;
     }
     if (!Number.isInteger(topUpAmount) || topUpAmount < minRechargeInr || topUpAmount > 10000) {
@@ -8152,7 +8028,7 @@ export default function DashboardClient({
                         <span className="activity-dot green">✓</span>
                         <span>
                           <strong>₹10 first-recharge bonus</strong>
-                          <small>For eligible accounts after phone verification and a ₹100+ recharge</small>
+                          <small>Optional phone verification + a ₹100+ recharge</small>
                         </span>
                         <b className="credit">+ ₹10</b>
                       </div>
@@ -10178,7 +10054,7 @@ export default function DashboardClient({
                             : `${activeWorkspacePlan.planId.toUpperCase()} Plan · White-Label ON`}
                         </span>
                         <span className={`wallet-hero-chip${phoneVerified ? " is-active" : ""}`}>
-                          {phoneVerified ? "Mobile Verified ✓" : "WhatsApp verification required"}
+                          {phoneVerified ? "Mobile Verified ✓" : "Optional mobile verification"}
                         </span>
                       </div>
                     </div>
@@ -10255,7 +10131,7 @@ export default function DashboardClient({
                           </div>
                         </div>
                         <span className="phone-verified-seal">
-                          {firstRechargeBonusClaimed ? "₹10 bonus credited" : "Recharges unlocked"}
+                          {firstRechargeBonusClaimed ? "₹10 bonus credited" : "Bonus eligible"}
                         </span>
                       </div>
                     )}
@@ -10277,7 +10153,7 @@ export default function DashboardClient({
                               >
                                 {phoneVerificationCode
                                   ? "Step 2 of 2 · WhatsApp"
-                                  : "Step 1 of 2 · ₹10 Bonus"}
+                                  : "Optional · ₹10 Bonus"}
                               </span>
                             </div>
                             <h3 className="phone-card-title">
@@ -10289,27 +10165,19 @@ export default function DashboardClient({
                               {phoneVerificationCode ? (
                                 `Send the displayed code from ${formatPhoneForDisplay(phoneInput)} to LeadGlut on WhatsApp.`
                               ) : (
-                                "Get a WhatsApp verification code for your +91 number to unlock wallet recharges and qualify for a one-time ₹10 bonus on your first ₹100+ top-up."
+                                "Phone verification is optional. Verify your +91 number if you want to qualify for the one-time ₹10 bonus on your first ₹100+ recharge."
                               )}
                             </p>
                           </div>
                         </div>
 
                         {renderPhoneVerificationFlow("card")}
-                        {!phonePopupOpen && (
-                          <div
-                            ref={phoneRecaptchaContainerRef}
-                            id="phone-otp-recaptcha"
-                            className="phone-recaptcha-slot"
-                          />
-                        )}
                       </div>
                     )}
                     {(walletSectionTab === "all" || walletSectionTab === "recharge") && (
                       <>
                         {paymentConfig.enabled ? (
                           <ManualUpiRechargeCard
-                            phoneVerified={phoneVerified}
                             minRechargeInr={minRechargeInr}
                             topUpAmount={topUpAmount}
                             onAmountChange={(next) => {
@@ -10342,9 +10210,7 @@ export default function DashboardClient({
                               <h3>Recharge wallet</h3>
                             </div>
                             <span className="recharge-live-pill">
-                              {phoneVerified
-                                ? `Min ₹${minRechargeInr.toLocaleString("en-IN")} · Razorpay Live`
-                                : `Verify Phone · Min ₹${minRechargeInr.toLocaleString("en-IN")}`}
+                              `Min ₹${minRechargeInr.toLocaleString("en-IN")} · Razorpay Live`
                             </span>
                           </div>
                           <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
@@ -10445,7 +10311,7 @@ export default function DashboardClient({
                                 ? "₹10 bonus credited after mobile verification and first ₹100+ recharge."
                                 : phoneVerified
                                   ? "Mobile verified ✓ · Complete your first ₹100+ recharge to unlock the extra ₹10 bonus."
-                                  : "Requires BOTH mobile verification and your first ₹100+ recharge."}
+                                  : "Recharge normally without phone verification. Verify your mobile to qualify for the one-time bonus on a ₹100+ recharge."}
                             </small>
                           </div>
                           <strong className="wallet-bonus-amount">
@@ -13190,7 +13056,7 @@ export default function DashboardClient({
                                 setPhonePopupLoginOtp("");
                                 setPhonePopupLoginError("");
                                 setPhonePopupLoginMessage("");
-                                phonePopupLoginConfirmRef.current = null;
+                                setPhonePopupLoginChallengePhone("");
                               }}
                             >
                               Change number
@@ -13222,11 +13088,6 @@ export default function DashboardClient({
                       </div>
                     </>
                   )}
-                  <div
-                    ref={phoneRecaptchaContainerRef}
-                    id="phone-otp-recaptcha"
-                    className="phone-recaptcha-slot"
-                  />
                 </div>
               </div>
             )}

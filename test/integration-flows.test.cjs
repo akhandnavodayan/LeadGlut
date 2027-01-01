@@ -367,23 +367,7 @@ test("end-to-end payment (order -> verify -> webhook idempotency) and lead unloc
     const webhookRoute = harness.loadModule("app/api/razorpay/webhook/route.ts");
     const purchaseRoute = harness.loadModule("app/api/leads/purchase/route.ts");
 
-    // Step A0: Unverified phone is blocked from Razorpay recharge (403)
-    const unverifiedOrderRes = await orderRoute.POST(
-      buildJsonRequest("http://localhost/api/razorpay/order", "POST", {
-        token: "tok-buyer-1",
-        body: { amount: 100 },
-      }),
-    );
-    assert.equal(unverifiedOrderRes.status, 403);
-
-    // Link verified +91 phone and create Razorpay ₹100 top-up order
-    db.seed("users/buyer-1", {
-      ...db.read("users/buyer-1"),
-      phoneVerified: true,
-      phoneE164: "+919811112222",
-    });
-
-    // Step A: Create Razorpay ₹100 top-up order
+    // Step A: A user can recharge without phone verification.
     const orderRes = await orderRoute.POST(
       buildJsonRequest("http://localhost/api/razorpay/order", "POST", {
         token: "tok-buyer-1",

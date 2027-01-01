@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../../lib/api-auth";
 import {
-  isFirestoreQuotaOpen,
   isQuotaExceededError,
   resolveApiError,
-  runFirestoreWithGuard,
 } from "../../../../../lib/api-errors";
 import { withApiRoute } from "../../../../../lib/api-route";
 import { recordAuditEvent } from "../../../../../lib/audit-log";
@@ -12,12 +10,10 @@ import { adminServices } from "../../../../../lib/firebase-admin";
 import { enforceFirestoreRateLimit } from "../../../../../lib/firestore-rate-limit";
 import { submitManualUpiRequest } from "../../../../../lib/manual-upi-store";
 import { getManualUpiConfig } from "../../../../../lib/payment-provider";
-import { normalizePhoneToE164 } from "../../../../../lib/phone-identity";
 import { loadAppPricingSettings } from "../../../../../lib/pricing-config";
 import { enforceRateLimit, extractClientIp } from "../../../../../lib/rate-limit";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../../lib/team-store";
 import { ManualUpiSubmitSchema, parseJsonWithSchema } from "../../../../../lib/validation-schemas";
-import { loadMongoWalletAccount } from "../../../../../lib/wallet-mongo";
 
 export const runtime = "nodejs";
 
@@ -85,28 +81,6 @@ async function handlePost(request: NextRequest) {
           minRechargeInr: pricingSettings.minRechargeInr,
         },
         { status: 400, headers: { "Cache-Control": "no-store" } },
-      );
-    }
-
-    let profile: Record<string, unknown> = (await loadMongoWalletAccount(user.uid).catch(() => null)) || {};
-    if (profile.phoneVerified === undefined && !isFirestoreQuotaOpen()) {
-      try {
-        const userSnapshot = await runFirestoreWithGuard(() => db.collection("users").doc(user.uid).get(), 3000);
-        profile = (userSnapshot.data() || {}) as Record<string, unknown>;
-      } catch (error) {
-        if (!isQuotaExceededError(error) && !(error && typeof error === "object" && "code" in error && error.code === "DEADLINE_EXCEEDED")) {
-          throw error;
-        }
-      }
-    }
-    const verifiedPhone = normalizePhoneToE164(profile.phoneE164) || normalizePhoneToE164(profile.verifiedPhone);
-    if (profile.phoneVerified !== true || !verifiedPhone) {
-      return NextResponse.json(
-        {
-          error: "Verify your +91 phone number before submitting a UPI recharge request.",
-          code: "PHONE_VERIFICATION_REQUIRED",
-        },
-        { status: 403, headers: { "Cache-Control": "no-store" } },
       );
     }
 

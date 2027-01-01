@@ -294,7 +294,9 @@ test("Zoho SMTP mailer fails cleanly when unconfigured and formats branded 6-dig
   assert.equal(tpl.subject, "Your LeadGlut verification code: 482913");
   assert.match(tpl.text, /482913/);
   assert.match(tpl.text, /Valid for 10 minutes/);
-  assert.match(tpl.html, /4 8 2 9 1 3/);
+  assert.match(tpl.html, /white-space:nowrap;word-break:keep-all/);
+  assert.equal((tpl.html.match(/display:inline-block;width:0\.72em/g) || []).length, 6);
+  assert.match(tpl.html, /aria-label="482913"/);
   assert.match(tpl.html, /Never share this code/);
 
   let captured = null;
@@ -677,6 +679,93 @@ test("Email OTP send & verify routes reject unauthenticated calls (401), fail cl
     else process.env.ZOHO_APP_PASSWORD = prevZohoPass;
     if (prevMongo === undefined) delete process.env.MONGODB_URI;
     else process.env.MONGODB_URI = prevMongo;
+  }
+});
+
+test("personal-number phone login OTP sends, enforces attempts, issues a Firebase token, and consumes the code once", async () => {
+  const prevSecret = process.env.PHONE_LOGIN_OTP_SECRET;
+  const prevWorkerUrl = process.env.WHATSAPP_SERVER_URL;
+  const prevWorkerKey = process.env.WHATSAPP_SERVER_API_KEY;
+  const originalFetch = globalThis.fetch;
+  const secret = "test-phone-login-otp-secret-with-more-than-32-bytes";
+  process.env.PHONE_LOGIN_OTP_SECRET = secret;
+  process.env.WHATSAPP_SERVER_URL = "https://worker.example";
+  process.env.WHATSAPP_SERVER_API_KEY = "worker-key-fixture";
+
+  const db = new FakeFirestore();
+  const auth = {
+    async getUserByPhoneNumber(phoneNumber) {
+      return { uid: "u-phone-login", email: "member@example.com", phoneNumber };
+    },
+    async getUser(uid) {
+      return { uid, email: "member@example.com", phoneNumber: "+919876543210" };
+    },
+    async createCustomToken(uid) {
+      return `custom:${uid}`;
+    },
+  };
+  let sentCode = "";
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, "https://worker.example/api/google-messages/auth-otp");
+    assert.equal(options.headers["x-api-key"], "worker-key-fixture");
+    sentCode = JSON.parse(options.body).code;
+    return new Response('{"ok":true}', { status: 202 });
+  };
+  const harness = createTsHarness({
+    "@/firebase-admin": { adminServices: () => ({ db, auth }) },
+  });
+  const sendRoute = harness.loadModule("app/api/auth/phone/login/send/route.ts");
+  const verifyRoute = harness.loadModule("app/api/auth/phone/login/verify/route.ts");
+
+  try {
+    const sent = await sendRoute.POST(
+      new NextRequest("http://localhost/api/auth/phone/login/send", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.91" },
+        body: JSON.stringify({ phoneNumber: "+919876543210" }),
+      }),
+    );
+    assert.equal(sent.status, 200);
+    assert.match(sentCode, /^\d{6}$/);
+
+    const wrongCode = sentCode === "000000" ? "000001" : "000000";
+    const wrong = await verifyRoute.POST(
+      new NextRequest("http://localhost/api/auth/phone/login/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.92" },
+        body: JSON.stringify({ phoneNumber: "+919876543210", code: wrongCode }),
+      }),
+    );
+    assert.equal(wrong.status, 400);
+    const challengeId = require("node:crypto").createHash("sha256").update("+919876543210").digest("hex");
+    assert.equal(db.read(`phone_login_otp_challenges/${challengeId}`).attempts, 1);
+
+    const verified = await verifyRoute.POST(
+      new NextRequest("http://localhost/api/auth/phone/login/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.93" },
+        body: JSON.stringify({ phoneNumber: "+919876543210", code: sentCode }),
+      }),
+    );
+    assert.equal(verified.status, 200);
+    assert.deepEqual(await verified.json(), { customToken: "custom:u-phone-login" });
+
+    const replay = await verifyRoute.POST(
+      new NextRequest("http://localhost/api/auth/phone/login/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.94" },
+        body: JSON.stringify({ phoneNumber: "+919876543210", code: sentCode }),
+      }),
+    );
+    assert.equal(replay.status, 409);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevSecret === undefined) delete process.env.PHONE_LOGIN_OTP_SECRET;
+    else process.env.PHONE_LOGIN_OTP_SECRET = prevSecret;
+    if (prevWorkerUrl === undefined) delete process.env.WHATSAPP_SERVER_URL;
+    else process.env.WHATSAPP_SERVER_URL = prevWorkerUrl;
+    if (prevWorkerKey === undefined) delete process.env.WHATSAPP_SERVER_API_KEY;
+    else process.env.WHATSAPP_SERVER_API_KEY = prevWorkerKey;
   }
 });
 

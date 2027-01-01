@@ -3,16 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import Razorpay from "razorpay";
 import { recordAuditEvent } from "../../../../lib/audit-log";
 import { requireUser } from "../../../../lib/api-auth";
-import {
-  isFirestoreQuotaOpen,
-  isQuotaExceededError,
-  resolveApiError,
-  runFirestoreWithGuard,
-} from "../../../../lib/api-errors";
+import { resolveApiError } from "../../../../lib/api-errors";
 import { withApiRoute } from "../../../../lib/api-route";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
-import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import {
   activateWorkspacePlan,
   buildPlanCatalog,
@@ -24,7 +18,6 @@ import {
 import { loadAppPricingSettings } from "../../../../lib/pricing-config";
 import { getManualUpiConfig, getPaymentsProvider } from "../../../../lib/payment-provider";
 import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
-import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { loadUserOutreachAutomation, saveUserOutreachAutomation } from "../../../../lib/templates-store";
 import { withSpan } from "../../../../lib/telemetry";
@@ -41,7 +34,6 @@ import {
   creditVerifiedSubscriptionPayment,
   reserveWalletOrder,
 } from "../../../../lib/wallet-ledger";
-import { loadMongoWalletAccount } from "../../../../lib/wallet-mongo";
 
 export const runtime = "nodejs";
 
@@ -371,9 +363,6 @@ async function handlePost(request: NextRequest) {
         });
         credited = creditRes.credited;
         balancePaise = creditRes.balancePaise;
-        if (credited) {
-          await settleReferralOnFirstTopup(db, ownerUid).catch(() => undefined);
-        }
       }
 
       const nextChargeUnix = Number(subscription.charge_at || subscription.current_end || 0);
@@ -469,22 +458,6 @@ async function handlePost(request: NextRequest) {
           code: "MANUAL_UPI_ACTIVE",
         },
         { status: 409, headers: { "Cache-Control": "no-store" } },
-      );
-    }
-
-    let profile: Record<string, unknown> = (await loadMongoWalletAccount(user.uid).catch(() => null)) || {};
-    if (profile.phoneVerified === undefined && !isFirestoreQuotaOpen()) {
-      try {
-        const snap = await runFirestoreWithGuard(() => db.collection("users").doc(user.uid).get(), 3000);
-        profile = (snap.data() || {}) as Record<string, unknown>;
-      } catch (error) {
-        if (!isQuotaExceededError(error)) throw error;
-      }
-    }
-    if (profile.phoneVerified !== true || !normalizePhoneToE164(profile.phoneE164)) {
-      return NextResponse.json(
-        { error: "Verify your +91 mobile number before upgrading your plan." },
-        { status: 403, headers: { "Cache-Control": "no-store" } },
       );
     }
 

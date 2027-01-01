@@ -55,7 +55,12 @@ export function decideManualUpiRequest(params: {
   action: "approve" | "reject";
   rejectionReason?: string;
   admin: { uid: string; email?: string | null };
-  settleReferral?: ((db: FirebaseFirestore.Firestore, uid: string) => Promise<unknown>) | null;
+  settleReferral?: ((
+    db: FirebaseFirestore.Firestore,
+    uid: string,
+    topUpAmountPaise: number,
+    now?: Date,
+  ) => Promise<unknown>) | null;
   now?: Date;
 }): Promise<{
   ok: true;
