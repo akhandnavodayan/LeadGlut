@@ -9,6 +9,13 @@ import {
   sendEmailVerificationOtp,
   verifyEmailOtpCode,
 } from "../../lib/custom-auth-email";
+import {
+  formatPhoneAuthError,
+  formatPhoneForDisplay,
+  isValidOtpCode,
+  normalizeOtpCode,
+  normalizePhoneToE164,
+} from "../../lib/phone-identity";
 import { performPasskeySignIn } from "../../lib/webauthn-client";
 import {
   isPopupDismissedCode,
@@ -218,13 +225,18 @@ export function HomeClient({
 
   const [authOpen, setAuthOpen] = useState(false);
   useDialogEscapeAndFocus(authOpen, () => setAuthOpen(false));
-  const [authMode, setAuthMode] = useState<"signin" | "signup" | "reset" | "verify">(
+  const [authMode, setAuthMode] = useState<"signin" | "signup" | "reset" | "verify" | "phone">(
     "signup",
   );
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [emailOtpCode, setEmailOtpCode] = useState("");
   const [emailOtpCooldown, setEmailOtpCooldown] = useState(0);
+  const [phoneLoginNumber, setPhoneLoginNumber] = useState("");
+  const [phoneLoginOtp, setPhoneLoginOtp] = useState("");
+  const [phoneLoginChallengePhone, setPhoneLoginChallengePhone] = useState("");
+  const [phoneLoginOtpSent, setPhoneLoginOtpSent] = useState(false);
+  const [phoneLoginCooldown, setPhoneLoginCooldown] = useState(0);
   const [fullName, setFullName] = useState("");
   const [authError, setAuthError] = useState("");
   const [authMessage, setAuthMessage] = useState("");
@@ -590,6 +602,14 @@ export function HomeClient({
     return () => window.clearInterval(timer);
   }, [emailOtpCooldown]);
 
+  useEffect(() => {
+    if (phoneLoginCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setPhoneLoginCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [phoneLoginCooldown]);
+
   const openAuth = (mode: "signin" | "signup") => {
     if (
       maintenance.fullWebsite ||
@@ -605,10 +625,53 @@ export function HomeClient({
     setAuthMode(mode);
     setEmailOtpCode("");
     setEmailOtpCooldown(0);
+    setPhoneLoginOtp("");
+    setPhoneLoginOtpSent(false);
+    setPhoneLoginChallengePhone("");
+    setPhoneLoginCooldown(0);
     setAuthError("");
     setAuthMessage("");
     setAuthFieldErrors({});
     setAuthOpen(true);
+  };
+
+  const requestHomePhoneLoginOtp = async () => {
+    if (authLoading) return;
+    setAuthError("");
+    setAuthMessage("");
+    const normalizedPhone = normalizePhoneToE164(phoneLoginNumber);
+    if (!normalizedPhone) {
+      setAuthError("Enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      setPhoneLoginNumber(formatPhoneForDisplay(normalizedPhone));
+      const response = await fetchWithTimeout(
+        "/api/auth/phone/login/send",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phoneNumber: normalizedPhone }),
+        },
+        12_000,
+      );
+      const parsed = await readApiJson<{ ok?: boolean; error?: string }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not send login OTP.");
+      }
+      setPhoneLoginOtp("");
+      setPhoneLoginOtpSent(true);
+      setPhoneLoginChallengePhone(normalizedPhone);
+      setPhoneLoginCooldown(60);
+      setAuthMessage(
+        `If a LeadGlut account is linked to this number, a 6-digit OTP will arrive by SMS at ${formatPhoneForDisplay(normalizedPhone)}.`,
+      );
+    } catch (error) {
+      setAuthError(formatPhoneAuthError(error, "Could not send mobile login OTP."));
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
   const enterApp = async (event: FormEvent<HTMLFormElement>) => {
@@ -618,7 +681,7 @@ export function HomeClient({
     setAuthFieldErrors({});
 
     const nextFieldErrors: { name?: string; email?: string; password?: string } = {};
-    if (authMode !== "verify") {
+    if (authMode !== "verify" && authMode !== "phone") {
       if (!authEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail.trim())) {
         nextFieldErrors.email = "Enter a valid email address (e.g. you@company.com).";
       } else if (authMode === "signup" && isDisposableEmail(authEmail)) {
@@ -635,6 +698,11 @@ export function HomeClient({
       return;
     }
 
+    if (authMode === "phone" && !phoneLoginOtpSent) {
+      await requestHomePhoneLoginOtp();
+      return;
+    }
+
     setAuthLoading(true);
     const authStartedAt = Date.now();
     try {
@@ -644,6 +712,80 @@ export function HomeClient({
         (authMode === "signup" && maintenance.blockNewUsers)
       ) {
         throw new Error(maintenance.message);
+      }
+      if (authMode === "phone") {
+        if (!phoneLoginChallengePhone) {
+          throw new Error("Request a mobile OTP first.");
+        }
+        const cleanOtp = normalizeOtpCode(phoneLoginOtp);
+        if (!isValidOtpCode(cleanOtp)) {
+          throw new Error("Enter the 6-digit login OTP sent to your mobile.");
+        }
+        const runtime = await loadHomeAuthRuntime();
+        authRuntimeRef.current = runtime;
+        setAuthRuntimeReady(true);
+        await runtime.setPersistence(runtime.auth, runtime.browserLocalPersistence);
+
+        const verifyRes = await fetchWithTimeout(
+          "/api/auth/phone/login/verify",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              phoneNumber: phoneLoginChallengePhone,
+              code: cleanOtp,
+            }),
+          },
+          12_000,
+        );
+        const parsedVerify = await readApiJson<{ customToken?: string; error?: string }>(verifyRes);
+        if (!parsedVerify.ok || !parsedVerify.data.customToken) {
+          throw new Error(parsedVerify.data.error || "Mobile login OTP verification failed.");
+        }
+        const credential = await runtime.signInWithCustomToken(runtime.auth, parsedVerify.data.customToken);
+        const idToken = await credential.user.getIdToken();
+        const roleResponse = await fetchWithTimeout(
+          "/api/account/status",
+          {
+            headers: { Authorization: `Bearer ${idToken}` },
+            cache: "no-store",
+          },
+          4500,
+        ).catch(() => null);
+        if (roleResponse) {
+          const parsedRole = await readApiJson<{
+            isAdmin?: boolean;
+            twoFactorRequired?: boolean;
+            code?: string;
+          }>(roleResponse);
+          if (parsedRole.ok && parsedRole.data.isAdmin) {
+            await runtime.firebaseSignOut(runtime.auth);
+            throw new Error("This admin account can only access the admin panel.");
+          }
+          if (
+            parsedRole.status === 403 &&
+            (parsedRole.data.twoFactorRequired || parsedRole.data.code === "TWO_FACTOR_REQUIRED")
+          ) {
+            setAuthOpen(false);
+            setAuthUid(credential.user.uid);
+            setUserEmail(credential.user.email || null);
+            setTwoFactorRequired(true);
+            setAuthReady(true);
+            return;
+          }
+        }
+        pendingVerificationRef.current = false;
+        syncSessionUiHintCookie(true);
+        setAuthUid(credential.user.uid);
+        setUserEmail(credential.user.email || null);
+        setUserName(credential.user.displayName || credential.user.email?.split("@")[0] || "there");
+        setPhoneLoginOtp("");
+        setPhoneLoginOtpSent(false);
+        setPhoneLoginChallengePhone("");
+        setAuthOpen(false);
+        setView("dashboard");
+        setAuthReady(true);
+        return;
       }
       if (authMode === "reset") {
         const result = await sendCustomAuthEmail(authEmail, "reset");
@@ -1685,7 +1827,9 @@ export function HomeClient({
                       ? "Account recovery"
                       : authMode === "verify"
                         ? "One quick step"
-                        : "Welcome back"}
+                        : authMode === "phone"
+                          ? "SMS one-time login"
+                          : "Welcome back"}
                 </span>
                 <h2>
                   {authMode === "signup"
@@ -1694,7 +1838,9 @@ export function HomeClient({
                       ? "Reset your password"
                       : authMode === "verify"
                         ? "Verify your email"
-                        : "Sign in to LeadGlut"}
+                        : authMode === "phone"
+                          ? "Sign in with mobile OTP"
+                          : "Sign in to LeadGlut"}
                 </h2>
                 <p>
                   {authMode === "signup"
@@ -1703,7 +1849,9 @@ export function HomeClient({
                       ? "Enter your email and we'll send you a secure reset link."
                       : authMode === "verify"
                         ? "Enter the 6-digit verification code we sent to your inbox."
-                        : "Pick up where you left off."}
+                        : authMode === "phone"
+                          ? "Enter a +91 mobile number already linked to an existing LeadGlut account."
+                          : "Pick up where you left off."}
                 </p>
                 {authMode === "signup" && (
                   <label>
@@ -1724,7 +1872,7 @@ export function HomeClient({
                     )}
                   </label>
                 )}
-                {authMode !== "verify" && (
+                {authMode !== "verify" && authMode !== "phone" && (
                   <label>
                     Email address
                     <input
@@ -1803,11 +1951,113 @@ export function HomeClient({
                     </label>
                   </>
                 )}
+                {authMode === "phone" && (
+                  <>
+                    <label>
+                      Linked Indian mobile number
+                      <div className="phone-input-field">
+                        <span className="phone-prefix-chip" aria-hidden="true">
+                          {phoneLoginNumber.trim().startsWith("+") ? "IN" : "+91"}
+                        </span>
+                        <input
+                          className="phone-number-input"
+                          type="tel"
+                          inputMode="tel"
+                          autoComplete="tel"
+                          placeholder="98765 43210"
+                          value={phoneLoginNumber}
+                          disabled={phoneLoginOtpSent}
+                          onChange={(event) => {
+                            setPhoneLoginNumber(event.target.value);
+                            if (authError) setAuthError("");
+                          }}
+                        />
+                      </div>
+                    </label>
+                    {phoneLoginOtpSent && (
+                      <label>
+                        6-digit SMS login OTP
+                        <input
+                          className="email-otp-input"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          placeholder="123456"
+                          value={phoneLoginOtp}
+                          onChange={(event) => {
+                            setPhoneLoginOtp(normalizeOtpCode(event.target.value));
+                            if (authError) setAuthError("");
+                          }}
+                        />
+                      </label>
+                    )}
+                  </>
+                )}
                 {authError && <p className="auth-error">{authError}</p>}
                 {authMessage && authMode !== "verify" && (
                   <p className="auth-message">{authMessage}</p>
                 )}
-                {authMode === "verify" ? (
+                {authMode === "phone" ? (
+                  <>
+                    <button
+                      type="submit"
+                      disabled={authLoading || !authRuntimeReady || (phoneLoginOtpSent && !isValidOtpCode(phoneLoginOtp))}
+                      className="primary-button full"
+                    >
+                      {authLoading
+                        ? phoneLoginOtpSent
+                          ? "Signing in..."
+                          : "Sending OTP..."
+                        : phoneLoginOtpSent
+                          ? "Verify & Sign in"
+                          : "Send login OTP"}{" "}
+                      {!authLoading && <span>→</span>}
+                    </button>
+                    {phoneLoginOtpSent && (
+                      <div className="phone-otp-meta">
+                        <button
+                          type="button"
+                          className="text-button verification-resend"
+                          disabled={authLoading || phoneLoginCooldown > 0}
+                          onClick={() => void requestHomePhoneLoginOtp()}
+                        >
+                          {phoneLoginCooldown > 0
+                            ? `Resend OTP in ${phoneLoginCooldown}s`
+                            : "Resend OTP"}
+                        </button>
+                        <button
+                          type="button"
+                          className="text-button verification-resend"
+                          disabled={authLoading}
+                          onClick={() => {
+                            setPhoneLoginOtpSent(false);
+                            setPhoneLoginOtp("");
+                            setPhoneLoginChallengePhone("");
+                            setAuthError("");
+                            setAuthMessage("");
+                          }}
+                        >
+                          Change number
+                        </button>
+                      </div>
+                    )}
+                    <div className="auth-switch">
+                      Prefer email or Google?{" "}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthError("");
+                          setAuthMessage("");
+                          setPhoneLoginOtpSent(false);
+                          setAuthMode("signin");
+                        }}
+                      >
+                        Back to Sign in
+                      </button>
+                    </div>
+                  </>
+                ) : authMode === "verify" ? (
                   <>
                     <button
                       type="submit"
@@ -1911,6 +2161,23 @@ export function HomeClient({
                                 </svg>
                               </span>
                               <span>Sign in with Passkey (Touch ID / Device)</span>
+                            </button>
+                          )}
+                          {authMode === "signin" && (
+                            <button
+                              type="button"
+                              disabled={authLoading || !authRuntimeReady}
+                              className="google-button passkey-button"
+                              onClick={() => {
+                                setAuthError("");
+                                setAuthMessage("");
+                                setAuthFieldErrors({});
+                                setPhoneLoginOtp("");
+                                setPhoneLoginOtpSent(false);
+                                setAuthMode("phone");
+                              }}
+                            >
+                              <span>Sign in with Mobile OTP →</span>
                             </button>
                           )}
                         </div>

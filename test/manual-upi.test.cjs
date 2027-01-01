@@ -692,6 +692,16 @@ test("MongoDB-backed manual UPI store & decision route enforce unique UTR, atomi
     // Guardrail check: payment-provider.js must read env dynamically and never hardcode a UPI VPA
     const providerSrc = fs.readFileSync(path.join(PROJECT_ROOT, "lib", "payment-provider.js"), "utf8");
     assert.doesNotMatch(providerSrc, /@(okaxis|okicici|ybl|paytm|ibl|axl)/i);
+
+    // UI regression check: Razorpay-style modal with LeadGlut logo, QR, and 12-digit UTR flow
+    const panelSrc = fs.readFileSync(
+      path.join(PROJECT_ROOT, "components", "dashboard", "ManualUpiPanel.tsx"),
+      "utf8",
+    );
+    assert.match(panelSrc, /rzp-upi-modal/);
+    assert.match(panelSrc, /src="\/logo\.png"/);
+    assert.match(panelSrc, /<QRCodeSVG/);
+    assert.match(panelSrc, /Duplicate UTRs are blocked automatically/);
   } finally {
     if (prevAdminEmails === undefined) delete process.env.ADMIN_EMAILS;
     else process.env.ADMIN_EMAILS = prevAdminEmails;

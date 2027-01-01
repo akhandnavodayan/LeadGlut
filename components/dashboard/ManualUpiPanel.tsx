@@ -1,12 +1,13 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useState } from "react";
-import { Check, Copy, ExternalLink, ImagePlus, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { Check, Copy, ExternalLink, ImagePlus, Lock, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import Image from "next/image";
 import { compressImageToWebp } from "../../lib/image-compression";
 import type { ManualUpiRequestDto } from "../../lib/manual-upi-store";
 import { fetchWithTimeout, readApiJson, sanitizeUiError } from "../../lib/safe-fetch";
+import { useDialogEscapeAndFocus } from "../useDialogEscapeAndFocus";
 
 export type ManualUpiConfigView = {
   provider: "manual_upi" | "razorpay";
@@ -81,13 +82,19 @@ export function ManualUpiRechargeCard({
   onNotify: (message: string, options?: { type?: "success" | "error" | "warning" | "info" }) => void;
   onRequestSubmitted: (request: ManualUpiRequestDto) => void;
 }) {
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [utrInput, setUtrInput] = useState("");
   const [screenshotDataUrl, setScreenshotDataUrl] = useState("");
   const [screenshotName, setScreenshotName] = useState("");
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [cardError, setCardError] = useState("");
   const [formError, setFormError] = useState("");
   const [formSuccess, setFormSuccess] = useState("");
+
+  useDialogEscapeAndFocus(checkoutOpen, () => {
+    if (!submitting) setCheckoutOpen(false);
+  });
 
   const presets = buildManualUpiPresets(minRechargeInr);
   const isValidAmount = Number.isInteger(topUpAmount) && topUpAmount >= minRechargeInr && topUpAmount <= 10_000;
@@ -98,6 +105,21 @@ export function ManualUpiRechargeCard({
         amountInr: topUpAmount,
       })
     : "";
+
+  const openCheckoutModal = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setCardError("");
+    setFormError("");
+    if (!paymentConfig.configured) {
+      setCardError("Manual UPI ID is not configured yet. Please contact support.");
+      return;
+    }
+    if (!isValidAmount) {
+      setCardError(`Enter a whole rupee amount between ₹${minRechargeInr.toLocaleString("en-IN")} and ₹10,000.`);
+      return;
+    }
+    setCheckoutOpen(true);
+  };
 
   const copyUpiId = async () => {
     if (!paymentConfig.upiId) return;
@@ -196,6 +218,7 @@ export function ManualUpiRechargeCard({
       setUtrInput("");
       setScreenshotDataUrl("");
       setScreenshotName("");
+      setCheckoutOpen(false);
       setFormSuccess(`UTR ${parsed.data.request.utr} submitted for ₹${parsed.data.request.amountInr}. Admin approval credits your wallet shortly.`);
       onRequestSubmitted(parsed.data.request);
       onNotify("UPI recharge request submitted for verification.", { type: "success" });
@@ -207,177 +230,252 @@ export function ManualUpiRechargeCard({
   };
 
   return (
-    <div className="wallet-card macos-card recharge-card recharge-studio-card manual-upi-card">
-      <div className="recharge-card-head">
-        <div>
-          <span className="panel-kicker">LeadGlut Secure Checkout · UPI</span>
-          <h3>Pay via UPI &amp; submit 12-digit UTR</h3>
-        </div>
-        <span className="recharge-live-pill">Min ₹{minRechargeInr.toLocaleString("en-IN")} · Manual Verify</span>
-      </div>
-
-      <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
-        {presets.map((preset) => (
-          <button
-            key={preset}
-            type="button"
-            className={
-              topUpAmount === preset
-                ? "recharge-preset-btn macos-control active"
-                : "recharge-preset-btn macos-control"
-            }
-            onClick={() => {
-              onAmountChange(preset);
-              if (formError) setFormError("");
-            }}
-          >
-            ₹{preset.toLocaleString("en-IN")}
-          </button>
-        ))}
-      </div>
-
-      <div className="recharge-currency-field">
-        <span className="recharge-currency-prefix" aria-hidden="true">₹</span>
-        <input
-          aria-label="Exact recharge amount in rupees"
-          className="macos-input"
-          min={minRechargeInr}
-          max={10000}
-          step={1}
-          type="number"
-          value={Number.isFinite(topUpAmount) ? topUpAmount : ""}
-          onChange={(event) => {
-            onAmountChange(Number(event.target.value));
-            if (formError) setFormError("");
-          }}
-        />
-      </div>
-
-      {!paymentConfig.configured ? (
-        <div className="auth-error" role="alert">
-          Manual UPI ID is not configured yet. Please contact support before sending payment.
-        </div>
-      ) : (
-        <div className="manual-upi-pay-box">
-          <div className="manual-upi-brand-row">
-            <Image src="/logo.png" alt="LeadGlut" width={34} height={34} />
-            <div>
-              <strong>LeadGlut Wallet</strong>
-              <small>Secure UPI recharge</small>
-            </div>
+    <>
+      <form
+        className="wallet-card macos-card recharge-card recharge-studio-card"
+        onSubmit={openCheckoutModal}
+        noValidate
+      >
+        <div className="recharge-card-head">
+          <div>
+            <span className="panel-kicker">Wallet Top-Up</span>
+            <h3>Recharge wallet</h3>
           </div>
-          {upiPayUri && (
-            <div className="manual-upi-qr-wrap" aria-label="UPI payment QR code">
-              <QRCodeSVG
-                value={upiPayUri}
-                size={148}
-                level="M"
-                includeMargin
-                bgColor="#ffffff"
-                fgColor="#111815"
-              />
-            </div>
-          )}
-          <div className="manual-upi-pay-details">
-            <span className="manual-upi-step-label">Step 1 · Pay {isValidAmount ? `₹${topUpAmount.toLocaleString("en-IN")}` : "via UPI"}</span>
-            <p className="manual-upi-payee-name">
-              Payee: <strong>{paymentConfig.payeeName}</strong>
-            </p>
-            <div className="manual-upi-id-row">
-              <code>{paymentConfig.upiId}</code>
-              <button
-                type="button"
-                className="text-button macos-control"
-                onClick={() => void copyUpiId()}
-              >
-                {copiedUpi ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy UPI ID</>}
-              </button>
-            </div>
-            {upiPayUri && (
-              <a
-                href={upiPayUri}
-                className="primary-button macos-control manual-upi-deeplink-btn"
-              >
-                Pay ₹{topUpAmount.toLocaleString("en-IN")} in UPI App <ExternalLink size={14} />
-              </a>
-            )}
-            <small className="recharge-summary-meta">
-              Scan with PhonePe, GPay, Paytm, or BHIM, then enter your 12-digit UTR below.
-            </small>
-          </div>
+          <span className="recharge-live-pill">Min ₹{minRechargeInr.toLocaleString("en-IN")} · LeadGlut UPI</span>
         </div>
-      )}
 
-      <form className="manual-upi-form" onSubmit={handleSubmit} noValidate>
-        <span className="manual-upi-step-label">Step 2 · Submit 12-digit UTR / Reference Number</span>
-        <div className="manual-upi-form-grid">
-          <label>
-            12-digit UTR / Ref No.
+        <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
+          {presets.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              className={
+                topUpAmount === preset
+                  ? "recharge-preset-btn macos-control active"
+                  : "recharge-preset-btn macos-control"
+              }
+              onClick={() => {
+                onAmountChange(preset);
+                if (cardError) setCardError("");
+                if (formSuccess) setFormSuccess("");
+              }}
+            >
+              ₹{preset.toLocaleString("en-IN")}
+            </button>
+          ))}
+        </div>
+
+        <div className="recharge-input-bar">
+          <label className="recharge-currency-field" aria-label="Recharge amount in rupees">
+            <span className="recharge-currency-prefix" aria-hidden="true">₹</span>
             <input
-              className="macos-input"
-              type="text"
-              inputMode="numeric"
-              maxLength={12}
-              autoComplete="off"
-              placeholder="e.g. 412345678901"
-              value={utrInput}
+              className={cardError ? "macos-input input-invalid" : "macos-input"}
+              min={minRechargeInr}
+              max={10000}
+              step={1}
+              type="number"
+              value={Number.isFinite(topUpAmount) ? topUpAmount : ""}
               onChange={(event) => {
-                setUtrInput(event.target.value);
-                if (formError) setFormError("");
+                onAmountChange(Number(event.target.value));
+                if (cardError) setCardError("");
                 if (formSuccess) setFormSuccess("");
               }}
             />
           </label>
-          <label className="manual-upi-upload-field">
-            Payment screenshot (optional)
-            <span className="manual-upi-upload-trigger macos-control">
-              <ImagePlus size={14} />
-              <span>{screenshotName || "Attach PNG / JPG / WebP (max 700 KB)"}</span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                onChange={(event) => void handleScreenshotPick(event)}
-              />
-            </span>
-          </label>
+          <button
+            className="primary-button macos-control recharge-submit-btn"
+            disabled={!paymentConfig.configured}
+            type="submit"
+          >
+            Add money <span>→</span>
+          </button>
         </div>
 
-        {screenshotDataUrl && (
-          <div className="manual-upi-screenshot-preview">
-            <img src={screenshotDataUrl} alt="Uploaded UPI payment receipt preview" width={64} height={64} />
-            <div>
-              <strong>{screenshotName || "Payment receipt attached"}</strong>
-              <small>Will be scanned &amp; stored privately for admin review.</small>
-            </div>
-            <button
-              type="button"
-              className="text-button macos-control"
-              onClick={() => {
-                setScreenshotDataUrl("");
-                setScreenshotName("");
-              }}
-            >
-              <X size={13} /> Remove
-            </button>
-          </div>
-        )}
-
-        {formError && <p className="field-error-text" role="alert">{formError}</p>}
+        {cardError && <p className="field-error-text" role="alert">{cardError}</p>}
         {formSuccess && (
           <p className="phone-otp-success" role="status">
             <ShieldCheck size={14} /> {formSuccess}
           </p>
         )}
-
-        <button
-          type="submit"
-          className="primary-button macos-control recharge-submit-btn"
-          disabled={submitting || !paymentConfig.configured}
-        >
-          {submitting ? "Submitting UTR…" : "Submit UTR for Verification"} <span aria-hidden="true">→</span>
-        </button>
+        <small className="recharge-summary-meta">
+          {isValidAmount
+            ? `Unlocks up to ${topUpAmount.toLocaleString("en-IN")} qualified lead${topUpAmount === 1 ? "" : "s"} · Opens LeadGlut UPI QR checkout`
+            : `Enter ₹${minRechargeInr.toLocaleString("en-IN")} to ₹10,000 for LeadGlut UPI checkout.`}
+        </small>
       </form>
-    </div>
+
+      {checkoutOpen && (
+        <div
+          className="modal-backdrop rzp-upi-backdrop"
+          onClick={() => {
+            if (!submitting) setCheckoutOpen(false);
+          }}
+        >
+          <div
+            className="rzp-upi-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rzp-upi-modal-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="rzp-upi-header">
+              <div className="rzp-upi-brand">
+                <Image src="/logo.png" alt="LeadGlut" width={38} height={38} />
+                <div>
+                  <strong id="rzp-upi-modal-title">LeadGlut</strong>
+                  <span>Trusted Business · UPI Checkout</span>
+                </div>
+              </div>
+              <div className="rzp-upi-header-right">
+                <div className="rzp-upi-amount-badge">
+                  <small>Total payable</small>
+                  <strong>₹{isValidAmount ? topUpAmount.toLocaleString("en-IN") : "0"}</strong>
+                </div>
+                <button
+                  type="button"
+                  className="rzp-upi-close"
+                  aria-label="Close UPI checkout"
+                  disabled={submitting}
+                  onClick={() => setCheckoutOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+
+            <form className="rzp-upi-body" onSubmit={handleSubmit} noValidate>
+              {!paymentConfig.configured ? (
+                <div className="auth-error" role="alert">
+                  Manual UPI ID is not configured yet. Please contact support before sending payment.
+                </div>
+              ) : (
+                <div className="rzp-upi-split">
+                  <div className="rzp-upi-qr-panel">
+                    <span className="manual-upi-step-label">Step 1 · Scan QR or open UPI app</span>
+                    {upiPayUri && (
+                      <div className="manual-upi-qr-wrap" aria-label="UPI payment QR code">
+                        <QRCodeSVG
+                          value={upiPayUri}
+                          size={152}
+                          level="M"
+                          includeMargin
+                          bgColor="#ffffff"
+                          fgColor="#111815"
+                        />
+                      </div>
+                    )}
+                    <p className="manual-upi-payee-name">
+                      Payee: <strong>{paymentConfig.payeeName}</strong>
+                    </p>
+                    <div className="manual-upi-id-row">
+                      <code>{paymentConfig.upiId}</code>
+                      <button
+                        type="button"
+                        className="text-button macos-control"
+                        onClick={() => void copyUpiId()}
+                      >
+                        {copiedUpi ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}
+                      </button>
+                    </div>
+                    {upiPayUri && (
+                      <a
+                        href={upiPayUri}
+                        className="primary-button macos-control manual-upi-deeplink-btn"
+                      >
+                        Pay ₹{topUpAmount.toLocaleString("en-IN")} in UPI App <ExternalLink size={14} />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="rzp-upi-form-panel">
+                    <span className="manual-upi-step-label">Step 2 · Verify 12-digit UTR</span>
+                    <p className="rzp-upi-helper">
+                      After paying via PhonePe, GPay, Paytm, or BHIM, enter the 12-digit UTR number below. Duplicate UTRs are blocked automatically.
+                    </p>
+                    <label>
+                      12-digit UTR / Reference Number
+                      <input
+                        className="macos-input"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={12}
+                        autoComplete="off"
+                        placeholder="e.g. 412345678901"
+                        value={utrInput}
+                        onChange={(event) => {
+                          setUtrInput(event.target.value.replace(/\D+/g, "").slice(0, 12));
+                          if (formError) setFormError("");
+                        }}
+                      />
+                    </label>
+                    <label className="manual-upi-upload-field">
+                      Payment receipt screenshot (optional)
+                      <span className="manual-upi-upload-trigger macos-control">
+                        <ImagePlus size={14} />
+                        <span>{screenshotName || "Attach PNG / JPG / WebP (max 700 KB)"}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          onChange={(event) => void handleScreenshotPick(event)}
+                        />
+                      </span>
+                    </label>
+
+                    {screenshotDataUrl && (
+                      <div className="manual-upi-screenshot-preview">
+                        <img src={screenshotDataUrl} alt="Uploaded UPI payment receipt preview" width={56} height={56} />
+                        <div>
+                          <strong>{screenshotName || "Payment receipt attached"}</strong>
+                          <small>Scanned &amp; stored privately for admin review.</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="text-button macos-control"
+                          onClick={() => {
+                            setScreenshotDataUrl("");
+                            setScreenshotName("");
+                          }}
+                        >
+                          <X size={13} /> Remove
+                        </button>
+                      </div>
+                    )}
+
+                    {formError && <p className="field-error-text" role="alert">{formError}</p>}
+                  </div>
+                </div>
+              )}
+
+              <div className="rzp-upi-footer">
+                <span className="rzp-upi-secure-note">
+                  <Lock size={12} aria-hidden="true" /> Secured by LeadGlut · 12-digit UTR &amp; duplicate guard
+                </span>
+                <div className="rzp-upi-footer-actions">
+                  <button
+                    type="button"
+                    className="text-button macos-control"
+                    disabled={submitting}
+                    onClick={() => setCheckoutOpen(false)}
+                  >
+                    Change amount
+                  </button>
+                  <button
+                    type="submit"
+                    className="primary-button macos-control recharge-submit-btn"
+                    disabled={submitting || !paymentConfig.configured}
+                  >
+                    {submitting
+                      ? "Submitting UTR…"
+                      : `Verify & Add ₹${isValidAmount ? topUpAmount.toLocaleString("en-IN") : ""}`}
+                    {!submitting && <span aria-hidden="true"> →</span>}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

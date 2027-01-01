@@ -294,9 +294,10 @@ test("Zoho SMTP mailer fails cleanly when unconfigured and formats branded 6-dig
   assert.equal(tpl.subject, "Your LeadGlut verification code: 482913");
   assert.match(tpl.text, /482913/);
   assert.match(tpl.text, /Valid for 10 minutes/);
-  assert.match(tpl.html, /white-space:nowrap;word-break:keep-all/);
-  assert.equal((tpl.html.match(/display:inline-block;width:0\.72em/g) || []).length, 6);
-  assert.match(tpl.html, /aria-label="482913"/);
+  assert.match(tpl.html, /<table role="presentation"/);
+  assert.match(tpl.html, /white-space:nowrap;word-break:keep-all;overflow-wrap:normal/);
+  assert.match(tpl.html, /aria-label="482913">482913<\/td>/);
+  assert.equal((tpl.html.match(/display:inline-block;width:0\.72em/g) || []).length, 0);
   assert.match(tpl.html, /Never share this code/);
 
   let captured = null;
@@ -507,6 +508,7 @@ test("Email OTP send & verify routes reject unauthenticated calls (401), fail cl
     emailVerified: false,
   });
   let firebaseEmailVerified = false;
+  let customClaims = { plan: "starter" };
   const auth = {
     async verifyIdToken(token) {
       if (token === "tok-verify") {
@@ -519,7 +521,14 @@ test("Email OTP send & verify routes reject unauthenticated calls (401), fail cl
       throw new Error("Unauthorized");
     },
     async getUser(uid) {
-      return { uid, disabled: false, emailVerified: firebaseEmailVerified };
+      return {
+        uid,
+        disabled: false,
+        email: firebaseEmail,
+        emailVerified: firebaseEmailVerified,
+        displayName: "Verify Me",
+        customClaims,
+      };
     },
     async updateUser(_uid, props) {
       if (typeof props?.email === "string") {
@@ -528,7 +537,16 @@ test("Email OTP send & verify routes reject unauthenticated calls (401), fail cl
       if (typeof props?.emailVerified === "boolean") {
         firebaseEmailVerified = props.emailVerified;
       }
-      return { uid: "u-route-otp", email: firebaseEmail, emailVerified: firebaseEmailVerified };
+      return {
+        uid: "u-route-otp",
+        email: firebaseEmail,
+        emailVerified: firebaseEmailVerified,
+        displayName: "Verify Me",
+        customClaims,
+      };
+    },
+    async setCustomUserClaims(_uid, claims) {
+      customClaims = claims;
     },
   };
   let firebaseEmail = "verifyme@example.com";
@@ -642,6 +660,10 @@ test("Email OTP send & verify routes reject unauthenticated calls (401), fail cl
     assert.equal(firebaseEmail, "verifyme@example.com");
     assert.equal(db.read("users/u-route-otp").emailVerified, true);
     assert.equal(db.read("users/u-route-otp").email, "verifyme@example.com");
+    assert.equal(db.read("users/u-route-otp").displayName, "Verify Me");
+    assert.equal(db.read("users/u-route-otp").lastVerifiedAuthMethod, "email_otp");
+    assert.equal(customClaims.plan, "starter");
+    assert.ok(typeof customClaims.emailOtpVerifiedAt === "string");
 
     // The verified account's existing Firebase token remains valid for authenticated dashboard APIs.
     const phoneStartRoute = harness.loadModule("app/api/verify/phone/start/route.ts");
@@ -767,6 +789,17 @@ test("personal-number phone login OTP sends, enforces attempts, issues a Firebas
     if (prevWorkerKey === undefined) delete process.env.WHATSAPP_SERVER_API_KEY;
     else process.env.WHATSAPP_SERVER_API_KEY = prevWorkerKey;
   }
+});
+
+test("Home auth modal exposes mobile number OTP login through personal-number SMS endpoints", () => {
+  const homeSource = fs.readFileSync(
+    path.join(PROJECT_ROOT, "components", "pages", "HomeClient.tsx"),
+    "utf8",
+  );
+  assert.match(homeSource, /Sign in with Mobile OTP/);
+  assert.match(homeSource, /\/api\/auth\/phone\/login\/send/);
+  assert.match(homeSource, /\/api\/auth\/phone\/login\/verify/);
+  assert.match(homeSource, /signInWithCustomToken/);
 });
 
 test("Dashboard email settings follow profile hydration and phone verification refreshes an expired token once", () => {

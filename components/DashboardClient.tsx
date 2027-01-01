@@ -6421,7 +6421,7 @@ export default function DashboardClient({
       setPhonePopupLoginOtpSent(true);
       setPhonePopupLoginOtpSentTo(targetPhoneE164);
       setPhonePopupLoginChallengePhone(targetPhoneE164);
-      setPhonePopupLoginCooldown(30);
+      setPhonePopupLoginCooldown(60);
       setPhonePopupLoginMessage(
         `If a LeadGlut account is linked to this number, a 6-digit OTP will arrive by SMS at ${formatPhoneForDisplay(targetPhoneE164)}.`,
       );
@@ -10210,7 +10210,7 @@ export default function DashboardClient({
                               <h3>Recharge wallet</h3>
                             </div>
                             <span className="recharge-live-pill">
-                              `Min ₹${minRechargeInr.toLocaleString("en-IN")} · Razorpay Live`
+                              {`Min ₹${minRechargeInr.toLocaleString("en-IN")} · Razorpay Live`}
                             </span>
                           </div>
                           <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
@@ -12785,7 +12785,7 @@ export default function DashboardClient({
                       <p className="phone-popup-subtitle">
                         {phoneVerificationCode
                           ? `Send the displayed code from ${formatPhoneForDisplay(phoneInput)} to LeadGlut on WhatsApp.`
-                          : "Get a one-time WhatsApp code for your +91 number to unlock wallet recharges and qualify for the ₹10 first-recharge bonus, or skip for later."}
+                          : "Verify your +91 number (optional) to qualify for the one-time ₹10 bonus on your first ₹100+ recharge, or skip anytime."}
                       </p>
 
                       {renderPhoneVerificationFlow("modal")}

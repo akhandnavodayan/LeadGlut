@@ -327,7 +327,7 @@ export function ReferralWalletCard({
             </div>
             <p>
               Share your code — both you and your friend receive ₹{referral.rewardRupees} bonus
-              credit on their first Razorpay recharge.
+              credit once they complete their first ₹100+ wallet recharge.
             </p>
           </div>
         </div>

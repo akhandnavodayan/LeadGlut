@@ -2014,7 +2014,8 @@ input[type=radio]{
   gap:8px;
   margin:0;
 }
-.dashboard-page .phone-input-field{
+.dashboard-page .phone-input-field,
+.auth-modal .phone-input-field{
   flex:1 1 200px;
   min-width:0;
   display:flex;
@@ -2026,12 +2027,14 @@ input[type=radio]{
   overflow:hidden;
   transition:border-color .16s ease,box-shadow .16s ease,background .16s ease;
 }
-.dashboard-page .phone-input-field:focus-within{
+.dashboard-page .phone-input-field:focus-within,
+.auth-modal .phone-input-field:focus-within{
   border-color:rgba(76,122,79,.46);
   background:rgba(255,255,255,.96);
   box-shadow:0 0 0 3px rgba(145,198,118,.18),0 4px 14px rgba(24,40,30,.06);
 }
-.dashboard-page .phone-prefix-chip{
+.dashboard-page .phone-prefix-chip,
+.auth-modal .phone-prefix-chip{
   padding:0 10px 0 12px;
   border-right:1px solid rgba(31,46,37,.08);
   color:#384c3e;
@@ -2042,11 +2045,13 @@ input[type=radio]{
   user-select:none;
 }
 .dashboard-page.macos-window .phone-input-field .phone-number-input,
-.dashboard-page .phone-input-field .phone-number-input{
+.dashboard-page .phone-input-field .phone-number-input,
+.auth-modal .phone-input-field .phone-number-input{
   flex:1 1 auto;
   width:100%;
   min-width:0;
   min-height:42px;
+  margin:0!important;
   padding:10px 12px;
   border:0!important;
   border-radius:0!important;
@@ -2097,12 +2102,14 @@ input[type=radio]{
   font-size:11px;
   line-height:1.4;
 }
-.dashboard-page .phone-otp-meta{
+.dashboard-page .phone-otp-meta,
+.auth-modal .phone-otp-meta{
   display:flex;
   align-items:center;
+  justify-content:center;
   flex-wrap:wrap;
-  gap:8px;
-  margin-top:2px;
+  gap:10px;
+  margin-top:4px;
 }
 .dashboard-page .phone-link-action{
   padding:2px 0;
@@ -8311,10 +8318,198 @@ summary:focus-visible,
   width: min(100%, 640px);
 }
 
+.rzp-upi-backdrop {
+  z-index: 95;
+  padding: 16px;
+}
+
+.rzp-upi-modal {
+  width: min(100%, 640px);
+  max-height: 92vh;
+  overflow: auto;
+  border-radius: 18px;
+  background: #ffffff;
+  color: #17211d;
+  border: 1px solid rgba(23, 33, 29, 0.14);
+  box-shadow: 0 28px 72px rgba(9, 17, 13, 0.34);
+  animation: fade-up 0.18s ease-out;
+}
+
+.rzp-upi-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px;
+  background: linear-gradient(135deg, #102019 0%, #193126 100%);
+  color: #f8fafc;
+}
+
+.rzp-upi-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rzp-upi-brand img {
+  flex: 0 0 auto;
+  border-radius: 10px;
+  background: #0d1612;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.rzp-upi-brand > div {
+  display: grid;
+  gap: 2px;
+}
+
+.rzp-upi-brand strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.rzp-upi-brand span {
+  font-size: 11.5px;
+  color: #a7d7b8;
+}
+
+.rzp-upi-header-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.rzp-upi-amount-badge {
+  display: grid;
+  justify-items: end;
+  gap: 1px;
+}
+
+.rzp-upi-amount-badge small {
+  font-size: 10.5px;
+  color: #cbd5e1;
+}
+
+.rzp-upi-amount-badge strong {
+  font-size: 20px;
+  font-weight: 800;
+  color: #bbef75;
+}
+
+.rzp-upi-close {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.rzp-upi-body {
+  display: grid;
+  gap: 16px;
+  padding: 20px 22px;
+}
+
+.rzp-upi-split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.rzp-upi-qr-panel {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(23, 33, 29, 0.1);
+  background: rgba(246, 249, 246, 0.9);
+  text-align: center;
+}
+
+.rzp-upi-qr-panel .manual-upi-id-row {
+  justify-content: center;
+}
+
+.rzp-upi-qr-panel .manual-upi-deeplink-btn {
+  width: 100%;
+}
+
+.rzp-upi-form-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.rzp-upi-form-panel label {
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.rzp-upi-helper {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.rzp-upi-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(23, 33, 29, 0.1);
+}
+
+.rzp-upi-secure-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.rzp-upi-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
 @media (max-width: 720px) {
-  .manual-upi-form-grid {
+  .manual-upi-form-grid,
+  .rzp-upi-split {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+[data-theme="dark"] .rzp-upi-modal {
+  background: #131d18;
+  color: #f1f5f9;
+  border-color: rgba(226, 239, 233, 0.16);
+}
+
+[data-theme="dark"] .rzp-upi-qr-panel {
+  background: #16221c;
+  border-color: rgba(226, 239, 233, 0.14);
+}
+
+[data-theme="dark"] .rzp-upi-footer {
+  border-top-color: rgba(226, 239, 233, 0.14);
 }
 
 [data-theme="dark"] .manual-upi-pay-box,
@@ -9818,15 +10013,21 @@ summary:focus-visible,
 }
 
 [data-theme="dark"] .dashboard-page .phone-input-field,
-[data-theme="dark"] .dashboard-page.macos-window .phone-verify-modal .phone-input-field {
+[data-theme="dark"] .dashboard-page.macos-window .phone-verify-modal .phone-input-field,
+[data-theme="dark"] .auth-modal .phone-input-field {
   background: #131f1b !important;
   border: 1px solid rgba(226, 239, 233, 0.16) !important;
   box-shadow: none !important;
 }
 
-[data-theme="dark"] .dashboard-page .phone-prefix-chip {
+[data-theme="dark"] .dashboard-page .phone-prefix-chip,
+[data-theme="dark"] .auth-modal .phone-prefix-chip {
   border-right-color: rgba(226, 239, 233, 0.14) !important;
   color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .auth-modal .phone-input-field .phone-number-input {
+  color: #f1f5f9 !important;
 }
 
 [data-theme="dark"] .dashboard-page .insufficient-balance-banner.macos-card {

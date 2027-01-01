@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { adminServices } from "../../../../../../lib/firebase-admin";
-import { resolveApiError } from "../../../../../../lib/api-errors";
+import { isFirestoreQuotaOpen, resolveApiError, runFirestoreWithGuard } from "../../../../../../lib/api-errors";
+import { canonicalEmail } from "../../../../../../lib/email-identity";
 import { enforceRateLimit, extractClientIp } from "../../../../../../lib/rate-limit";
 import { normalizePhoneToE164 } from "../../../../../../lib/phone-identity";
+import { syncWalletAccountToMongo } from "../../../../../../lib/wallet-mongo";
 import { withApiRoute } from "../../../../../../lib/api-route";
 import { parseJsonWithSchema, PhoneLoginOtpVerifySchema } from "../../../../../../lib/validation-schemas";
 import {
@@ -112,6 +114,25 @@ async function handlePost(request: NextRequest) {
     const user = await auth.getUser(result.uid);
     if (!user.email || normalizePhoneToE164(user.phoneNumber) !== phoneE164) {
       return NextResponse.json({ error: "This number is not linked to an eligible LeadGlut account." }, { status: 403 });
+    }
+    const cleanEmail = user.email.trim().toLowerCase();
+    const canonEmail = canonicalEmail(cleanEmail);
+    const loginSync = {
+      uid: user.uid,
+      email: cleanEmail,
+      ...(canonEmail ? { canonicalEmail: canonEmail } : {}),
+      emailVerified: user.emailVerified === true,
+      phoneE164,
+      phoneVerified: true,
+      lastLoginAt: now,
+      updatedAt: now,
+    };
+    await syncWalletAccountToMongo(user.uid, loginSync, now).catch(() => false);
+    if (!isFirestoreQuotaOpen()) {
+      await runFirestoreWithGuard(
+        () => db.collection("users").doc(user.uid).set(loginSync, { merge: true }),
+        2500,
+      ).catch(() => undefined);
     }
     const customToken = await auth.createCustomToken(user.uid);
     return NextResponse.json({ customToken }, { headers: { "Cache-Control": "no-store" } });
