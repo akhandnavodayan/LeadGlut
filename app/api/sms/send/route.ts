@@ -34,6 +34,7 @@ import { getOrLoadCached, invalidateCachePrefix } from "../../../../lib/ttl-cach
 import { acquireUserChannelSlot } from "../../../../lib/user-concurrency";
 import { withApiRoute } from "../../../../lib/api-route";
 import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
+import { isRetryableTransientFailure, retryIdempotent } from "../../../../lib/retry";
 
 export const runtime = "nodejs";
 
@@ -188,21 +189,33 @@ async function dispatchSingleSmsLead(params: {
     const { url, apiKey } = smsWorkerService();
     let workerRes: Response;
     try {
-      workerRes = await traceFetch(`${url}/api/google-messages/send`, {
+      workerRes = await retryIdempotent({
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          userId,
-          leadId,
-          to: recipient,
-          message: text,
-          idempotencyKey: resolvedKey,
-        }),
-        signal: AbortSignal.timeout(15_000),
-        cache: "no-store",
+        idempotencyKey: resolvedKey,
+        maxAttempts: 2,
+        baseMs: 250,
+        maxDelayMs: 500,
+        jitterRatio: 0,
+        shouldRetry: (error) =>
+          !(error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) &&
+          isRetryableTransientFailure(error),
+        fn: () =>
+          traceFetch(`${url}/api/google-messages/send`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-api-key": apiKey,
+            },
+            body: JSON.stringify({
+              userId,
+              leadId,
+              to: recipient,
+              message: text,
+              idempotencyKey: resolvedKey,
+            }),
+            signal: AbortSignal.timeout(15_000),
+            cache: "no-store",
+          }),
       });
     } catch {
       throw new ClientIntegrationError(

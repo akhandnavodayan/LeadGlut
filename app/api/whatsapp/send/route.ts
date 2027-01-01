@@ -24,6 +24,7 @@ import { acquireUserChannelSlot } from "../../../../lib/user-concurrency";
 import { withApiRoute } from "../../../../lib/api-route";
 import { GenericObjectBodySchema, parseJsonWithSchema } from "../../../../lib/validation-schemas";
 import { traceFetch } from "../../../../lib/telemetry";
+import { isRetryableTransientFailure, retryIdempotent } from "../../../../lib/retry";
 
 type WorkerWhatsAppResponse = {
   jobId?: string;
@@ -57,18 +58,35 @@ function whatsappService() {
   return { url, apiKey };
 }
 
-async function serviceRequest(url: string, apiKey: string, init: RequestInit) {
+async function serviceRequest(
+  url: string,
+  apiKey: string,
+  init: RequestInit,
+  idempotencyKey?: string,
+) {
   let response: Response;
   try {
-    response = await traceFetch(url, {
-      ...init,
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        ...init.headers,
-      },
-      signal: AbortSignal.timeout(10000),
-      cache: "no-store",
+    response = await retryIdempotent({
+      method: init.method || "GET",
+      idempotencyKey,
+      maxAttempts: idempotencyKey ? 2 : 1,
+      baseMs: 250,
+      maxDelayMs: 500,
+      jitterRatio: 0,
+      shouldRetry: (error) =>
+        !(error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) &&
+        isRetryableTransientFailure(error),
+      fn: () =>
+        traceFetch(url, {
+          ...init,
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": apiKey,
+            ...init.headers,
+          },
+          signal: AbortSignal.timeout(10000),
+          cache: "no-store",
+        }),
     });
   } catch {
     const unavailable = new Error("WhatsApp worker is temporarily unavailable. The message was not queued.");
@@ -102,16 +120,21 @@ async function enqueueWhatsAppLead(params: {
   reply?: boolean;
 }): Promise<WorkerWhatsAppResponse> {
   const { db, userId, url, apiKey, leadId, message, idempotencyKey, reply = false } = params;
-  const result = await serviceRequest(`${url}/api/whatsapp/send`, apiKey, {
-    method: "POST",
-    body: JSON.stringify({
-      userId,
-      leadId,
-      message,
-      idempotencyKey,
-      ...(reply ? { reply: true } : {}),
-    }),
-  });
+  const result = await serviceRequest(
+    `${url}/api/whatsapp/send`,
+    apiKey,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        userId,
+        leadId,
+        message,
+        idempotencyKey,
+        ...(reply ? { reply: true } : {}),
+      }),
+    },
+    idempotencyKey,
+  );
   await recordOutreachEvent(db, {
     uid: userId,
     leadId,

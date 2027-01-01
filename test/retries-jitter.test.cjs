@@ -132,6 +132,29 @@ test("retryIdempotent retries transient GET/idempotent failures, stops at maxAtt
   assert.equal(isRetryableTransientFailure({ code: "ECONNRESET" }), true);
 });
 
+test("retryIdempotent safely retries worker POST transport failures when an idempotency key is present", async () => {
+  let calls = 0;
+  const result = await retryIdempotent({
+    method: "POST",
+    idempotencyKey: "wa-lead-123",
+    maxAttempts: 2,
+    jitterRatio: 0,
+    sleep: async () => {},
+    fn: async () => {
+      calls += 1;
+      if (calls === 1) {
+        const error = new TypeError("fetch failed");
+        error.cause = { code: "ECONNRESET" };
+        throw error;
+      }
+      return "queued";
+    },
+  });
+
+  assert.equal(result, "queued");
+  assert.equal(calls, 2);
+});
+
 test("background queues and status reads wire computeBackoffWithJitter and retryIdempotent", () => {
   const files = [
     "../workers/discovery-queue.mjs",
@@ -145,4 +168,12 @@ test("background queues and status reads wire computeBackoffWithJitter and retry
   }
   const waApi = fs.readFileSync(path.join(__dirname, "../lib/whatsapp-api.ts"), "utf8");
   assert.match(waApi, /retryIdempotent/);
+  for (const rel of [
+    "../app/api/whatsapp/send/route.ts",
+    "../app/api/sms/send/route.ts",
+  ]) {
+    const route = fs.readFileSync(path.join(__dirname, rel), "utf8");
+    assert.match(route, /retryIdempotent/);
+    assert.match(route, /idempotencyKey/);
+  }
 });
