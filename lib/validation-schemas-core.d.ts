@@ -23,6 +23,12 @@ export declare const SendMailSchema: z.ZodType<{
   type: "reset" | "verify";
   _hp?: string;
 }>;
+export declare const EmailOtpSendSchema: z.ZodType<{
+  _hp?: string;
+}>;
+export declare const EmailOtpVerifySchema: z.ZodType<{
+  code: string;
+}>;
 export declare const CredentialsActionSchema: z.ZodType<{
   action: "change_password" | "change_email";
   newPassword?: string;

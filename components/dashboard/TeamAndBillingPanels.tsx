@@ -422,6 +422,7 @@ export function WorkspacePlansCard({
   onNotify,
   onPlanChange,
   manualUpiEnabled = false,
+  onJumpToManualUpi,
 }: {
   getToken: () => Promise<string | null>;
   onCheckoutOrder: (order: {
@@ -441,6 +442,7 @@ export function WorkspacePlansCard({
     expiresAt: string | null;
   }) => void;
   manualUpiEnabled?: boolean;
+  onJumpToManualUpi?: () => void;
 }) {
   const [plans, setPlans] = useState<PlanViewItem[]>([]);
   const [activePlanId, setActivePlanId] = useState("payg");
@@ -709,37 +711,39 @@ export function WorkspacePlansCard({
           </button>
         </div>
       </div>
-      <div className="plans-mode-bar">
-        <div className="plans-mode-toggle" role="group" aria-label="Subscription billing mode">
-          <button
-            type="button"
-            className={billingMode === "autopay" ? "plans-mode-btn active" : "plans-mode-btn"}
-            onClick={() => {
-              setBillingMode("autopay");
-              setPlanError("");
-              setAutopayUnavailable(false);
-            }}
-          >
-            <Repeat size={13} /> Autopay (Auto-Renew Monthly)
-          </button>
-          <button
-            type="button"
-            className={billingMode === "one_time" ? "plans-mode-btn active" : "plans-mode-btn"}
-            onClick={() => {
-              setBillingMode("one_time");
-              setPlanError("");
-              setAutopayUnavailable(false);
-            }}
-          >
-            One-Time (30 Days)
-          </button>
+      {!manualUpiEnabled && (
+        <div className="plans-mode-bar">
+          <div className="plans-mode-toggle" role="group" aria-label="Subscription billing mode">
+            <button
+              type="button"
+              className={billingMode === "autopay" ? "plans-mode-btn active" : "plans-mode-btn"}
+              onClick={() => {
+                setBillingMode("autopay");
+                setPlanError("");
+                setAutopayUnavailable(false);
+              }}
+            >
+              <Repeat size={13} /> Autopay (Auto-Renew Monthly)
+            </button>
+            <button
+              type="button"
+              className={billingMode === "one_time" ? "plans-mode-btn active" : "plans-mode-btn"}
+              onClick={() => {
+                setBillingMode("one_time");
+                setPlanError("");
+                setAutopayUnavailable(false);
+              }}
+            >
+              One-Time (30 Days)
+            </button>
+          </div>
+          <span className="plans-mode-hint">
+            {billingMode === "autopay"
+              ? "Auto-renews every month via UPI Autopay / Card mandate · Cancel anytime"
+              : "Single 30-day pass · No recurring mandate"}
+          </span>
         </div>
-        <span className="plans-mode-hint">
-          {billingMode === "autopay"
-            ? "Auto-renews every month via UPI Autopay / Card mandate · Cancel anytime"
-            : "Single 30-day pass · No recurring mandate"}
-        </span>
-      </div>
+      )}
       {(autopayEnabled || autopayStatus === "cancel_scheduled" || autopayStatus === "halted" || autopayStatus === "pending") && (
         <div className="plans-autopay-banner">
           <div>
@@ -792,11 +796,20 @@ export function WorkspacePlansCard({
       {manualUpiEnabled && (
         <div className="plans-autopay-banner" role="status">
           <div>
-            <strong>Manual UPI mode is active</strong>
+            <strong>Autopay is temporarily paused</strong>
             <small>
-              Online Razorpay plan checkout is temporarily paused. Use the PhonePe / UPI form above to recharge your wallet.
+              Autopay is temporarily paused — recharge your wallet via PhonePe/UPI to continue.
             </small>
           </div>
+          {onJumpToManualUpi && (
+            <button
+              type="button"
+              className="primary-button macos-control"
+              onClick={onJumpToManualUpi}
+            >
+              Recharge via UPI →
+            </button>
+          )}
         </div>
       )}
       {plans.length > 0 && (
@@ -824,6 +837,7 @@ export function WorkspacePlansCard({
                     <li key={i}>{f}</li>
                   ))}
                 </ul>
+                {(!manualUpiEnabled || isCurrent || plan.priceInr === 0) && (
                 <button
                   type="button"
                   className={
@@ -833,17 +847,14 @@ export function WorkspacePlansCard({
                   }
                   disabled={
                     busyId !== null ||
-                    (isCurrent && !canSwitchToAutopay) ||
-                    (manualUpiEnabled && plan.priceInr > 0)
+                    (isCurrent && (!canSwitchToAutopay || manualUpiEnabled))
                   }
                   onClick={() => void handlePlanSelect(plan)}
                 >
-                  {isCurrent && !canSwitchToAutopay ? (
+                  {isCurrent && (!canSwitchToAutopay || manualUpiEnabled) ? (
                     <>
                       <Check size={14} /> {autopayEnabled ? "Active · Autopay" : "Current Plan"}
                     </>
-                  ) : manualUpiEnabled && plan.priceInr > 0 ? (
-                    "Paused in UPI Mode"
                   ) : busyId === plan.id ? (
                     "Preparing…"
                   ) : plan.priceInr === 0 ? (
@@ -862,6 +873,7 @@ export function WorkspacePlansCard({
                     </>
                   )}
                 </button>
+                )}
               </div>
             );
           })}

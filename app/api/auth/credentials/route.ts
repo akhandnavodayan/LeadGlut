@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import nodemailer from "nodemailer";
 import { invalidateUserAccessCache, requireUser } from "../../../../lib/api-auth";
 import { resolveApiError } from "../../../../lib/api-errors";
 import { canonicalEmail } from "../../../../lib/email-identity";
+import {
+  issueEmailOtpChallenge,
+  rollbackUnsentEmailOtpChallenge,
+} from "../../../../lib/email-otp-store";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { buildBrandedEmailOtpTemplate, resolveSmtpConfig, sendSmtpMail } from "../../../../lib/mailer";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { enforceCompositeRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import { logger } from "../../../../lib/structured-logger";
 import { recordAuditEvent } from "../../../../lib/audit-log";
 import { runWithTimeout } from "../../../../lib/timeout";
-import { escapeHtml, safeHttpUrl } from "../../../../lib/html-escape";
 import {
   createTwoFactorCookieValue,
   isRecentAuthTime,
@@ -27,44 +30,28 @@ import { CredentialsActionSchema, parseJsonWithSchema } from "../../../../lib/va
 
 export const runtime = "nodejs";
 
-async function sendVerificationEmailBestEffort(auth: ReturnType<typeof adminServices>["auth"], newEmail: string) {
-  const smtpPassword = process.env.ZOHO_APP_PASSWORD?.trim();
-  if (!smtpPassword) return false;
-  const sender = process.env.AUTH_EMAIL_FROM || process.env.ZOHO_SMTP_USER || "contact@webglut.in";
+async function sendVerificationEmailBestEffort(
+  db: ReturnType<typeof adminServices>["db"],
+  uid: string,
+  newEmail: string,
+) {
+  if (!resolveSmtpConfig().configured) return false;
+  let challengeId = "";
   try {
-    const verifyLink = await runWithTimeout(
-      () => auth.generateEmailVerificationLink(newEmail),
-      8_000,
-      "Verification link generation timed out.",
-    );
-    const safeLink = escapeHtml(safeHttpUrl(verifyLink, { fallback: (process.env.APP_URL || "https://leadglut.in").replace(/\/+$/, "") }));
-    const transporter = nodemailer.createTransport({
-      host: "smtp.zoho.in",
-      port: 465,
-      secure: true,
-      auth: { user: process.env.ZOHO_SMTP_USER || sender, pass: smtpPassword },
-      connectionTimeout: 10_000,
-      greetingTimeout: 10_000,
-      socketTimeout: 15_000,
+    const challenge = await issueEmailOtpChallenge({ db, uid, email: newEmail });
+    challengeId = challenge.challengeId;
+    const tpl = buildBrandedEmailOtpTemplate({ otp: challenge.otp, expiresMinutes: 10 });
+    await sendSmtpMail({
+      to: newEmail,
+      subject: tpl.subject,
+      text: tpl.text,
+      html: tpl.html,
     });
-    try {
-      await runWithTimeout(
-        () =>
-          transporter.sendMail({
-            from: `"LeadGlut Security" <${sender}>`,
-            to: newEmail,
-            subject: "Verify your updated LeadGlut email address",
-            text: `Your LeadGlut login email was updated to ${newEmail}. Confirm your new email address: ${verifyLink}`,
-            html: `<p>Your LeadGlut login email was updated to <strong>${escapeHtml(newEmail)}</strong>.</p><p><a href="${safeLink}">Confirm new email address</a></p>`,
-          }),
-        18_000,
-        "Verification email delivery timed out.",
-      );
-    } finally {
-      transporter.close?.();
-    }
     return true;
   } catch (error) {
+    if (challengeId) {
+      await rollbackUnsentEmailOtpChallenge({ db, challengeId }).catch(() => undefined);
+    }
     logger.warn("credentials.verify_email_send_failed", { error });
     return false;
   }
@@ -257,7 +244,7 @@ async function handlePost(request: NextRequest) {
 
     invalidateUserAccessCache(user.uid);
     invalidateCachePrefix("admin:");
-    const verificationSent = await sendVerificationEmailBestEffort(auth, emailCheck.email);
+    const verificationSent = await sendVerificationEmailBestEffort(db, user.uid, emailCheck.email);
     logger.info("credentials.email_updated", {
       userId: user.uid,
       twoFactorVerified: stepUp.required,
@@ -282,7 +269,7 @@ async function handlePost(request: NextRequest) {
         emailVerified: false,
         verificationSent,
         message: verificationSent
-          ? `Login email updated to ${emailCheck.email}. Verify the link sent to your new inbox.`
+          ? `Login email updated to ${emailCheck.email}. Enter the 6-digit verification code sent to your new inbox.`
           : `Login email updated to ${emailCheck.email}. Please verify your new email before next sign-in.`,
       },
       { headers: { "Cache-Control": "no-store" } },

@@ -142,7 +142,7 @@ import {
   getTimeGreeting,
 } from "../components/BrandGlyphs";
 import { registerPushNotifications } from "../lib/push-notifications";
-import { sendCustomAuthEmail } from "../lib/custom-auth-email";
+import { sendEmailVerificationOtp } from "../lib/custom-auth-email";
 import { isChunkLoadError, refreshPoisonedChunkAndReload } from "../lib/chunk-recovery";
 
 const LeadCrmModal = dynamic(
@@ -6413,12 +6413,12 @@ export default function DashboardClient({
         ) &&
         !credential.user.emailVerified
       ) {
-        await sendCustomAuthEmail(credential.user.email ?? email, "verify");
+        await sendEmailVerificationOtp(await credential.user.getIdToken());
         setPhonePopupOpen(false);
         onSignedOut({
           openAuth: true,
           authMode: "verify",
-          authMessage: `We sent a verification link to ${credential.user.email ?? email}.`,
+          authMessage: `We sent a 6-digit verification code to ${credential.user.email ?? email}.`,
         });
         return;
       }
@@ -10467,6 +10467,7 @@ export default function DashboardClient({
                       <WorkspacePlansCard
                         getToken={getStableAuthToken}
                         manualUpiEnabled={paymentConfig.enabled}
+                        onJumpToManualUpi={() => setWalletSectionTab("recharge")}
                         onPlanChange={handleWorkspacePlanChange}
                         onNotify={notifyStableToast}
                         onCheckoutOrder={async (order) => {

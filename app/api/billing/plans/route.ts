@@ -459,6 +459,19 @@ async function handlePost(request: NextRequest) {
       );
     }
 
+    if (getPaymentsProvider() === "manual_upi") {
+      return NextResponse.json(
+        {
+          error:
+            data.action === "create_plan_subscription"
+              ? "Autopay is temporarily paused while manual UPI payments are active. Use manual UPI recharge instead."
+              : "Online Razorpay plan checkout is currently paused while manual UPI payments are active. Use manual UPI recharge instead.",
+          code: "MANUAL_UPI_ACTIVE",
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     let profile: Record<string, unknown> = (await loadMongoWalletAccount(user.uid).catch(() => null)) || {};
     if (profile.phoneVerified === undefined && !isFirestoreQuotaOpen()) {
       try {
@@ -472,16 +485,6 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json(
         { error: "Verify your +91 mobile number before upgrading your plan." },
         { status: 403, headers: { "Cache-Control": "no-store" } },
-      );
-    }
-
-    if (getPaymentsProvider() === "manual_upi") {
-      return NextResponse.json(
-        {
-          error: "Online Razorpay plan checkout is currently paused while Manual UPI recharge is active.",
-          code: "MANUAL_UPI_ACTIVE",
-        },
-        { status: 409, headers: { "Cache-Control": "no-store" } },
       );
     }
 

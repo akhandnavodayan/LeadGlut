@@ -4,7 +4,11 @@ import dynamic from "next/dynamic";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import type { AuthProvider } from "firebase/auth";
 import { canonicalEmail, isDisposableEmail } from "../../lib/email-identity";
-import { sendCustomAuthEmail } from "../../lib/custom-auth-email";
+import {
+  sendCustomAuthEmail,
+  sendEmailVerificationOtp,
+  verifyEmailOtpCode,
+} from "../../lib/custom-auth-email";
 import { performPasskeySignIn } from "../../lib/webauthn-client";
 import {
   isPopupDismissedCode,
@@ -219,6 +223,8 @@ export function HomeClient({
   );
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
+  const [emailOtpCode, setEmailOtpCode] = useState("");
+  const [emailOtpCooldown, setEmailOtpCooldown] = useState(0);
   const [fullName, setFullName] = useState("");
   const [authError, setAuthError] = useState("");
   const [authMessage, setAuthMessage] = useState("");
@@ -413,7 +419,7 @@ export function HomeClient({
               setAuthOpen(true);
               setAuthMode("verify");
               if (!authMessageRef.current) {
-                setAuthMessage("Please verify your email before continuing.");
+                setAuthMessage("Enter the 6-digit code sent to your email, or click Resend code.");
               }
               return;
             }
@@ -576,6 +582,14 @@ export function HomeClient({
     if (authOpen) authListenerStarterRef.current?.();
   }, [authOpen]);
 
+  useEffect(() => {
+    if (emailOtpCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setEmailOtpCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [emailOtpCooldown]);
+
   const openAuth = (mode: "signin" | "signup") => {
     if (
       maintenance.fullWebsite ||
@@ -589,6 +603,8 @@ export function HomeClient({
     }
     pendingVerificationRef.current = false;
     setAuthMode(mode);
+    setEmailOtpCode("");
+    setEmailOtpCooldown(0);
     setAuthError("");
     setAuthMessage("");
     setAuthFieldErrors({});
@@ -648,13 +664,15 @@ export function HomeClient({
           setAuthMode("signin");
           return;
         }
-        await runtime.reload(user);
-        if (!user.emailVerified) {
-          setAuthError(
-            "Your email is not verified yet. Open the link from your inbox, then try again.",
-          );
+        const cleanOtp = emailOtpCode.trim();
+        if (!/^\d{6}$/.test(cleanOtp)) {
+          setAuthError("Enter the 6-digit verification code sent to your email.");
           return;
         }
+        const token = await user.getIdToken();
+        await verifyEmailOtpCode(token, cleanOtp);
+        await user.getIdToken(true);
+        await runtime.reload(user);
         pendingVerificationRef.current = false;
         syncSessionUiHintCookie(true);
         window.location.reload();
@@ -693,13 +711,34 @@ export function HomeClient({
       ) {
         pendingVerificationRef.current = true;
         setUserEmail(credential.user.email || authEmail);
-        await sendCustomAuthEmail(credential.user.email ?? authEmail, "verify");
+        setEmailOtpCode("");
         setAuthMode("verify");
-        setAuthMessage(
-          `We sent a verification link to ${credential.user.email ?? authEmail}.`,
-        );
         setAuthReady(true);
         setView("landing");
+        try {
+          const token = await credential.user.getIdToken();
+          const sent = await sendEmailVerificationOtp(token);
+          if (sent.alreadyVerified) {
+            await credential.user.getIdToken(true);
+            pendingVerificationRef.current = false;
+            syncSessionUiHintCookie(true);
+            window.location.reload();
+            return;
+          }
+          setEmailOtpCooldown(Math.max(1, Number(sent.resendCooldownSec || 60)));
+          setAuthMessage(
+            `We sent a 6-digit verification code to ${credential.user.email ?? authEmail}.`,
+          );
+        } catch (otpError) {
+          const retrySec =
+            otpError && typeof otpError === "object" && "retryAfterSec" in otpError
+              ? Number((otpError as { retryAfterSec?: number }).retryAfterSec || 0)
+              : 0;
+          if (retrySec > 0) setEmailOtpCooldown(retrySec);
+          setAuthError(
+            sanitizeUiError(otpError, "Could not send verification code. Click Resend code to try again."),
+          );
+        }
         return;
       }
 
@@ -875,6 +914,7 @@ export function HomeClient({
   };
 
   const resendVerificationEmail = async () => {
+    if (emailOtpCooldown > 0) return;
     setAuthLoading(true);
     setAuthError("");
     setAuthMessage("");
@@ -884,21 +924,36 @@ export function HomeClient({
       setAuthRuntimeReady(true);
       const user = runtime.auth.currentUser;
       if (!user) {
-        setAuthError("Please sign in again to resend the verification email.");
+        setAuthError("Please sign in again to resend the verification code.");
         setAuthMode("signin");
         return;
       }
-      await sendCustomAuthEmail(user.email ?? authEmail, "verify");
+      const token = await user.getIdToken();
+      const sent = await sendEmailVerificationOtp(token);
+      if (sent.alreadyVerified) {
+        await user.getIdToken(true);
+        await runtime.reload(user);
+        pendingVerificationRef.current = false;
+        syncSessionUiHintCookie(true);
+        window.location.reload();
+        return;
+      }
+      setEmailOtpCooldown(Math.max(1, Number(sent.resendCooldownSec || 60)));
       setAuthMessage(
-        `A new verification link was sent to ${user.email ?? authEmail}.`,
+        `A fresh 6-digit verification code was sent to ${user.email ?? authEmail}.`,
       );
     } catch (error) {
+      const retrySec =
+        error && typeof error === "object" && "retryAfterSec" in error
+          ? Number((error as { retryAfterSec?: number }).retryAfterSec || 0)
+          : 0;
+      if (retrySec > 0) setEmailOtpCooldown(retrySec);
       const code =
-        error instanceof Error && "code" in error ? String(error.code) : "";
+        error && typeof error === "object" && "code" in error ? String(error.code) : "";
       setAuthError(
         code === "auth/too-many-requests"
-          ? "Too many emails requested. Please try again later."
-          : sanitizeUiError(error, "Could not send the verification email."),
+          ? "Too many verification emails requested. Please try again later."
+          : sanitizeUiError(error, "Could not send the verification code."),
       );
     } finally {
       setAuthLoading(false);
@@ -1644,7 +1699,7 @@ export function HomeClient({
                     : authMode === "reset"
                       ? "Enter your email and we'll send you a secure reset link."
                       : authMode === "verify"
-                        ? "Check your inbox, click the verification link, then come back here."
+                        ? "Enter the 6-digit verification code we sent to your inbox."
                         : "Pick up where you left off."}
                 </p>
                 {authMode === "signup" && (
@@ -1721,10 +1776,29 @@ export function HomeClient({
                   </button>
                 )}
                 {authMode === "verify" && (
-                  <div className="verification-note">
-                    <strong>{authEmail || userEmail}</strong>
-                    {authMessage && <span>{authMessage}</span>}
-                  </div>
+                  <>
+                    <div className="verification-note">
+                      <strong>{authEmail || userEmail}</strong>
+                      {authMessage && <span>{authMessage}</span>}
+                    </div>
+                    <label>
+                      6-digit verification code
+                      <input
+                        className="email-otp-input"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        placeholder="123456"
+                        value={emailOtpCode}
+                        onChange={(event) => {
+                          const digits = event.target.value.replace(/\D/g, "").slice(0, 6);
+                          setEmailOtpCode(digits);
+                          if (authError) setAuthError("");
+                        }}
+                      />
+                    </label>
+                  </>
                 )}
                 {authError && <p className="auth-error">{authError}</p>}
                 {authMessage && authMode !== "verify" && (
@@ -1738,17 +1812,21 @@ export function HomeClient({
                       className="primary-button full"
                     >
                       {authLoading
-                        ? "Checking..."
-                        : "I've verified my email"}{" "}
+                        ? "Verifying..."
+                        : "Verify Email"}{" "}
                       {!authLoading && <span>→</span>}
                     </button>
                     <button
                       type="button"
-                      disabled={authLoading || !authRuntimeReady}
+                      disabled={authLoading || !authRuntimeReady || emailOtpCooldown > 0}
                       className="text-button verification-resend"
                       onClick={resendVerificationEmail}
                     >
-                      {authLoading ? "Sending..." : "Resend verification email"}
+                      {authLoading
+                        ? "Sending..."
+                        : emailOtpCooldown > 0
+                          ? `Resend code in ${emailOtpCooldown}s`
+                          : "Resend code"}
                     </button>
                     <div className="auth-switch">
                       Want to use another account?{" "}

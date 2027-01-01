@@ -14,7 +14,11 @@ import { parseJsonWithSchema, SendMailSchema } from "../../../../lib/validation-
 export const runtime = "nodejs";
 
 const sender =
-  process.env.AUTH_EMAIL_FROM || process.env.ZOHO_SMTP_USER || "contact@webglut.in";
+  process.env.EMAIL_FROM ||
+  process.env.AUTH_EMAIL_FROM ||
+  process.env.SMTP_USER ||
+  process.env.ZOHO_SMTP_USER ||
+  "LeadGlut <noreply@leadglut.in>";
 const genericMessage =
   "If an account exists for that email, the requested message is on its way. Check your inbox and spam folder.";
 
@@ -74,11 +78,12 @@ async function handlePost(request: NextRequest) {
     );
   }
 
-  const password = process.env.ZOHO_APP_PASSWORD;
+  const password = (process.env.SMTP_PASS || process.env.ZOHO_APP_PASSWORD || "").trim();
+  const smtpUser = (process.env.SMTP_USER || process.env.ZOHO_SMTP_USER || sender).trim();
   if (!password) {
     logger.error("auth_mail.missing_smtp_password");
     return NextResponse.json(
-      { error: "Email delivery is temporarily unavailable. Please try again later." },
+      { error: "Email delivery is temporarily unavailable. Please try again later.", code: "EMAIL_NOT_CONFIGURED" },
       { status: 503 },
     );
   }
@@ -115,15 +120,15 @@ async function handlePost(request: NextRequest) {
       ? "If you didn't ask to reset your password, you can safely ignore this email."
       : "If you didn't create a LeadGlut account, you can safely ignore this email.";
 
-    const smtpPort = Number(process.env.ZOHO_SMTP_PORT || 465);
+    const smtpPort = Number(process.env.SMTP_PORT || process.env.ZOHO_SMTP_PORT || 465);
     const smtpSecure = process.env.ZOHO_SMTP_SECURE === undefined
       ? smtpPort === 465
       : process.env.ZOHO_SMTP_SECURE === "true";
     const transporter = nodemailer.createTransport({
-      host: process.env.ZOHO_SMTP_HOST || "smtp.zoho.in",
+      host: process.env.SMTP_HOST || process.env.ZOHO_SMTP_HOST || "smtp.zoho.in",
       port: smtpPort,
       secure: smtpSecure,
-      auth: { user: sender, pass: password },
+      auth: { user: smtpUser, pass: password },
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 15_000,
@@ -133,7 +138,7 @@ async function handlePost(request: NextRequest) {
       await runWithTimeout(
         () =>
           transporter.sendMail({
-            from: `"LeadGlut" <${sender}>`,
+            from: sender.includes("<") ? sender : `"LeadGlut" <${sender}>`,
             to: email,
             subject,
             text: `Hello,\n\n${actionDescription}\n\nIf the button isn't available, open this email in an HTML-capable email client. ${ignoreDescription}`,
