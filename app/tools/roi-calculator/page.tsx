@@ -15,7 +15,7 @@ const PAGE_URL = canonicalUrlForPath("/tools/roi-calculator");
 export const metadata: Metadata = buildPageMetadata({
   title: "Agency Lead Generation ROI Calculator (₹1/Lead Economics)",
   description:
-    "Calculate your monthly agency profit, cost per acquired client (CAC), and break-even return when unlocking local business leads at ₹1/lead.",
+    "Estimate agency profit, client acquisition cost and break-even return from local business leads at ₹1 each.",
   path: "/tools/roi-calculator",
   keywords: [
     "lead generation ROI calculator India",

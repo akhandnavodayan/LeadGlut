@@ -15,7 +15,7 @@ const PAGE_URL = canonicalUrlForPath("/tools/cold-call-opener-generator");
 export const metadata: Metadata = buildPageMetadata({
   title: "Free Hindi & English Cold Call Opener Script Generator",
   description:
-    "Generate tested 30-second Hindi, Hinglish, and English cold call scripts and objection handlers for clinics, salons, realtors, and local Indian businesses.",
+    "Generate Hindi, Hinglish and English cold-call scripts with objection replies for clinics, salons and Indian local businesses.",
   path: "/tools/cold-call-opener-generator",
   keywords: [
     "cold call script generator India",

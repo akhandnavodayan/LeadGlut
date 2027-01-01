@@ -21,6 +21,12 @@ export const OFFICIAL_SOCIAL_PROFILES = [
     handle: "@webglut_agency",
     url: "https://www.instagram.com/webglut_agency/",
   },
+  {
+    platform: "Peerlist",
+    label: "Peerlist",
+    handle: "leadglut",
+    url: "https://peerlist.io/leadglut",
+  },
 ] as const;
 
 export const SECONDARY_PUBLIC_HOSTS = new Set([

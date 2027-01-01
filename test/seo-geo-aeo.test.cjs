@@ -123,6 +123,7 @@ test("SEO canonical domain strategy, metadata builders, and JSON-LD schemas are 
   assert.deepEqual(orgNode.sameAs, [
     "https://www.instagram.com/leadglut/",
     "https://www.instagram.com/webglut_agency/",
+    "https://peerlist.io/leadglut",
   ]);
   const faqNode = graphDoc["@graph"].find((n) => n["@type"] === "FAQPage");
   assert.ok(faqNode.mainEntity.length >= 4);

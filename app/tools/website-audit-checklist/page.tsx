@@ -15,7 +15,7 @@ const PAGE_URL = canonicalUrlForPath("/tools/website-audit-checklist");
 export const metadata: Metadata = buildPageMetadata({
   title: "Free Local Business Website & Maps Audit Grader",
   description:
-    "Score any local business website and Google Business Profile out of 100 in 15 seconds and copy a personalized cold audit pitch for WhatsApp or Email.",
+    "Score local websites and Google Business Profiles, then create a personalized WhatsApp or email audit pitch in seconds.",
   path: "/tools/website-audit-checklist",
   keywords: [
     "website audit checklist tool",

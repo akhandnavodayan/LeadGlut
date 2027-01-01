@@ -15,7 +15,7 @@ const PAGE_URL = canonicalUrlForPath("/tools/whatsapp-link-generator");
 export const metadata: Metadata = buildPageMetadata({
   title: "Free WhatsApp Link & QR Code Generator for Business (India)",
   description:
-    "Create free wa.me click-to-chat WhatsApp links with custom Hindi/English messages and download watermark-free QR codes—no signup required.",
+    "Create free WhatsApp wa.me links and custom QR codes with Hindi or English messages. No signup or watermarks.",
   path: "/tools/whatsapp-link-generator",
   keywords: [
     "WhatsApp link generator",

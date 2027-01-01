@@ -13,7 +13,7 @@ import {
 export const metadata: Metadata = buildPageMetadata({
   title: "Free Growth & Outreach Tools for Indian Agencies",
   description:
-    "Use LeadGlut's 100% free interactive tools: WhatsApp Link & QR Generator, Website Audit Grader, Cold Outreach Scripts, and Agency Lead Gen ROI Calculator.",
+    "Use LeadGlut's free WhatsApp, audit, outreach, proposal, cold-call and ROI tools to help Indian agencies win clients. No signup.",
   path: "/tools",
   keywords: [
     "free agency tools India",

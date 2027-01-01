@@ -15,7 +15,7 @@ const PAGE_URL = canonicalUrlForPath("/tools/outreach-templates");
 export const metadata: Metadata = buildPageMetadata({
   title: "12+ Cold WhatsApp, SIM SMS & Email Templates for Indian B2B Sales",
   description:
-    "Copy tested WhatsApp, Hinglish, SIM SMS, and cold email templates for web design, SEO, dental, real estate, coaching, salons & local Indian businesses.",
+    "Copy free WhatsApp, Hinglish, SMS and email outreach templates to pitch local businesses across India with confidence.",
   path: "/tools/outreach-templates",
   keywords: [
     "cold WhatsApp message templates India",

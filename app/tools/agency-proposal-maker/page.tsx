@@ -15,7 +15,7 @@ const PAGE_URL = canonicalUrlForPath("/tools/agency-proposal-maker");
 export const metadata: Metadata = buildPageMetadata({
   title: "Free Agency Quote & INR Package Proposal Generator",
   description:
-    "Build formatted website, Google Maps SEO, and WhatsApp automation proposals in INR and copy client-ready WhatsApp quotes in seconds.",
+    "Create INR quotes for website, local SEO and WhatsApp automation projects, then copy client-ready agency proposals free.",
   path: "/tools/agency-proposal-maker",
   keywords: [
     "digital agency quote generator India",
