@@ -220,4 +220,8 @@ test("anonymous landing defers auth startup and keeps its resources accessible a
     assert.ok(cssSrc.includes(color), `${color} must be applied to light-footer text`);
     assert.ok(contrastRatio(color, "#ffffff") >= 4.5, `${color} must meet WCAG AA in the light footer`);
   }
+  assert.match(cssSrc, /\.landing-page \.aeo-answer-card \.panel-kicker\s*\{\s*color:\s*#536b54;/);
+  assert.match(cssSrc, /\.landing-page \.aeo-answer-card p\s*\{\s*color:\s*#59645d;/);
+  assert.ok(contrastRatio("#536b54", "#fbfdfb") >= 4.5);
+  assert.ok(contrastRatio("#59645d", "#fbfdfb") >= 4.5);
 });

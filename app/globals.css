@@ -10209,6 +10209,14 @@ summary:focus-visible,
   color: var(--muted);
 }
 
+.landing-page .aeo-answer-card .panel-kicker {
+  color: #536b54;
+}
+
+.landing-page .aeo-answer-card p {
+  color: #59645d;
+}
+
 [data-theme="dark"] .landing-page .aeo-answer-card {
   background: #121b18 !important;
   border: 1px solid rgba(226, 239, 233, 0.14) !important;
