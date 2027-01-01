@@ -28,7 +28,7 @@
     "@opentelemetry/api": "^1.10.0",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
-    "@sparticuz/chromium": "153.0.0",
+    "@sparticuz/chromium": "158.0.1",
     "firebase": "^13.1.0",
     "firebase-admin": "14.7.0",
     "framer-motion": "^14.14.0",
