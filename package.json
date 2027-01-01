@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/patch-csp-static-hashes.mjs",
     "start": "next start",
     "lint": "next lint",
     "secret:scan": "node scripts/secret-scan.mjs",
