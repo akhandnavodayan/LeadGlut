@@ -13,7 +13,7 @@ import { resolveApiError } from "../../../../../lib/api-errors";
 
 async function handleGet(request: NextRequest) {
   try {
-    const user = await requireUser(request);
+    const user = await requireUser(request, { allowQuotaFallback: true });
     const rate = enforceRateLimit(`whatsapp-phone-status:${user.uid}`, 60, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(

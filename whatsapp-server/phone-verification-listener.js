@@ -19,9 +19,15 @@ function getWebhookUrl(env = process.env) {
   return new URL("/api/verify/phone/webhook", parsed.origin).toString();
 }
 
+function normalizeDigits(value) {
+  const e164 = normalizePhoneToE164(value);
+  return e164 ? e164.slice(1) : null;
+}
+
 async function handlePhoneVerificationMessage(message, {
   env = process.env,
   fetchImpl = fetch,
+  sessionPhoneNumber,
 } = {}) {
   if (
     !message ||
@@ -38,6 +44,20 @@ async function handlePhoneVerificationMessage(message, {
   if (!/^VERIFY-[A-Z0-9]{6}$/.test(code)) return { skipped: true };
   const senderPhone = getSenderPhone(message.from);
   if (!senderPhone) return { skipped: true };
+
+  // Security: Only the WhatsApp Web session connected to the LeadGlut Business number may accept verification codes.
+  const businessDigits = normalizeDigits(env.NEXT_PUBLIC_BUSINESS_WHATSAPP_NUMBER);
+  if (businessDigits) {
+    if (sessionPhoneNumber === null) {
+      return { skipped: true, reason: "unidentified_session" };
+    }
+    if (sessionPhoneNumber !== undefined) {
+      const sessionDigits = normalizeDigits(sessionPhoneNumber);
+      if (!sessionDigits || sessionDigits !== businessDigits) {
+        return { skipped: true, reason: "non_business_session" };
+      }
+    }
+  }
 
   const apiKey = String(env.WHATSAPP_SERVER_API_KEY || "").trim();
   if (!apiKey) throw new Error("WhatsApp internal API key is not configured.");

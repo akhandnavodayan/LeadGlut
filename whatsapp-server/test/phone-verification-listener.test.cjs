@@ -69,3 +69,60 @@ test("phone verification webhook URL rejects insecure non-local origins", () => 
     "http://localhost:3000/api/verify/phone/webhook",
   );
 });
+
+test("phone verification listener skips non-business or unidentified sessions when business number is configured", async () => {
+  let calls = 0;
+  const env = {
+    NEXT_PUBLIC_SITE_URL: "https://leadglut.in",
+    WHATSAPP_SERVER_API_KEY: "shared-internal-test-secret",
+    NEXT_PUBLIC_BUSINESS_WHATSAPP_NUMBER: "+91 98765 00000",
+  };
+  const fetchImpl = async () => {
+    calls += 1;
+    return { ok: true, json: async () => ({ ok: true, verified: true }) };
+  };
+  const message = {
+    from: "919876543210@c.us",
+    fromMe: false,
+    body: "VERIFY-8K4P2M",
+    id: { _serialized: "msg-session-check-1" },
+  };
+
+  assert.deepEqual(
+    await handlePhoneVerificationMessage(message, { env, fetchImpl, sessionPhoneNumber: null }),
+    { skipped: true, reason: "unidentified_session" },
+  );
+  assert.deepEqual(
+    await handlePhoneVerificationMessage(message, { env, fetchImpl, sessionPhoneNumber: "919999999999" }),
+    { skipped: true, reason: "non_business_session" },
+  );
+  assert.equal(calls, 0);
+});
+
+test("phone verification listener forwards webhook when sessionPhoneNumber matches business number", async () => {
+  const calls = [];
+  const response = await handlePhoneVerificationMessage(
+    {
+      from: "919876543210@c.us",
+      fromMe: false,
+      body: "VERIFY-8K4P2M",
+      id: { _serialized: "msg-session-check-2" },
+    },
+    {
+      env: {
+        NEXT_PUBLIC_SITE_URL: "https://leadglut.in",
+        WHATSAPP_SERVER_API_KEY: "shared-internal-test-secret",
+        NEXT_PUBLIC_BUSINESS_WHATSAPP_NUMBER: "+91 98765 00000",
+      },
+      sessionPhoneNumber: "+91 98765 00000",
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        return { ok: true, json: async () => ({ ok: true, verified: true }) };
+      },
+    },
+  );
+
+  assert.deepEqual(response, { ok: true, verified: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://leadglut.in/api/verify/phone/webhook");
+});

@@ -14,7 +14,8 @@ import {
   syncWalletAccountToMongo,
 } from "../../../../../lib/wallet-mongo";
 import { normalizePhoneToE164 } from "../../../../../lib/phone-identity";
-import { resolveApiError } from "../../../../../lib/api-errors";
+import { isFirestoreQuotaOpen, isQuotaExceededError, resolveApiError, runFirestoreWithGuard } from "../../../../../lib/api-errors";
+import { isMongoConfigured, tryMongoCollection } from "../../../../../lib/mongo-client";
 import { withApiRoute } from "../../../../../lib/api-route";
 
 const WebhookSchema = z.object({
@@ -53,24 +54,53 @@ async function handlePost(request: NextRequest) {
 
   try {
     const { auth, db } = adminServices();
-    const verificationRef = db.collection("phone_verifications").doc(
-      hashValue(parsedBody.data.code),
-    );
-    const pending = await verificationRef.get();
+    const codeHash = hashValue(parsedBody.data.code);
+    const verificationRef = db.collection("phone_verifications").doc(codeHash);
+    let pendingStatus: string | null = null;
+    let pendingPhone: string | null = null;
+    let pendingUserId: unknown = null;
+
+    if (!isFirestoreQuotaOpen()) {
+      try {
+        const pending = await runFirestoreWithGuard(() => verificationRef.get(), 3000);
+        if (pending.exists) {
+          pendingStatus = String(pending.get("status") || "");
+          pendingPhone = String(pending.get("phone") || "");
+          pendingUserId = pending.get("userId");
+        }
+      } catch (err) {
+        if (!isQuotaExceededError(err) || !isMongoConfigured()) throw err;
+      }
+    }
+    if (!pendingUserId && isMongoConfigured()) {
+      const col = await tryMongoCollection<{
+        _id: string;
+        status?: unknown;
+        phone?: unknown;
+        userId?: unknown;
+      }>("phone_verifications").catch(() => null);
+      const mongoPending = col ? await col.findOne({ _id: codeHash }).catch(() => null) : null;
+      if (mongoPending) {
+        pendingStatus = String(mongoPending.status || "");
+        pendingPhone = String(mongoPending.phone || "");
+        pendingUserId = mongoPending.userId;
+      }
+    }
+
     let existingPhone: string | null = null;
     let existingPhoneOwnerId: string | null = null;
-    const pendingUserId = pending.get("userId");
     if (
-      pending.exists &&
-      pending.get("status") === "pending" &&
-      pending.get("phone") === parsedBody.data.senderPhone &&
+      pendingStatus === "pending" &&
+      pendingPhone === parsedBody.data.senderPhone &&
       typeof pendingUserId === "string"
     ) {
       const [mongoAccount, mongoPhoneOwner] = await Promise.all([
         loadMongoWalletAccountForPhoneVerification(pendingUserId),
         findMongoWalletAccountByPhone(parsedBody.data.senderPhone, pendingUserId),
       ]);
-      existingPhone = normalizePhoneToE164(mongoAccount?.verifiedPhone) || normalizePhoneToE164(mongoAccount?.phoneE164);
+      existingPhone =
+        normalizePhoneToE164(mongoAccount?.verifiedPhone) ||
+        (mongoAccount?.phoneVerified === true ? normalizePhoneToE164(mongoAccount?.phoneE164) : null);
       const mongoOwnerId = String(mongoPhoneOwner?.uid || mongoPhoneOwner?._id || "");
       existingPhoneOwnerId = mongoOwnerId || null;
     }

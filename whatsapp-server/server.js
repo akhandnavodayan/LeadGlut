@@ -468,7 +468,9 @@ function createWhatsAppClient(uid, options = {}) {
         console.info(`WhatsApp session backup saved to MongoDB for ${clientId}.`);
       });
       client.on("message", (incomingMessage) => {
-        void handlePhoneVerificationMessage(incomingMessage).catch((error) => {
+        void handlePhoneVerificationMessage(incomingMessage, {
+          sessionPhoneNumber: runtime.phoneNumber || client.info?.wid?.user || null,
+        }).catch((error) => {
           waLogger.warn("phone_verification.webhook_failed", {
             error: error?.message || "Phone verification webhook request failed.",
           });
