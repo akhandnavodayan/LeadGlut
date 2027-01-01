@@ -21,21 +21,27 @@ export function LandingPage({ children }: { children: ReactNode }) {
   }, [router]);
 
   useEffect(() => {
-    const revealItems = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
+    const observed = new WeakSet<HTMLElement>();
     const revealVisibleInViewport = () => {
-      const thresholdY = window.innerHeight + 120;
+      const revealItems = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
+      const thresholdY = window.innerHeight + 160;
       for (const item of revealItems) {
-        if (item.classList.contains("is-visible")) continue;
-        const rect = item.getBoundingClientRect();
-        if (rect.top <= thresholdY) {
-          item.classList.add("is-visible");
+        if (!item.classList.contains("is-visible")) {
+          const rect = item.getBoundingClientRect();
+          if (rect.top <= thresholdY) {
+            item.classList.add("is-visible");
+          }
+        }
+        if (!observed.has(item)) {
+          observed.add(item);
+          observer.observe(item);
         }
       }
     };
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight + 120) {
+          if (entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight + 160) {
             entry.target.classList.add("is-visible");
             observer.unobserve(entry.target);
           }
@@ -43,8 +49,9 @@ export function LandingPage({ children }: { children: ReactNode }) {
       },
       { threshold: 0.01, rootMargin: "120px 0px 120px 0px" },
     );
-    revealItems.forEach((item) => observer.observe(item));
     revealVisibleInViewport();
+    const mutationObserver = new MutationObserver(() => revealVisibleInViewport());
+    mutationObserver.observe(document.body, { childList: true, subtree: true });
     const fallbackTimer = window.setTimeout(revealVisibleInViewport, 450);
     const handleScroll = () => {
       setShowBackToTop(window.scrollY > 560);
@@ -54,6 +61,7 @@ export function LandingPage({ children }: { children: ReactNode }) {
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
       window.clearTimeout(fallbackTimer);
+      mutationObserver.disconnect();
       observer.disconnect();
       window.removeEventListener("scroll", handleScroll);
     };

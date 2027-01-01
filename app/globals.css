@@ -10859,3 +10859,161 @@ summary:focus-visible,
     grid-template-columns: 1fr;
   }
 }
+
+/* Admin Polish: 4-col balanced KPI stats, 2-col wallet/plan grid, tab focus hygiene & dark-mode Reports table */
+.admin-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.admin-wallet-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.admin-plan-pricing-box {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(247, 250, 246, 0.7);
+}
+
+.admin-plan-pricing-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.admin-plan-tier-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.admin-plan-tier-row small {
+  padding-bottom: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.admin-section-menu button:focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+
+[data-theme="dark"] .admin-card label,
+[data-theme="dark"] .admin-plan-tier-row small,
+[data-theme="dark"] .admin-stats small,
+[data-theme="dark"] .admin-table span {
+  color: #b7c9c1 !important;
+}
+
+[data-theme="dark"] .admin-help {
+  color: #9fb3aa !important;
+}
+
+[data-theme="dark"] .admin-plan-pricing-box {
+  background: #101915;
+  border-color: rgba(226, 239, 233, 0.14);
+}
+
+[data-theme="dark"] .admin-plan-pricing-title {
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .admin-report-hero,
+[data-theme="dark"] .report-summary-card,
+[data-theme="dark"] .admin-report-card {
+  background: #141d19 !important;
+  border-color: rgba(226, 239, 233, 0.14) !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .admin-report-hero p,
+[data-theme="dark"] .report-summary-card small,
+[data-theme="dark"] .report-summary-card span,
+[data-theme="dark"] .report-legend,
+[data-theme="dark"] .report-bar-item small,
+[data-theme="dark"] .report-chart-total small {
+  color: #9fb3aa !important;
+}
+
+[data-theme="dark"] .report-summary-card strong,
+[data-theme="dark"] .report-pie span,
+[data-theme="dark"] .report-legend b,
+[data-theme="dark"] .report-chart-total {
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .report-pie::after {
+  background: #141d19 !important;
+}
+
+[data-theme="dark"] .report-period,
+[data-theme="dark"] .report-record-count {
+  background: #182620 !important;
+  border-color: rgba(226, 239, 233, 0.18) !important;
+  color: #86efac !important;
+}
+
+[data-theme="dark"] .report-bars {
+  border-bottom-color: rgba(226, 239, 233, 0.14) !important;
+}
+
+[data-theme="dark"] .admin-report-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+[data-theme="dark"] .admin-report-table thead th {
+  color: #9fb3aa !important;
+  background: #101915 !important;
+  border-bottom: 1px solid rgba(226, 239, 233, 0.14) !important;
+}
+
+[data-theme="dark"] .admin-report-table tbody tr {
+  background: #141d19 !important;
+  border-bottom: 1px solid rgba(226, 239, 233, 0.1) !important;
+}
+
+[data-theme="dark"] .admin-report-table tbody tr:nth-child(even) {
+  background: #101915 !important;
+}
+
+[data-theme="dark"] .admin-report-table td {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .admin-report-table td strong {
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .admin-report-table .report-money {
+  color: #86efac !important;
+}
+
+@media (max-width: 960px) {
+  .admin-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-wallet-settings-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .admin-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-plan-tier-row {
+    grid-template-columns: 1fr;
+  }
+}

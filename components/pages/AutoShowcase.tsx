@@ -39,7 +39,7 @@ export function AutoShowcase() {
   const slide = slides[activeSlide];
 
   return (
-    <section className="showcase-section reveal" data-reveal aria-label="LeadGlut product showcase">
+    <section className="showcase-section" aria-label="LeadGlut product showcase">
       <div className="showcase-copy">
         <span className="panel-kicker">See it in motion</span>
         <h2>One smooth flow from <i>signal to sale.</i></h2>

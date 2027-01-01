@@ -13,8 +13,22 @@ test("LandingPage intersection observer handles already-visible & tall [data-rev
     "utf8",
   );
   assert.match(landingSrc, /revealVisibleInViewport/);
+  assert.match(landingSrc, /MutationObserver/);
   assert.match(landingSrc, /threshold:\s*0\.01/);
   assert.match(landingSrc, /rootMargin:\s*"120px 0px 120px 0px"/);
+
+  const autoShowcaseSrc = fs.readFileSync(
+    path.join(SITE_ROOT, "components/pages/AutoShowcase.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(autoShowcaseSrc, /className="showcase-section reveal"/);
+
+  const adminSrc = fs.readFileSync(
+    path.join(SITE_ROOT, "app/admin/page.tsx"),
+    "utf8",
+  );
+  assert.match(adminSrc, /popstate/);
+  assert.match(adminSrc, /admin-wallet-settings-grid/);
 });
 
 test("DashboardClient includes RBAC-filtered mobile navigation bar and CSS keeps search box compact & CRM footer sticky", () => {
@@ -33,6 +47,8 @@ test("DashboardClient includes RBAC-filtered mobile navigation bar and CSS keeps
   assert.match(cssSrc, /\.crm-modal\s+\.signout-confirm-actions\s*\{[\s\S]*position:\s*sticky/);
   assert.match(cssSrc, /\[data-theme="dark"\]\s+\.info-page/);
   assert.match(cssSrc, /\[data-theme="dark"\]\s+\.landing-page\s+\.price-card/);
+  assert.match(cssSrc, /\[data-theme="dark"\]\s+\.admin-report-table tbody tr:nth-child\(even\)/);
+  assert.match(cssSrc, /\.admin-wallet-settings-grid/);
 });
 
 test("Nginx upstream keepalive and IPv4-first DNS order are configured", () => {

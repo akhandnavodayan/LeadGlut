@@ -42,6 +42,7 @@ import { ShareActions } from "../../components/seo/ShareActions";
 import { PasswordInput } from "../../components/PasswordInput";
 import { ThemeToggleButton } from "../../components/ThemeToggle";
 import { pushAppToast } from "../../components/ToastViewport";
+import { AutoShowcase } from "../../components/pages/AutoShowcase";
 import { LandingPage } from "../../components/pages/LandingPage";
 import { LandingQuickFinder } from "../../components/pages/LandingQuickFinder";
 import { SampleLeadsPreview } from "../../components/pages/SampleLeadsPreview";
@@ -79,11 +80,6 @@ const LandingHeroVisual = dynamic(
       </div>
     ),
   },
-);
-
-const AutoShowcase = dynamic(
-  () => import("../../components/pages/AutoShowcase").then((m) => m.AutoShowcase),
-  { ssr: false },
 );
 
 const LiveLeadPreview = dynamic(

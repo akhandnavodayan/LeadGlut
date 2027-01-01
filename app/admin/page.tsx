@@ -364,14 +364,28 @@ export default function AdminPage() {
   loadDataRef.current = loadData;
 
   useEffect(() => {
-    const section = new URLSearchParams(window.location.search).get("section");
-    if (
-      section &&
-      ["users", "reports", "messages", "maintenance", "flags", "errors", "wallet", "coupons", "popups", "leads"].includes(
-        section,
-      )
-    )
-      setActiveSection(section);
+    const allowed = new Set([
+      "users",
+      "reports",
+      "messages",
+      "maintenance",
+      "flags",
+      "errors",
+      "wallet",
+      "coupons",
+      "push",
+      "popups",
+      "leads",
+    ]);
+    const syncSectionFromUrl = () => {
+      const section = new URLSearchParams(window.location.search).get("section");
+      if (section && allowed.has(section)) {
+        setActiveSection(section);
+      }
+    };
+    syncSectionFromUrl();
+    window.addEventListener("popstate", syncSectionFromUrl);
+    return () => window.removeEventListener("popstate", syncSectionFromUrl);
   }, []);
 
   useEffect(() => {
@@ -918,7 +932,8 @@ export default function AdminPage() {
       .includes(debouncedUserSearch.toLowerCase());
   });
   const selectedUser = data.users.find((user) => user.uid === selectedUserId);
-  const openSection = (section: string) => {
+  const openSection = (section: string, button?: HTMLButtonElement | null) => {
+    if (button) button.blur();
     setActiveSection(section);
     window.history.pushState({}, "", `/admin?section=${section}`);
   };
@@ -1007,8 +1022,9 @@ export default function AdminPage() {
             <button
               type="button"
               className={activeSection === section ? "active" : ""}
+              aria-current={activeSection === section ? "page" : undefined}
               key={section}
-              onClick={() => openSection(section)}
+              onClick={(event) => openSection(section, event.currentTarget)}
             >
               {label}
             </button>
@@ -1062,6 +1078,14 @@ export default function AdminPage() {
           <div>
             <small>Ready to nudge (+91, ₹0)</small>
             <strong>{data.stats.readyToNudgeUsers ?? 0}</strong>
+          </div>
+          <div>
+            <small>Verified → paid conversion</small>
+            <strong>
+              {data.stats.phoneVerifiedUsers
+                ? `${Math.round(((data.stats.paidUsers ?? 0) / Math.max(1, data.stats.phoneVerifiedUsers)) * 100)}%`
+                : "0%"}
+            </strong>
           </div>
         </div>
         {activeSection === "push" && (
@@ -1211,139 +1235,135 @@ export default function AdminPage() {
           <section
             className={
               activeSection === "wallet"
-                ? "admin-card"
-                : "admin-card admin-screen-hidden"
+                ? "admin-card admin-wide"
+                : "admin-card admin-wide admin-screen-hidden"
             }
             id="wallet"
           >
             <span className="panel-kicker">Revenue rules</span>
-            <h2>Wallet settings</h2>
+            <h2>Wallet settings &amp; growth plan pricing</h2>
             <form onSubmit={saveSettings}>
-              <label>
-                Welcome bonus (₹)
-                <input
-                  type="number"
-                  min="10"
-                  max="10"
-                  readOnly
-                  value={data.settings.welcomeBonus}
-                />
-              </label>
-              <p className="admin-help">₹10 after a verified phone and a captured ₹100+ first recharge; one claim per canonical email and phone.</p>
-              <label>
-                Price per lead (₹)
-                <input
-                  type="number"
-                  min="1"
-                  max="1"
-                  readOnly
-                  value={data.settings.leadPrice}
-                />
-              </label>
-              <label>
-                Minimum wallet recharge (₹)
-                <input
-                  type="number"
-                  min="1"
-                  max="5000"
-                  required
-                  value={data.settings.minRechargeInr ?? 1}
-                  onChange={(event) =>
-                    setData({
-                      ...data,
-                      settings: {
-                        ...data.settings,
-                        minRechargeInr: Math.max(1, Math.min(5000, Math.round(Number(event.target.value) || 1))),
-                      },
-                    })
-                  }
-                />
-              </label>
-              <p className="admin-help">
-                Enforced live in Razorpay order checkout &amp; Wallet quick-topup presets (₹1 to ₹5,000).
-              </p>
-              <div style={{ display: "grid", gap: 10, marginTop: 8, marginBottom: 12 }}>
-                <strong>Monthly Growth Plan pricing &amp; included credits (₹)</strong>
-                {(
-                  [
-                    { key: "starter" as const, label: "Starter Growth (2 seats)" },
-                    { key: "pro" as const, label: "Agency Pro (5 seats)" },
-                    { key: "agency" as const, label: "Scale Agency (15 seats)" },
-                  ] as const
-                ).map((tier) => {
-                  const currentTier =
-                    data.settings.planPricing?.[tier.key] ||
-                    DEFAULT_APP_PRICING.planPricing[tier.key];
-                  return (
-                    <div
-                      key={tier.key}
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "minmax(0, 1.3fr) repeat(2, minmax(0, 1fr))",
-                        gap: 8,
-                        alignItems: "end",
-                      }}
-                    >
-                      <small style={{ paddingBottom: 10, fontWeight: 600 }}>{tier.label}</small>
-                      <label style={{ margin: 0 }}>
-                        Price (₹/mo)
-                        <input
-                          type="number"
-                          min="1"
-                          max="50000"
-                          required
-                          value={currentTier.priceInr}
-                          onChange={(event) => {
-                            const nextPrice = Math.max(1, Math.min(50000, Math.round(Number(event.target.value) || 1)));
-                            setData({
-                              ...data,
-                              settings: {
-                                ...data.settings,
-                                planPricing: {
-                                  ...(data.settings.planPricing || DEFAULT_APP_PRICING.planPricing),
-                                  [tier.key]: {
-                                    ...currentTier,
-                                    priceInr: nextPrice,
+              <div className="admin-wallet-settings-grid">
+                <div>
+                  <label>
+                    Welcome bonus (₹)
+                    <input
+                      type="number"
+                      min="10"
+                      max="10"
+                      readOnly
+                      value={data.settings.welcomeBonus}
+                    />
+                  </label>
+                  <p className="admin-help">₹10 after a verified phone and a captured ₹100+ first recharge; one claim per canonical email and phone.</p>
+                  <label>
+                    Price per lead (₹)
+                    <input
+                      type="number"
+                      min="1"
+                      max="1"
+                      readOnly
+                      value={data.settings.leadPrice}
+                    />
+                  </label>
+                  <label>
+                    Minimum wallet recharge (₹)
+                    <input
+                      type="number"
+                      min="1"
+                      max="5000"
+                      required
+                      value={data.settings.minRechargeInr ?? 1}
+                      onChange={(event) =>
+                        setData({
+                          ...data,
+                          settings: {
+                            ...data.settings,
+                            minRechargeInr: Math.max(1, Math.min(5000, Math.round(Number(event.target.value) || 1))),
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <p className="admin-help">
+                    Enforced live in Razorpay order checkout &amp; Wallet quick-topup presets (₹1 to ₹5,000).
+                  </p>
+                </div>
+                <div className="admin-plan-pricing-box">
+                  <strong className="admin-plan-pricing-title">Monthly Growth Plan pricing &amp; included credits (₹)</strong>
+                  {(
+                    [
+                      { key: "starter" as const, label: "Starter Growth (2 seats)" },
+                      { key: "pro" as const, label: "Agency Pro (5 seats)" },
+                      { key: "agency" as const, label: "Scale Agency (15 seats)" },
+                    ] as const
+                  ).map((tier) => {
+                    const currentTier =
+                      data.settings.planPricing?.[tier.key] ||
+                      DEFAULT_APP_PRICING.planPricing[tier.key];
+                    return (
+                      <div key={tier.key} className="admin-plan-tier-row">
+                        <small>{tier.label}</small>
+                        <label style={{ margin: 0 }}>
+                          Price (₹/mo)
+                          <input
+                            type="number"
+                            min="1"
+                            max="50000"
+                            required
+                            value={currentTier.priceInr}
+                            onChange={(event) => {
+                              const nextPrice = Math.max(1, Math.min(50000, Math.round(Number(event.target.value) || 1)));
+                              setData({
+                                ...data,
+                                settings: {
+                                  ...data.settings,
+                                  planPricing: {
+                                    ...(data.settings.planPricing || DEFAULT_APP_PRICING.planPricing),
+                                    [tier.key]: {
+                                      ...currentTier,
+                                      priceInr: nextPrice,
+                                    },
                                   },
                                 },
-                              },
-                            });
-                          }}
-                        />
-                      </label>
-                      <label style={{ margin: 0 }}>
-                        Credits (₹)
-                        <input
-                          type="number"
-                          min="0"
-                          max="50000"
-                          required
-                          value={currentTier.creditsInr}
-                          onChange={(event) => {
-                            const nextCredits = Math.max(0, Math.min(50000, Math.round(Number(event.target.value) || 0)));
-                            setData({
-                              ...data,
-                              settings: {
-                                ...data.settings,
-                                planPricing: {
-                                  ...(data.settings.planPricing || DEFAULT_APP_PRICING.planPricing),
-                                  [tier.key]: {
-                                    ...currentTier,
-                                    creditsInr: nextCredits,
+                              });
+                            }}
+                          />
+                        </label>
+                        <label style={{ margin: 0 }}>
+                          Credits (₹)
+                          <input
+                            type="number"
+                            min="0"
+                            max="50000"
+                            required
+                            value={currentTier.creditsInr}
+                            onChange={(event) => {
+                              const nextCredits = Math.max(0, Math.min(50000, Math.round(Number(event.target.value) || 0)));
+                              setData({
+                                ...data,
+                                settings: {
+                                  ...data.settings,
+                                  planPricing: {
+                                    ...(data.settings.planPricing || DEFAULT_APP_PRICING.planPricing),
+                                    [tier.key]: {
+                                      ...currentTier,
+                                      creditsInr: nextCredits,
+                                    },
                                   },
                                 },
-                              },
-                            });
-                          }}
-                        />
-                      </label>
-                    </div>
-                  );
-                })}
+                              });
+                            }}
+                          />
+                        </label>
+                      </div>
+                    );
+                  })}
+                  <button className="primary-button" style={{ marginTop: 10 }}>
+                    Save settings <span>→</span>
+                  </button>
+                </div>
               </div>
-              <button className="primary-button">
-                Save settings <span>→</span>
-              </button>
             </form>
           </section>
           <section
@@ -1420,7 +1440,63 @@ export default function AdminPage() {
                 Create coupon <span>→</span>
               </button>
             </form>
-          </section>{" "}
+          </section>
+          <section
+            className={
+              activeSection === "coupons"
+                ? "admin-card"
+                : "admin-card admin-screen-hidden"
+            }
+          >
+            <span className="panel-kicker">Active promotions</span>
+            <h2>Coupons</h2>
+            <div className="admin-table">
+              {data.coupons.length ? (
+                data.coupons.filter((item) => Boolean(item?.id)).map((item) => (
+                  <div key={item.id}>
+                    <strong>{item.code}</strong>
+                    <span>
+                      {item.creditAmount
+                        ? `₹${item.creditAmount} credit`
+                        : `${item.discountPercent || 0}% off`}{" "}
+                      · {item.uses || 0}/{item.maxUses || "∞"} uses
+                      {item.expiresAt
+                        ? ` · expires ${new Date(item.expiresAt).toLocaleDateString()}`
+                        : " · no expiry set"}
+                    </span>
+                    <button
+                      type="button"
+                      className={
+                        item.active
+                          ? "coupon-active coupon-action"
+                          : "coupon-off coupon-action"
+                      }
+                      onClick={async () => {
+                        try {
+                          await request({
+                            action: "toggleCoupon",
+                            id: item.id,
+                            active: !item.active,
+                          });
+                          await loadData();
+                        } catch (error) {
+                          setMessage(
+                            error instanceof Error
+                              ? error.message
+                              : "Coupon could not be updated.",
+                          );
+                        }
+                      }}
+                    >
+                      {item.active ? "Active" : "Off"}
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <p className="admin-help">No coupons created yet.</p>
+              )}
+            </div>
+          </section>
         </div>
         <section
           className={
@@ -2719,62 +2795,6 @@ export default function AdminPage() {
               Import JSON leads <span>→</span>
             </button>
           </form>
-        </section>
-        <section
-          className={
-            activeSection === "coupons"
-              ? "admin-card admin-wide"
-              : "admin-card admin-wide admin-screen-hidden"
-          }
-        >
-          <span className="panel-kicker">Active promotions</span>
-          <h2>Coupons</h2>
-          <div className="admin-table">
-            {data.coupons.length ? (
-              data.coupons.filter((item) => Boolean(item?.id)).map((item) => (
-                <div key={item.id}>
-                  <strong>{item.code}</strong>
-                  <span>
-                    {item.creditAmount
-                      ? `₹${item.creditAmount} credit`
-                      : `${item.discountPercent || 0}% off`}{" "}
-                    · {item.uses || 0}/{item.maxUses || "∞"} uses
-                    {item.expiresAt
-                      ? ` · expires ${new Date(item.expiresAt).toLocaleDateString()}`
-                      : " · no expiry set"}
-                  </span>
-                  <button
-                    type="button"
-                    className={
-                      item.active
-                        ? "coupon-active coupon-action"
-                        : "coupon-off coupon-action"
-                    }
-                    onClick={async () => {
-                      try {
-                        await request({
-                          action: "toggleCoupon",
-                          id: item.id,
-                          active: !item.active,
-                        });
-                        await loadData();
-                      } catch (error) {
-                        setMessage(
-                          error instanceof Error
-                            ? error.message
-                            : "Coupon could not be updated.",
-                        );
-                      }
-                    }}
-                  >
-                    {item.active ? "Active" : "Off"}
-                  </button>
-                </div>
-              ))
-            ) : (
-              <p className="admin-help">No coupons created yet.</p>
-            )}
-          </div>
         </section>
       </div>
     </main>
