@@ -238,6 +238,7 @@
 .landing-page .integrations-section:hover .integration-preview{transform:translateY(-3px)}
 .landing-page .preview-sidebar{background:#f8f9f6}
 .landing-page .preview-sidebar span.active{border-radius:8px;background:#edf2e9;color:#526b50}
+.landing-page .preview-sidebar span.active b{color:inherit}
 .landing-page .preview-chart span{background:linear-gradient(to top,#8da98d,#cadbc2)}
 .landing-page .preview-heading em{background:#edf3e9;color:#536b54}
 .landing-page .benefit-grid>div{padding:24px;border-top:1px solid #e5e8e2}

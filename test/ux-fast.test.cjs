@@ -226,7 +226,9 @@ test("anonymous landing defers auth startup and keeps its resources accessible a
   assert.ok(contrastRatio("#59645d", "#fbfdfb") >= 4.5);
   assert.match(cssSrc, /\.landing-page \.panel-kicker\{color:#536b54\}/);
   assert.match(cssSrc, /\.landing-page \.preview-heading em\{background:#edf3e9;color:#536b54\}/);
+  assert.match(cssSrc, /\.landing-page \.preview-sidebar span\.active b\{color:inherit\}/);
   assert.match(cssSrc, /\[data-theme="dark"\] \.landing-page \.panel-kicker\s*\{\s*color:\s*#b4d598;/);
   assert.ok(contrastRatio("#536b54", "#edf3e9") >= 4.5);
+  assert.ok(contrastRatio("#526b50", "#edf2e9") >= 4.5);
   assert.ok(contrastRatio("#b4d598", "#0b1110") >= 4.5);
 });
