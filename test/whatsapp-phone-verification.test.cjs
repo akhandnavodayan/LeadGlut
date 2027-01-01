@@ -328,3 +328,23 @@ test("findMongoWalletAccountByPhone ignores unverified phoneE164 docs and enforc
     }
   }
 });
+
+test("dashboard phone verification flow uses WhatsApp CTAs and preserves duplicate-phone, timer, and polling guards", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const source = fs.readFileSync(path.join(__dirname, "..", "components", "DashboardClient.tsx"), "utf8");
+  const flowStart = source.indexOf("const renderPhoneVerificationFlow =");
+  assert.ok(flowStart > 0);
+  const flowEnd = source.indexOf("const startTopUp =", flowStart);
+  assert.ok(flowEnd > flowStart);
+  const flowBlock = source.slice(flowStart, flowEnd);
+
+  assert.match(flowBlock, /Get WhatsApp Code/);
+  assert.match(flowBlock, /Verify on WhatsApp/);
+  assert.match(flowBlock, /no SMS OTP/i);
+  assert.match(flowBlock, /duplicate_phone/);
+  assert.match(flowBlock, /phoneVerificationSecondsRemaining/);
+  assert.doesNotMatch(flowBlock, /Send OTP/);
+  assert.doesNotMatch(source, /Click Send OTP again|retry Send OTP|click Send OTP again/);
+  assert.match(source, /\/api\/verify\/phone\/status/);
+});

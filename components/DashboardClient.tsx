@@ -6317,12 +6317,12 @@ export default function DashboardClient({
         size: "invisible",
         "expired-callback": () => {
           phoneRecaptchaRejectRef.current?.(
-            new Error("Security check expired. Click Send OTP again."),
+            new Error("Security check expired. Click Send login OTP again."),
           );
         },
         "error-callback": () => {
           phoneRecaptchaRejectRef.current?.(
-            new Error("Security check could not load. Please retry Send OTP."),
+            new Error("Security check could not load. Please retry Send login OTP."),
           );
         },
       });
@@ -6334,7 +6334,7 @@ export default function DashboardClient({
       timeoutId = window.setTimeout(() => {
         reject(
           new Error(
-            "Security check took too long. Please click Send OTP again.",
+            "Security check took too long. Please click Send login OTP again.",
           ),
         );
       }, 60_000);
@@ -6797,12 +6797,17 @@ export default function DashboardClient({
               disabled={phoneVerificationLoading}
             >
               {phoneVerificationLoading ? "Preparing WhatsApp code..." : "Get WhatsApp Code"}
-              {!phoneVerificationLoading && <span aria-hidden="true">→</span>}
+              {!phoneVerificationLoading && (
+                <>
+                  {" "}
+                  <span aria-hidden="true">→</span>
+                </>
+              )}
             </button>
           </form>
         ) : (
           <div className={variant === "card" ? "phone-card-workspace" : "phone-popup-form"}>
-            <p className="phone-card-hint">Your WhatsApp code</p>
+            <p className="phone-card-hint">Your WhatsApp verification code</p>
             <p className="phone-otp-success" role="status">
               <strong>{phoneVerificationCode}</strong>
               {phoneVerificationStatus === "pending" || phoneVerificationStatus === "mismatch" ? (
@@ -6862,7 +6867,7 @@ export default function DashboardClient({
         )}
         {!showCode && !phoneVerificationError && phoneVerificationStatus !== "duplicate_phone" && (
           <span className="phone-card-hint">
-            No SMS is sent. One account per verified +91 number.
+            You message LeadGlut on WhatsApp (no SMS OTP). One account per verified +91 number.
           </span>
         )}
       </div>
@@ -10175,7 +10180,7 @@ export default function DashboardClient({
                               {phoneVerificationCode ? (
                                 `Send the displayed code from ${formatPhoneForDisplay(phoneInput)} to LeadGlut on WhatsApp.`
                               ) : (
-                                "Verify an Indian mobile number (+91) on WhatsApp to unlock wallet recharges and qualify for a one-time ₹10 bonus on your first ₹100+ top-up."
+                                "Get a WhatsApp verification code for your +91 number to unlock wallet recharges and qualify for a one-time ₹10 bonus on your first ₹100+ top-up."
                               )}
                             </p>
                           </div>
@@ -12768,7 +12773,7 @@ export default function DashboardClient({
                       <p className="phone-popup-subtitle">
                         {phoneVerificationCode
                           ? `Send the displayed code from ${formatPhoneForDisplay(phoneInput)} to LeadGlut on WhatsApp.`
-                          : "Verify your +91 mobile number on WhatsApp to unlock wallet recharges and qualify for the ₹10 first-recharge bonus, or skip for later."}
+                          : "Get a one-time WhatsApp code for your +91 number to unlock wallet recharges and qualify for the ₹10 first-recharge bonus, or skip for later."}
                       </p>
 
                       {renderPhoneVerificationFlow("modal")}
