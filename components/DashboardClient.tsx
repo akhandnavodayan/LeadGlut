@@ -715,6 +715,7 @@ export default function DashboardClient({
   const [generated, setGenerated] = useState(false);
   const [userName, setUserName] = useState(initialUserName || "there");
   const [profileNameInput, setProfileNameInput] = useState(initialUserName || "there");
+  const [profileEmail, setProfileEmail] = useState(auth.currentUser?.email || "");
   const [businessName, setBusinessName] = useState("");
   const [businessNameInput, setBusinessNameInput] = useState("");
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
@@ -1456,6 +1457,7 @@ export default function DashboardClient({
     };
     const hydrateWorkspace = async (currentUser: NonNullable<typeof auth.currentUser>, displayFallback: string) => {
       try {
+        setProfileEmail(currentUser.email || "");
         const token = await currentUser.getIdToken();
         if (!mounted || auth.currentUser?.uid !== currentUser.uid) return;
         const leadHeaders = { Authorization: `Bearer ${token}` };
@@ -1751,6 +1753,7 @@ export default function DashboardClient({
         if (profileOutcome.status === "fulfilled") {
           const parsedProfile = await readApiJson<{
             displayName?: string | null;
+            email?: string | null;
             businessName?: string | null;
             photoUrl?: string | null;
             billingCompany?: string | null;
@@ -1758,6 +1761,7 @@ export default function DashboardClient({
             billingAddress?: string | null;
           }>(profileOutcome.value);
           if (parsedProfile.ok) {
+            setProfileEmail(parsedProfile.data.email || currentUser.email || "");
             const resolvedPhoto = parsedProfile.data.photoUrl ?? currentUser.photoURL ?? null;
             const resolvedName = parsedProfile.data.displayName || displayFallback;
             const resolvedBusinessName = typeof parsedProfile.data.businessName === "string"
@@ -6611,14 +6615,22 @@ export default function DashboardClient({
       if (!normalizedPhone) throw new Error("Enter a valid 10-digit Indian mobile number.");
       setPhoneInput(formatPhoneForDisplay(normalizedPhone));
 
-      const response = await fetchWithTimeout("/api/verify/phone/start", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${await user.getIdToken()}`,
-        },
-        body: JSON.stringify({ phoneNumber: normalizedPhone }),
-      }, 10_000);
+      const requestStart = (token: string) =>
+        fetchWithTimeout("/api/verify/phone/start", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ phoneNumber: normalizedPhone }),
+        }, 10_000);
+      let response = await requestStart(await user.getIdToken());
+      if (response.status === 401) {
+        if (auth.currentUser?.uid !== user.uid) {
+          throw new Error("Please sign in again before verifying your phone.");
+        }
+        response = await requestStart(await user.getIdToken(true));
+      }
       const parsed = await readApiJson<{
         code?: string;
         expiresAt?: string;
@@ -10813,7 +10825,7 @@ export default function DashboardClient({
                           Email address
                           <input
                             className="macos-input"
-                            defaultValue={auth.currentUser?.email ?? ""}
+                            value={profileEmail}
                             readOnly
                           />
                         </label>

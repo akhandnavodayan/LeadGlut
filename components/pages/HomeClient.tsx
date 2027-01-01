@@ -658,6 +658,7 @@ export function HomeClient({
         const runtime = await loadHomeAuthRuntime();
         authRuntimeRef.current = runtime;
         setAuthRuntimeReady(true);
+        await runtime.setPersistence(runtime.auth, runtime.browserLocalPersistence);
         const user = runtime.auth.currentUser;
         if (!user) {
           setAuthError("Please sign in again to verify your email.");
@@ -671,8 +672,8 @@ export function HomeClient({
         }
         const token = await user.getIdToken();
         await verifyEmailOtpCode(token, cleanOtp);
-        await user.getIdToken(true);
         await runtime.reload(user);
+        await user.getIdToken(true);
         pendingVerificationRef.current = false;
         syncSessionUiHintCookie(true);
         window.location.reload();
@@ -686,6 +687,7 @@ export function HomeClient({
       const runtime = await loadHomeAuthRuntime();
       authRuntimeRef.current = runtime;
       setAuthRuntimeReady(true);
+      await runtime.setPersistence(runtime.auth, runtime.browserLocalPersistence);
       const credential =
         authMode === "signup"
           ? await runtime.createUserWithEmailAndPassword(
@@ -719,6 +721,7 @@ export function HomeClient({
           const token = await credential.user.getIdToken();
           const sent = await sendEmailVerificationOtp(token);
           if (sent.alreadyVerified) {
+            await runtime.reload(credential.user);
             await credential.user.getIdToken(true);
             pendingVerificationRef.current = false;
             syncSessionUiHintCookie(true);
@@ -931,8 +934,8 @@ export function HomeClient({
       const token = await user.getIdToken();
       const sent = await sendEmailVerificationOtp(token);
       if (sent.alreadyVerified) {
-        await user.getIdToken(true);
         await runtime.reload(user);
+        await user.getIdToken(true);
         pendingVerificationRef.current = false;
         syncSessionUiHintCookie(true);
         window.location.reload();

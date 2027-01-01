@@ -30,6 +30,7 @@ async function handleGet(request: NextRequest) {
     return NextResponse.json(
       {
         displayName: safeProfile.displayName || user.name || null,
+        email: user.email || null,
         businessName: safeProfile.businessName ?? null,
         photoUrl: safeProfile.photoUrl ?? null,
         billingCompany: safeProfile.billingCompany ?? null,

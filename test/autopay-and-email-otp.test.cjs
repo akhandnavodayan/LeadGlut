@@ -469,8 +469,12 @@ test("Email OTP store enforces hash-only storage, 5-attempt lockout, expiry, 60s
     assert.equal(okCount, 1);
     assert.equal(errCount, 1);
     assert.equal(authUpdates.length, 1);
-    assert.deepEqual(authUpdates[0], { uid: "u-otp", props: { emailVerified: true } });
+    assert.deepEqual(authUpdates[0], {
+      uid: "u-otp",
+      props: { email: "newuser@example.com", emailVerified: true },
+    });
     const walletDoc = await fakeMongo.getCollection("wallet_accounts").findOne({ _id: "u-otp" });
+    assert.equal(walletDoc.email, "newuser@example.com");
     assert.equal(walletDoc.emailVerified, true);
   } finally {
     if (origMongo) require.cache[mongoClientPath] = origMongo;
@@ -516,12 +520,16 @@ test("Email OTP send & verify routes reject unauthenticated calls (401), fail cl
       return { uid, disabled: false, emailVerified: firebaseEmailVerified };
     },
     async updateUser(_uid, props) {
+      if (typeof props?.email === "string") {
+        firebaseEmail = props.email;
+      }
       if (typeof props?.emailVerified === "boolean") {
         firebaseEmailVerified = props.emailVerified;
       }
-      return { uid: "u-route-otp", emailVerified: firebaseEmailVerified };
+      return { uid: "u-route-otp", email: firebaseEmail, emailVerified: firebaseEmailVerified };
     },
   };
+  let firebaseEmail = "verifyme@example.com";
 
   const sentMessages = [];
   const realMailer = require("../lib/mailer");
@@ -536,6 +544,23 @@ test("Email OTP send & verify routes reject unauthenticated calls (401), fail cl
   const harness = createTsHarness({
     "@/firebase-admin": { adminServices: () => ({ db, auth }) },
     "lib/mailer": mockMailer,
+    "../../../../../lib/firestore-rate-limit": {
+      enforceFirestoreRateLimit: async () => ({ allowed: true, retryAfter: 0 }),
+    },
+    "../../../../../lib/wallet-mongo": {
+      findMongoWalletAccountByPhone: async () => null,
+      loadMongoWalletAccountForPhoneVerification: async () => null,
+    },
+    "../../../../../lib/whatsapp-phone-verification": {
+      buildWhatsAppVerificationUrl: () => "https://wa.me/919999999999?text=OTP",
+      createPendingPhoneVerification: async () => ({
+        code: "123456",
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      }),
+      findVerifiedPhoneOwner: async () => null,
+      getBusinessWhatsAppNumber: () => "+919999999999",
+      hashValue: (value) => String(value),
+    },
   });
   const sendRoute = harness.loadModule("app/api/auth/email-otp/send/route.ts");
   const verifyRoute = harness.loadModule("app/api/auth/email-otp/verify/route.ts");
@@ -612,7 +637,32 @@ test("Email OTP send & verify routes reject unauthenticated calls (401), fail cl
     assert.equal(okVerify.status, 200);
     assert.equal((await okVerify.json()).emailVerified, true);
     assert.equal(firebaseEmailVerified, true);
+    assert.equal(firebaseEmail, "verifyme@example.com");
     assert.equal(db.read("users/u-route-otp").emailVerified, true);
+    assert.equal(db.read("users/u-route-otp").email, "verifyme@example.com");
+
+    // The verified account's existing Firebase token remains valid for authenticated dashboard APIs.
+    const phoneStartRoute = harness.loadModule("app/api/verify/phone/start/route.ts");
+    const phoneStart = await phoneStartRoute.POST(
+      new NextRequest("http://localhost/api/verify/phone/start", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer tok-verify",
+        },
+        body: JSON.stringify({ phoneNumber: "+919876543210" }),
+      }),
+    );
+    assert.equal(phoneStart.status, 200, JSON.stringify(await phoneStart.json()));
+
+    const profileRoute = harness.loadModule("app/api/profile/route.ts");
+    const profileResponse = await profileRoute.GET(
+      new NextRequest("http://localhost/api/profile", {
+        headers: { authorization: "Bearer tok-verify" },
+      }),
+    );
+    assert.equal(profileResponse.status, 200);
+    assert.equal((await profileResponse.json()).email, "verifyme@example.com");
   } finally {
     resetUserRateLimits("u-route-otp");
     if (prevSmtpUser === undefined) delete process.env.SMTP_USER;
@@ -628,4 +678,14 @@ test("Email OTP send & verify routes reject unauthenticated calls (401), fail cl
     if (prevMongo === undefined) delete process.env.MONGODB_URI;
     else process.env.MONGODB_URI = prevMongo;
   }
+});
+
+test("Dashboard email settings follow profile hydration and phone verification refreshes an expired token once", () => {
+  const dashboardSource = fs.readFileSync(
+    path.join(PROJECT_ROOT, "components/DashboardClient.tsx"),
+    "utf8",
+  );
+  assert.match(dashboardSource, /value=\{profileEmail\}/);
+  assert.match(dashboardSource, /setProfileEmail\(parsedProfile\.data\.email \|\| currentUser\.email \|\| ""\)/);
+  assert.match(dashboardSource, /if \(response\.status === 401\)[\s\S]*?user\.getIdToken\(true\)/);
 });
