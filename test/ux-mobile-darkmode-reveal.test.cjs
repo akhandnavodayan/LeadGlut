@@ -49,6 +49,7 @@ test("DashboardClient includes RBAC-filtered mobile navigation bar and CSS keeps
   assert.match(cssSrc, /\[data-theme="dark"\]\s+\.landing-page\s+\.price-card/);
   assert.match(cssSrc, /\[data-theme="dark"\]\s+\.admin-report-table tbody tr:nth-child\(even\)/);
   assert.match(cssSrc, /\.admin-wallet-settings-grid/);
+  assert.match(cssSrc, /\.landing-footer\s*\{[\s\S]*grid-template-columns:/);
 });
 
 test("Nginx upstream keepalive and IPv4-first DNS order are configured", () => {
