@@ -126,6 +126,7 @@ test("SEO canonical domain strategy, metadata builders, and JSON-LD schemas are 
     "https://peerlist.io/leadglut",
     "https://www.linkedin.com/in/leadglut/",
     "https://www.producthunt.com/@leadglut",
+    "https://x.com/LeadGlut",
   ]);
   const faqNode = graphDoc["@graph"].find((n) => n["@type"] === "FAQPage");
   assert.ok(faqNode.mainEntity.length >= 4);

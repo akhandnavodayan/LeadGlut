@@ -39,6 +39,12 @@ export const OFFICIAL_SOCIAL_PROFILES = [
     handle: "@leadglut",
     url: "https://www.producthunt.com/@leadglut",
   },
+  {
+    platform: "X",
+    label: "X @LeadGlut",
+    handle: "@LeadGlut",
+    url: "https://x.com/LeadGlut",
+  },
 ] as const;
 
 export const SECONDARY_PUBLIC_HOSTS = new Set([
