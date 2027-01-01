@@ -26,6 +26,7 @@ test("every free tools page has unique metadata, a canonical path, and home/lead
 
     assert.ok(title, `${file} must define a title`);
     assert.ok(!titles.has(title), `${file} title must be unique`);
+    assert.ok(title.length <= 50, `${file} title must stay concise (<= 50 chars before suffix); got ${title.length}`);
     titles.add(title);
     assert.ok(description, `${file} must define a meta description`);
     assert.ok(
@@ -35,6 +36,11 @@ test("every free tools page has unique metadata, a canonical path, and home/lead
     assert.equal(pathOption, canonicalPath, `${file} must set its canonical metadata path`);
     assert.match(source, /buildPageMetadata\(/, `${file} must use shared metadata handling`);
     assert.match(source, /<GrowthShell>/, `${file} must render shared internal navigation`);
+    assert.match(source, /href="\/leads"/, `${file} must link to /leads inside page body`);
+    assert.match(source, /href="\/(\?signup=1)?"/, `${file} must link to / inside page body`);
+    if (canonicalPath !== "/tools") {
+      assert.match(source, /"@type":\s*"WebApplication"/, `${file} must emit WebApplication JSON-LD`);
+    }
   }
 
   const shell = fs.readFileSync(path.join(ROOT, "components/pages/GrowthShell.tsx"), "utf8");

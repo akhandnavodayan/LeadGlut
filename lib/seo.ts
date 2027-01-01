@@ -27,6 +27,18 @@ export const OFFICIAL_SOCIAL_PROFILES = [
     handle: "leadglut",
     url: "https://peerlist.io/leadglut",
   },
+  {
+    platform: "LinkedIn",
+    label: "LinkedIn",
+    handle: "leadglut-india-922a98459",
+    url: "https://www.linkedin.com/in/leadglut-india-922a98459/",
+  },
+  {
+    platform: "Product Hunt",
+    label: "Product Hunt",
+    handle: "@leadglut",
+    url: "https://www.producthunt.com/@leadglut",
+  },
 ] as const;
 
 export const SECONDARY_PUBLIC_HOSTS = new Set([

@@ -13,7 +13,7 @@ import {
 const PAGE_URL = canonicalUrlForPath("/tools/cold-call-opener-generator");
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Free Hindi & English Cold Call Opener Script Generator",
+  title: "Hindi & English Cold Call Script Generator",
   description:
     "Generate Hindi, Hinglish and English cold-call scripts with objection replies for clinics, salons and Indian local businesses.",
   path: "/tools/cold-call-opener-generator",
@@ -67,6 +67,24 @@ export default function ColdCallOpenerGeneratorPage() {
       </section>
 
       <ColdCallOpenerTool />
+
+      <section className="growth-grid-3" style={{ marginTop: 28 }}>
+        <article className="growth-card">
+          <h3>225+ Lead Markets</h3>
+          <p>Find phone-verified Indian clinics, salons, and brokers at ₹1.</p>
+          <Link className="share-pill-btn" href="/leads">Explore /leads →</Link>
+        </article>
+        <article className="growth-card">
+          <h3>WhatsApp Scripts</h3>
+          <p>Follow up warm calls with 12+ Hinglish WhatsApp &amp; SMS templates.</p>
+          <Link className="share-pill-btn" href="/tools/outreach-templates">Copy scripts →</Link>
+        </article>
+        <article className="growth-card">
+          <h3>Launch LeadGlut</h3>
+          <p>Unlock prospects &amp; track call outcomes in Saved Leads CRM.</p>
+          <Link className="share-pill-btn" href="/">LeadGlut Home →</Link>
+        </article>
+      </section>
     </GrowthShell>
   );
 }

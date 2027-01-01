@@ -13,7 +13,7 @@ import {
 const PAGE_URL = canonicalUrlForPath("/tools/outreach-templates");
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "12+ Cold WhatsApp, SIM SMS & Email Templates for Indian B2B Sales",
+  title: "12+ Cold WhatsApp, SMS & Email Scripts (India)",
   description:
     "Copy free WhatsApp, Hinglish, SMS and email outreach templates to pitch local businesses across India with confidence.",
   path: "/tools/outreach-templates",
@@ -31,6 +31,17 @@ export default function OutreachTemplatesPage() {
     { name: "Free Tools", path: "/tools" },
     { name: "Cold Outreach Scripts", path: "/tools/outreach-templates" },
   ]);
+
+  const appSchema = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "LeadGlut Cold WhatsApp, SMS & Email Templates",
+    url: PAGE_URL,
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    isAccessibleForFree: true,
+    offers: { "@type": "Offer", price: "0", priceCurrency: "INR" },
+  };
 
   const faqSchema = {
     "@context": "https://schema.org",
@@ -58,6 +69,7 @@ export default function OutreachTemplatesPage() {
   return (
     <GrowthShell>
       <StructuredData data={breadcrumbs} />
+      <StructuredData data={appSchema} />
       <StructuredData data={faqSchema} />
 
       <nav aria-label="Breadcrumb" style={{ marginBottom: 18, fontSize: 13 }}>
@@ -87,6 +99,24 @@ export default function OutreachTemplatesPage() {
       </section>
 
       <OutreachTemplatesTool />
+
+      <section className="growth-grid-3" style={{ marginTop: 28 }}>
+        <article className="growth-card">
+          <h3>225+ Lead Markets</h3>
+          <p>Pick your niche &amp; city to find prospects ready for these scripts.</p>
+          <Link className="share-pill-btn" href="/leads">Explore /leads →</Link>
+        </article>
+        <article className="growth-card">
+          <h3>Cold Call Openers</h3>
+          <p>Pair WhatsApp outreach with 30-sec Hinglish &amp; Hindi call scripts.</p>
+          <Link className="share-pill-btn" href="/tools/cold-call-opener-generator">Generate script →</Link>
+        </article>
+        <article className="growth-card">
+          <h3>Automate on LeadGlut</h3>
+          <p>Send templated WhatsApp &amp; SIM SMS campaigns from ₹1/lead.</p>
+          <Link className="share-pill-btn" href="/">LeadGlut Home →</Link>
+        </article>
+      </section>
     </GrowthShell>
   );
 }

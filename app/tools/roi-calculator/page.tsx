@@ -13,7 +13,7 @@ import {
 const PAGE_URL = canonicalUrlForPath("/tools/roi-calculator");
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Agency Lead Generation ROI Calculator (₹1/Lead Economics)",
+  title: "Agency Lead Gen ROI Calculator (₹1/Lead)",
   description:
     "Estimate agency profit, client acquisition cost and break-even return from local business leads at ₹1 each.",
   path: "/tools/roi-calculator",
@@ -91,6 +91,24 @@ export default function RoiCalculatorPage() {
       </section>
 
       <RoiCalculatorTool />
+
+      <section className="growth-grid-3" style={{ marginTop: 28 }}>
+        <article className="growth-card">
+          <h3>225+ Lead Markets</h3>
+          <p>Explore Indian cities &amp; local industries with active B2B demand.</p>
+          <Link className="share-pill-btn" href="/leads">Browse directory →</Link>
+        </article>
+        <article className="growth-card">
+          <h3>INR Proposal Maker</h3>
+          <p>Turn ROI projections into a clean WhatsApp retainer proposal.</p>
+          <Link className="share-pill-btn" href="/tools/agency-proposal-maker">Open builder →</Link>
+        </article>
+        <article className="growth-card">
+          <h3>₹1/Lead Workspace</h3>
+          <p>Start Pay-As-You-Go lead discovery on LeadGlut homepage.</p>
+          <Link className="share-pill-btn" href="/">LeadGlut Home →</Link>
+        </article>
+      </section>
     </GrowthShell>
   );
 }

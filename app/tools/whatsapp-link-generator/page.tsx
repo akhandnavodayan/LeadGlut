@@ -13,7 +13,7 @@ import {
 const PAGE_URL = canonicalUrlForPath("/tools/whatsapp-link-generator");
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Free WhatsApp Link & QR Code Generator for Business (India)",
+  title: "Free WhatsApp Link & QR Generator (India)",
   description:
     "Create free WhatsApp wa.me links and custom QR codes with Hindi or English messages. No signup or watermarks.",
   path: "/tools/whatsapp-link-generator",
@@ -119,11 +119,16 @@ export default function WhatsAppLinkGeneratorPage() {
           <Link className="share-pill-btn" href="/tools/outreach-templates">Browse scripts →</Link>
         </article>
         <article className="growth-card">
-          <h3>100+ Lead Markets</h3>
+          <h3>225+ Lead Markets</h3>
           <p>Unlock verified local leads across Indian cities from ₹1.</p>
           <Link className="share-pill-btn" href="/leads">Explore directory →</Link>
         </article>
       </section>
+      <div className="growth-cta-row" style={{ marginTop: 18 }}>
+        <Link className="share-pill-btn" href="/">
+          ← LeadGlut Home (₹1/Lead Finder)
+        </Link>
+      </div>
     </GrowthShell>
   );
 }

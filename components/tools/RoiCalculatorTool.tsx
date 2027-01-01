@@ -128,7 +128,7 @@ export function RoiCalculatorTool() {
               Start Discovering at ₹1/Lead <span>→</span>
             </Link>
             <Link className="share-pill-btn" href="/leads">
-              Browse 100+ Lead Markets
+              Browse 225+ Lead Markets
             </Link>
           </div>
         </div>

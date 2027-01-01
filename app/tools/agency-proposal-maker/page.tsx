@@ -13,7 +13,7 @@ import {
 const PAGE_URL = canonicalUrlForPath("/tools/agency-proposal-maker");
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Free Agency Quote & INR Package Proposal Generator",
+  title: "Free Agency Quote & INR Proposal Maker",
   description:
     "Create INR quotes for website, local SEO and WhatsApp automation projects, then copy client-ready agency proposals free.",
   path: "/tools/agency-proposal-maker",
@@ -67,6 +67,24 @@ export default function AgencyProposalMakerPage() {
       </section>
 
       <AgencyProposalTool />
+
+      <section className="growth-grid-3" style={{ marginTop: 28 }}>
+        <article className="growth-card">
+          <h3>225+ Lead Markets</h3>
+          <p>Find local businesses ready to pitch across 15 Indian metros.</p>
+          <Link className="share-pill-btn" href="/leads">Browse directory →</Link>
+        </article>
+        <article className="growth-card">
+          <h3>Website Audit Grader</h3>
+          <p>Audit the prospect&apos;s site first before sending your INR quote.</p>
+          <Link className="share-pill-btn" href="/tools/website-audit-checklist">Audit site →</Link>
+        </article>
+        <article className="growth-card">
+          <h3>Hosted CRM Quotes</h3>
+          <p>Send trackable /quote links directly from LeadGlut CRM.</p>
+          <Link className="share-pill-btn" href="/">LeadGlut Home →</Link>
+        </article>
+      </section>
     </GrowthShell>
   );
 }

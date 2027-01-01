@@ -106,6 +106,24 @@ export default function WebsiteAuditChecklistPage() {
           </details>
         </div>
       </section>
+
+      <section className="growth-grid-3" style={{ marginTop: 24 }}>
+        <article className="growth-card">
+          <h3>225+ Lead Markets</h3>
+          <p>Browse local clinics, salons, and agencies across 15 Indian cities.</p>
+          <Link className="share-pill-btn" href="/leads">Browse directory →</Link>
+        </article>
+        <article className="growth-card">
+          <h3>INR Proposal Maker</h3>
+          <p>Send a structured WhatsApp quote right after sharing your audit.</p>
+          <Link className="share-pill-btn" href="/tools/agency-proposal-maker">Build quote →</Link>
+        </article>
+        <article className="growth-card">
+          <h3>Start at ₹1/Lead</h3>
+          <p>Discover verified prospects lacking websites inside LeadGlut.</p>
+          <Link className="share-pill-btn" href="/">LeadGlut Home →</Link>
+        </article>
+      </section>
     </GrowthShell>
   );
 }
