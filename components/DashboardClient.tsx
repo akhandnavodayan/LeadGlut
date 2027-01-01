@@ -223,6 +223,12 @@ import {
   sanitizeUiError,
 } from "../lib/safe-fetch";
 import { safeHttpUrl } from "../lib/html-escape";
+import {
+  buildGrowthShareUrl,
+  clearPendingReferralCode,
+  readPendingReferralCode,
+  readStoredGrowthAttribution,
+} from "../lib/growth-attribution-core";
 import { USER_IDLE_TIMEOUT_MS } from "../lib/idle-session-core";
 import {
   IdleTimeoutWatcher,
@@ -684,6 +690,15 @@ export default function DashboardClient({
       return false;
     }
   });
+  const [milestoneNudgeDismissed, setMilestoneNudgeDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem("leadglut-milestone-nudge-dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const autoReferralAttemptedRef = useRef(false);
   const [phonePopupLoginOtpSent, setPhonePopupLoginOtpSent] = useState(false);
   const [phonePopupLoginOtpSentTo, setPhonePopupLoginOtpSentTo] = useState("");
   const [phonePopupLoginCooldown, setPhonePopupLoginCooldown] = useState(0);
@@ -1247,6 +1262,7 @@ export default function DashboardClient({
     if (!user) return;
     const run = (async () => {
       const token = tokenOverride || (await user.getIdToken());
+      const attribution = readStoredGrowthAttribution();
       const attemptFetch = (bypass: boolean) =>
         dedupeRequest(
           `ws:${user.uid}:wallet-init`,
@@ -1255,7 +1271,13 @@ export default function DashboardClient({
               "/api/wallet/initialize",
               {
                 method: "POST",
-                headers: { Authorization: `Bearer ${token}` },
+                headers: attribution
+                  ? {
+                      Authorization: `Bearer ${token}`,
+                      "Content-Type": "application/json",
+                    }
+                  : { Authorization: `Bearer ${token}` },
+                ...(attribution ? { body: JSON.stringify({ attribution }) } : {}),
                 cache: "no-store",
               },
               10_000,
@@ -1472,6 +1494,7 @@ export default function DashboardClient({
         }
 
         const wsCaps = getWorkspaceCapabilities(resolvedWorkspace);
+        const initAttribution = readStoredGrowthAttribution();
         const [walletOutcome, leadsOutcome, savedOutcome, integrationsOutcome, profileOutcome] = await Promise.allSettled([
           wsCaps.canViewWallet
             ? dedupeRequest(
@@ -1479,7 +1502,10 @@ export default function DashboardClient({
                 () =>
                   fetchWithTimeout("/api/wallet/initialize", {
                     method: "POST",
-                    headers: leadHeaders,
+                    headers: initAttribution
+                      ? { ...leadHeaders, "Content-Type": "application/json" }
+                      : leadHeaders,
+                    ...(initAttribution ? { body: JSON.stringify({ attribution: initAttribution }) } : {}),
                     cache: "no-store",
                   }, 15_000).then((r) =>
                     readApiJson<{
@@ -1782,7 +1808,45 @@ export default function DashboardClient({
               setWorkspaceResolved(true);
             }
             if (refRes.status === "fulfilled" && refRes.value.ok && refRes.value.data.myCode) {
-              setReferralSummary(refRes.value.data as ReferralSummaryView);
+              const summaryData = refRes.value.data as ReferralSummaryView;
+              setReferralSummary(summaryData);
+              const pendingRef = readPendingReferralCode();
+              if (
+                pendingRef &&
+                !summaryData.referredByCode &&
+                pendingRef !== summaryData.myCode &&
+                !autoReferralAttemptedRef.current
+              ) {
+                autoReferralAttemptedRef.current = true;
+                void (async () => {
+                  try {
+                    const token = await currentUser.getIdToken();
+                    const res = await fetchWithTimeout(
+                      "/api/wallet/referral",
+                      {
+                        method: "POST",
+                        headers: {
+                          "Content-Type": "application/json",
+                          Authorization: `Bearer ${token}`,
+                        },
+                        body: JSON.stringify({ code: pendingRef }),
+                      },
+                      12_000,
+                    );
+                    const parsed = await readApiJson<{ summary?: ReferralSummaryView }>(res);
+                    if (mounted && parsed.ok && parsed.data.summary) {
+                      setReferralSummary(parsed.data.summary);
+                      showToast("Invite code linked — ₹10 bonus activates after +91 & ₹100 recharge.");
+                    }
+                  } catch {
+                    // Best-effort referral auto-link; user can always enter manually in Wallet.
+                  } finally {
+                    clearPendingReferralCode();
+                  }
+                })();
+              } else if (pendingRef) {
+                clearPendingReferralCode();
+              }
             }
             if (qRes.status === "fulfilled" && qRes.value.ok && typeof qRes.value.data.whatsappQueued === "number") {
               setQueueSummary(qRes.value.data as QueueSummaryState);
@@ -8622,6 +8686,58 @@ export default function DashboardClient({
                       </button>
                     </div>
                   )}
+                  {savedLeads.length >= 3 &&
+                    workspaceCaps.canViewWallet &&
+                    !milestoneNudgeDismissed &&
+                    referralSummary?.myCode && (
+                      <div className="saved-connect-strip saved-milestone-strip macos-card">
+                        <div className="saved-connect-copy">
+                          <span>
+                            <strong>{savedLeads.length} leads unlocked!</strong>{" "}
+                            {activeWorkspacePlan.planId === "payg"
+                              ? "Invite a friend for ₹10 bonus, or remove the LeadGlut WhatsApp footer for ₹1/mo."
+                              : "Invite an agency friend — both earn ₹10 after +91 verify & ₹100 recharge."}
+                          </span>
+                        </div>
+                        <div className="saved-milestone-actions">
+                          <a
+                            href={`https://wa.me/?text=${encodeURIComponent(`Unlock verified Indian local business leads from ₹1/lead & automate WhatsApp on LeadGlut. Sign up via my invite for ₹${referralSummary.rewardRupees} credit: ${buildGrowthShareUrl(typeof window !== "undefined" ? window.location.origin : "https://leadglut.in", referralSummary.myCode, "whatsapp")}`)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="saved-header-btn macos-control"
+                          >
+                            Share &amp; Earn ₹{referralSummary.rewardRupees} ↗
+                          </a>
+                          {activeWorkspacePlan.planId === "payg" && (
+                            <button
+                              type="button"
+                              className="saved-header-btn macos-control"
+                              onClick={() => {
+                                setWalletSectionTab("plans");
+                                setActiveNav("Wallet");
+                              }}
+                            >
+                              Remove footer (₹1/mo) →
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="saved-header-btn macos-control"
+                            aria-label="Dismiss referral milestone notice"
+                            onClick={() => {
+                              setMilestoneNudgeDismissed(true);
+                              try {
+                                window.localStorage.setItem("leadglut-milestone-nudge-dismissed", "1");
+                              } catch {
+                                // Ignore storage restriction.
+                              }
+                            }}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   {previewOutreachOpen && savedLeads.length > 0 && (() => {
                     const sampleLead: Lead = selectedSavedLeadObjects[0] || filteredSavedLeads[0] || savedLeads[0];
                     const channelPresets = userTemplates.filter((tpl) => tpl.channel === savedTemplateTab);

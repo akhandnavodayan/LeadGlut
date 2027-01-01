@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/api-auth";
 import { isQuotaExceededError, resolveApiError } from "../../../../lib/api-errors";
 import { adminServices } from "../../../../lib/firebase-admin";
+import { sanitizeAttributionPayload } from "../../../../lib/growth-attribution-core";
 import { runWithTimeout } from "../../../../lib/timeout";
 import { parsePaginationParams } from "../../../../lib/pagination";
 import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
@@ -12,6 +13,7 @@ import { getOrLoadCached } from "../../../../lib/ttl-cache";
 import {
   listMongoWalletTransactions,
   loadMongoWalletAccount,
+  recordFirstTouchAttributionToMongo,
   syncWalletAccountToMongo,
 } from "../../../../lib/wallet-mongo";
 import {
@@ -38,6 +40,18 @@ async function recoverLinkedPhoneFromAuth(uid: string, tokenPhone: unknown): Pro
   });
 }
 
+async function readOptionalAttribution(request: NextRequest) {
+  if (request.method !== "POST") return null;
+  try {
+    const rawText = await request.text();
+    if (!rawText || rawText.length > 4096) return null;
+    const parsed = JSON.parse(rawText) as { attribution?: unknown };
+    return sanitizeAttributionPayload(parsed?.attribution ?? parsed);
+  } catch {
+    return null;
+  }
+}
+
 async function handleInitialize(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
@@ -48,8 +62,11 @@ async function handleInitialize(request: NextRequest) {
         { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Cache-Control": "no-store" } },
       );
     }
+    const [attribution, workspace] = await Promise.all([
+      readOptionalAttribution(request),
+      resolveWorkspaceForUser(adminServices().db, user),
+    ]);
     const { db } = adminServices();
-    const workspace = await resolveWorkspaceForUser(db, user);
     assertWorkspaceRole(workspace, ["owner"], "access the workspace wallet");
     try {
       const initialization = await initializeWallet(db, user);
@@ -76,6 +93,9 @@ async function handleInitialize(request: NextRequest) {
       const [history, activePlan] = await Promise.all([
         getWalletTransactionHistory(db, user.uid, historyPaging.limit).catch(() => []),
         loadWorkspacePlan({ db, userId: workspace.workspaceOwnerUid }).catch(() => null),
+        attribution
+          ? recordFirstTouchAttributionToMongo(user.uid, attribution).catch(() => false)
+          : Promise.resolve(false),
       ]);
 
       return NextResponse.json(

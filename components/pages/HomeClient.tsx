@@ -37,6 +37,7 @@ import {
 } from "../../lib/safe-fetch";
 import { ActionFeedback } from "../../components/ActionFeedback";
 import { BrandMark, Logo } from "../../components/BrandGlyphs";
+import { captureBrowserGrowthAttribution } from "../../lib/growth-attribution-core";
 import { ShareActions } from "../../components/seo/ShareActions";
 import { PasswordInput } from "../../components/PasswordInput";
 import { ThemeToggleButton } from "../../components/ThemeToggle";
@@ -219,6 +220,7 @@ export function HomeClient({
   } | null>(null);
 
   useEffect(() => {
+    captureBrowserGrowthAttribution();
     const url = new URL(window.location.href);
     let mutated = false;
     if (url.searchParams.has("_cr")) {
@@ -1521,7 +1523,7 @@ export function HomeClient({
             <div className="footer-links">
               <div>
                 <strong>Product</strong>
-                <SmartLink href="/leads">100+ Lead Markets</SmartLink>
+                <SmartLink href="/leads">225+ Lead Markets</SmartLink>
                 <SmartLink href="/tools">Free Growth Tools</SmartLink>
                 <SmartLink href="/solutions/google-maps-lead-finder-india">Maps Lead Finder</SmartLink>
                 <SmartLink href="/solutions/whatsapp-outreach-crm-india">WhatsApp CRM</SmartLink>

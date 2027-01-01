@@ -10617,6 +10617,35 @@ summary:focus-visible,
   }
 }
 
+.saved-milestone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.admin-funnel-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.admin-funnel-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(33, 52, 41, 0.14);
+  background: rgba(244, 249, 244, 0.9);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+[data-theme="dark"] .admin-funnel-pill {
+  background: #16221e;
+  border-color: rgba(226, 239, 233, 0.16);
+  color: #e2e8f0;
+}
+
 @media (max-width: 900px) {
   .growth-grid-2,
   .growth-grid-3 {

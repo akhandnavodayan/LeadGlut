@@ -70,6 +70,10 @@ type AdminData = {
     activeUsers: number;
     inactiveWeek: number;
     inactiveMonth: number;
+    phoneVerifiedUsers?: number;
+    paidUsers?: number;
+    readyToNudgeUsers?: number;
+    topSources?: Array<{ source: string; count: number }>;
   };
   quotaDegraded?: boolean;
   monthlyReport: Array<{
@@ -110,6 +114,10 @@ type AdminData = {
     walletBalance: number;
     blockedUntil?: unknown;
     permanentlyBlocked?: boolean;
+    phoneVerified?: boolean;
+    topupCount?: number;
+    acquisitionSource?: string;
+    acquisitionLandingPath?: string;
     history: Array<{
       id: string;
       type?: string;
@@ -966,6 +974,18 @@ export default function AdminPage() {
             <small>Inactive 30 days</small>
             <strong>{data.stats.inactiveMonth}</strong>
           </div>
+          <div>
+            <small>+91 verified</small>
+            <strong>{data.stats.phoneVerifiedUsers ?? 0}</strong>
+          </div>
+          <div>
+            <small>Paid users</small>
+            <strong>{data.stats.paidUsers ?? 0}</strong>
+          </div>
+          <div>
+            <small>Ready to nudge (+91, ₹0)</small>
+            <strong>{data.stats.readyToNudgeUsers ?? 0}</strong>
+          </div>
         </div>
         {activeSection === "push" && (
           <section
@@ -1057,6 +1077,19 @@ export default function AdminPage() {
                   })}
                 </div>
                 <div className="report-chart-total">₹{data.monthlyReport.reduce((sum, item) => sum + item.topup, 0).toLocaleString("en-IN")} <small>total top-ups</small></div>
+              </div>
+            </div>
+            <div className="admin-card admin-report-card">
+              <div className="report-table-heading"><div><span className="panel-kicker">Acquisition channels</span><h3>Top signup sources</h3></div><span className="report-record-count">{(data.stats.topSources || []).length} channels</span></div>
+              <div className="admin-funnel-sources">
+                {(data.stats.topSources || []).map((item) => (
+                  <span className="admin-funnel-pill" key={item.source}>
+                    <strong>{item.source}</strong> · {item.count} user{item.count === 1 ? "" : "s"}
+                  </span>
+                ))}
+                {(!data.stats.topSources || !data.stats.topSources.length) && (
+                  <p className="admin-help">Attribution data populates as users initialize workspaces.</p>
+                )}
               </div>
             </div>
             <div className="admin-card admin-report-card">
@@ -1251,6 +1284,12 @@ export default function AdminPage() {
                       : user.blockedUntil
                         ? "Temporarily blocked"
                         : "Active"}
+                    {user.acquisitionSource ? ` · Source: ${user.acquisitionSource}` : ""}
+                    {user.phoneVerified
+                      ? user.topupCount && user.topupCount > 0
+                        ? ` · Paid (${user.topupCount})`
+                        : " · Ready to nudge"
+                      : ""}
                   </small>
                 </div>
                 <button
@@ -1321,6 +1360,14 @@ export default function AdminPage() {
                   <strong>
                     ₹{selectedUser.walletBalance.toLocaleString("en-IN")}
                   </strong>
+                  {selectedUser.email && (!selectedUser.topupCount || selectedUser.topupCount === 0) && (
+                    <a
+                      href={`mailto:${encodeURIComponent(selectedUser.email)}?subject=${encodeURIComponent("Quick help getting started with LeadGlut (₹1/lead)")}&body=${encodeURIComponent(`Hi ${selectedUser.displayName || "there"},\n\nI saw you joined LeadGlut! Want help finding local business leads without websites in your city? Verify +91 and top up ₹100 to unlock your ₹10 bonus credit.\n\nReply anytime or open: https://leadglut.in/leads\n\n- Akhand, LeadGlut`)}`}
+                      className="text-button"
+                    >
+                      Send check-in email ↗
+                    </a>
+                  )}
                 </div>
                 <nav
                   className="admin-user-tabs"

@@ -1,4 +1,16 @@
 export function loadMongoWalletAccount(uid: string): Promise<Record<string, unknown> | null>;
+export function recordFirstTouchAttributionToMongo(
+  uid: string,
+  attribution: {
+    source?: string;
+    medium?: string;
+    campaign?: string;
+    content?: string;
+    landingPath?: string;
+    referrerHost?: string;
+  } | null,
+  now?: Date,
+): Promise<boolean>;
 export function syncWalletAccountToMongo(uid: string, fields: Record<string, unknown>, now?: Date): Promise<boolean>;
 export function recordWalletTransactionToMongo(
   uid: string,

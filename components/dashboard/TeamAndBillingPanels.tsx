@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Gift, Receipt, Repeat, Send, Sparkles, Trash2, UserPlus, Webhook } from "lucide-react";
+import { buildGrowthShareUrl } from "../../lib/growth-attribution-core";
 import { dedupeRequest, invalidateDedupedRequests } from "../../lib/request-dedupe";
 
 let billingPlansRateLimitedUntilMs = 0;
@@ -307,6 +308,8 @@ export function ReferralWalletCard({
       ? window.location.origin
       : (process.env.NEXT_PUBLIC_SITE_URL || "https://leadglut.in").replace(/\/+$/, "");
   const shareUrl = `${shareOrigin}/?ref=${encodeURIComponent(referral.myCode)}`;
+  const waShareUrl = buildGrowthShareUrl(shareOrigin, referral.myCode, "whatsapp");
+  const xShareUrl = buildGrowthShareUrl(shareOrigin, referral.myCode, "x");
 
   return (
     <div className="wallet-card macos-card referral-card">
@@ -345,7 +348,7 @@ export function ReferralWalletCard({
             Copy invite link
           </button>
           <a
-            href={`https://wa.me/?text=${encodeURIComponent(`Find verified Indian local business leads from ₹1/lead + automate WhatsApp & CRM on LeadGlut. Sign up & get ₹${referral.rewardRupees} referral credit: ${shareUrl}`)}`}
+            href={`https://wa.me/?text=${encodeURIComponent(`Find verified Indian local business leads from ₹1/lead + automate WhatsApp & CRM on LeadGlut. Sign up & get ₹${referral.rewardRupees} referral credit: ${waShareUrl}`)}`}
             target="_blank"
             rel="noopener noreferrer"
             className="referral-pill-btn macos-control"
@@ -353,7 +356,7 @@ export function ReferralWalletCard({
             Share WhatsApp ↗
           </a>
           <a
-            href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Using LeadGlut to discover Google Maps business leads in India at ₹1/lead + automate WhatsApp outreach. Join via my invite for ₹${referral.rewardRupees} credit:`)}&url=${encodeURIComponent(shareUrl)}`}
+            href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Using LeadGlut to discover Google Maps business leads in India at ₹1/lead + automate WhatsApp outreach. Join via my invite for ₹${referral.rewardRupees} credit:`)}&url=${encodeURIComponent(xShareUrl)}`}
             target="_blank"
             rel="noopener noreferrer"
             className="referral-pill-btn macos-control"

@@ -453,9 +453,19 @@ async function handleGet(request: NextRequest) {
         const profileOverride = mongoProfilesById.get(item.id);
         const user = item.data;
         const authUser = authById.get(item.id) || null;
-        const history = txByUid.get(item.id) || [];
+          const history = txByUid.get(item.id) || [];
           const userEmail = typeof user.email === "string" ? user.email : "";
           const walletPaise = Number(user.walletBalancePaise);
+          const phoneVerified = Boolean(user.phoneVerified || user.phoneE164);
+          const topupCount = history.filter((tx) => tx?.type === "topup").length;
+          const acquisitionSource =
+            typeof user.acquisitionSource === "string" && user.acquisitionSource.trim()
+              ? user.acquisitionSource.trim()
+              : "direct";
+          const acquisitionLandingPath =
+            typeof user.acquisitionLandingPath === "string" && user.acquisitionLandingPath.trim()
+              ? user.acquisitionLandingPath.trim()
+              : "/";
           const displayName =
             profileOverride?.displayName ||
             authUser?.displayName ||
@@ -478,6 +488,10 @@ async function handleGet(request: NextRequest) {
             createdAt: user.createdAt || null,
             blockedUntil: activeBlockedUntil,
             permanentlyBlocked: Boolean(user.permanentlyBlocked),
+            phoneVerified,
+            topupCount,
+            acquisitionSource,
+            acquisitionLandingPath,
             history,
           };
       });
@@ -531,6 +545,15 @@ async function handleGet(request: NextRequest) {
             }))
           : [];
 
+      const sourceCounts = new Map<string, number>();
+      for (const u of users) {
+        sourceCounts.set(u.acquisitionSource, (sourceCounts.get(u.acquisitionSource) || 0) + 1);
+      }
+      const topSources = Array.from(sourceCounts.entries())
+        .map(([source, count]) => ({ source, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 6);
+
       return {
         settings: {
           ...(mongoSettingsDoc || settingsSnapshot?.data() || {}),
@@ -556,6 +579,10 @@ async function handleGet(request: NextRequest) {
             const active = dateValue(item.data.lastActiveAt || item.data.updatedAt || item.data.createdAt)?.getTime() ?? 0;
             return active < monthStart;
           }).length,
+          phoneVerifiedUsers: users.filter((item) => item.phoneVerified).length,
+          paidUsers: users.filter((item) => item.topupCount > 0).length,
+          readyToNudgeUsers: users.filter((item) => item.phoneVerified && item.topupCount === 0).length,
+          topSources,
         },
         monthlyReport,
         users,
