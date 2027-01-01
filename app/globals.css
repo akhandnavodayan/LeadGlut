@@ -8014,6 +8014,332 @@ summary:focus-visible,
   color: #a6b7ab !important;
 }
 
+/* Manual PhonePe / UPI Recharge & Admin Approvals */
+.manual-upi-card {
+  gap: 16px;
+}
+
+.manual-upi-pay-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(23, 33, 29, 0.12);
+  background: rgba(246, 249, 246, 0.9);
+}
+
+.manual-upi-qr-wrap {
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid rgba(23, 33, 29, 0.1);
+  flex-shrink: 0;
+}
+
+.manual-upi-pay-details {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.manual-upi-step-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #2f6338;
+}
+
+.manual-upi-payee-name {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.manual-upi-id-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.manual-upi-id-row code {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(23, 33, 29, 0.06);
+  color: #17211d;
+  font-size: 12.5px;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.manual-upi-deeplink-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  text-decoration: none;
+}
+
+.manual-upi-form {
+  display: grid;
+  gap: 12px;
+}
+
+.manual-upi-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.manual-upi-form-grid label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.manual-upi-upload-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(23, 33, 29, 0.24);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.manual-upi-upload-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manual-upi-upload-trigger input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.manual-upi-screenshot-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(23, 33, 29, 0.12);
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.manual-upi-screenshot-preview img {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(23, 33, 29, 0.12);
+}
+
+.manual-upi-screenshot-preview > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.manual-upi-screenshot-preview small {
+  color: #59645d;
+  font-size: 11.5px;
+}
+
+.dashboard-page .wallet-grid .manual-upi-history-card {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 12px;
+  padding: 20px 22px;
+}
+
+.manual-upi-requests-list {
+  display: grid;
+  gap: 10px;
+}
+
+.manual-upi-request-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(23, 33, 29, 0.1);
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.manual-upi-request-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.manual-upi-request-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.manual-upi-request-top code {
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgba(23, 33, 29, 0.06);
+  font-size: 12px;
+}
+
+.manual-upi-status-pill,
+.manual-upi-bonus-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.manual-upi-status-pill.pending {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b4d;
+}
+
+.manual-upi-status-pill.approved,
+.manual-upi-bonus-pill {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #22c55e4d;
+}
+
+.manual-upi-status-pill.rejected {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #ef44444d;
+}
+
+.manual-upi-reject-reason {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #b91c1c;
+}
+
+.admin-upi-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+}
+
+.admin-upi-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(9, 14, 11, 0.7);
+  backdrop-filter: blur(6px);
+}
+
+.admin-upi-modal {
+  width: min(100%, 460px);
+  display: grid;
+  gap: 14px;
+  padding: 22px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #17211d;
+  border: 1px solid rgba(23, 33, 29, 0.14);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+}
+
+.admin-upi-modal-wide {
+  width: min(100%, 640px);
+}
+
+@media (max-width: 720px) {
+  .manual-upi-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+[data-theme="dark"] .manual-upi-pay-box,
+[data-theme="dark"] .manual-upi-screenshot-preview,
+[data-theme="dark"] .manual-upi-request-row {
+  background: #141e19;
+  border-color: rgba(226, 239, 233, 0.14);
+}
+
+[data-theme="dark"] .manual-upi-step-label {
+  color: #9ae8a9;
+}
+
+[data-theme="dark"] .manual-upi-id-row code,
+[data-theme="dark"] .manual-upi-request-top code {
+  background: #1d2b24;
+  color: #e6f2eb;
+}
+
+[data-theme="dark"] .manual-upi-upload-trigger {
+  background: #121b16;
+  border-color: rgba(226, 239, 233, 0.22);
+  color: #e2ebe7;
+}
+
+[data-theme="dark"] .manual-upi-status-pill.pending {
+  background: rgba(217, 119, 6, 0.2);
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+[data-theme="dark"] .manual-upi-status-pill.approved,
+[data-theme="dark"] .manual-upi-bonus-pill {
+  background: rgba(34, 197, 94, 0.18);
+  color: #9ae8a9;
+  border-color: rgba(74, 222, 128, 0.32);
+}
+
+[data-theme="dark"] .manual-upi-status-pill.rejected {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+[data-theme="dark"] .manual-upi-reject-reason {
+  color: #fca5a5;
+}
+
+[data-theme="dark"] .admin-upi-modal {
+  background: #131d18;
+  color: #f1f5f9;
+  border-color: rgba(226, 239, 233, 0.16);
+}
+
 /* Mobile Dashboard Navigation Bar (<= 600px where .sidebar hides) */
 .mobile-dashboard-nav {
   display: none;

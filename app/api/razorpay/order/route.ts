@@ -26,6 +26,7 @@ import {
   sanitizeGatewayText,
 } from "../../../../lib/razorpay-errors";
 import { loadAppPricingSettings } from "../../../../lib/pricing-config";
+import { getPaymentsProvider } from "../../../../lib/payment-provider";
 import { parseJsonWithSchema, RazorpayOrderSchema } from "../../../../lib/validation-schemas";
 
 async function handlePost(request: NextRequest) {
@@ -43,6 +44,15 @@ async function handlePost(request: NextRequest) {
       loadAppPricingSettings({ db }),
     ]);
     assertWorkspaceRole(workspace, ["owner"], "recharge the workspace wallet");
+    if (getPaymentsProvider() === "manual_upi") {
+      return NextResponse.json(
+        {
+          error: "Razorpay checkout is currently paused while Manual UPI recharge is active.",
+          code: "MANUAL_UPI_ACTIVE",
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     if (amount < pricingSettings.minRechargeInr) {
       return NextResponse.json(
         {

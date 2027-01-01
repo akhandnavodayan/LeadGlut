@@ -421,6 +421,7 @@ export function WorkspacePlansCard({
   onCheckoutOrder,
   onNotify,
   onPlanChange,
+  manualUpiEnabled = false,
 }: {
   getToken: () => Promise<string | null>;
   onCheckoutOrder: (order: {
@@ -439,6 +440,7 @@ export function WorkspacePlansCard({
     removeWhatsappBranding: boolean;
     expiresAt: string | null;
   }) => void;
+  manualUpiEnabled?: boolean;
 }) {
   const [plans, setPlans] = useState<PlanViewItem[]>([]);
   const [activePlanId, setActivePlanId] = useState("payg");
@@ -787,6 +789,16 @@ export function WorkspacePlansCard({
           )}
         </div>
       )}
+      {manualUpiEnabled && (
+        <div className="plans-autopay-banner" role="status">
+          <div>
+            <strong>Manual UPI mode is active</strong>
+            <small>
+              Online Razorpay plan checkout is temporarily paused. Use the PhonePe / UPI form above to recharge your wallet.
+            </small>
+          </div>
+        </div>
+      )}
       {plans.length > 0 && (
         <div className="plans-tier-grid">
           {plans.map((plan) => {
@@ -819,13 +831,19 @@ export function WorkspacePlansCard({
                       ? "text-button macos-control plan-tier-cta"
                       : "primary-button macos-control plan-tier-cta"
                   }
-                  disabled={busyId !== null || (isCurrent && !canSwitchToAutopay)}
+                  disabled={
+                    busyId !== null ||
+                    (isCurrent && !canSwitchToAutopay) ||
+                    (manualUpiEnabled && plan.priceInr > 0)
+                  }
                   onClick={() => void handlePlanSelect(plan)}
                 >
                   {isCurrent && !canSwitchToAutopay ? (
                     <>
                       <Check size={14} /> {autopayEnabled ? "Active · Autopay" : "Current Plan"}
                     </>
+                  ) : manualUpiEnabled && plan.priceInr > 0 ? (
+                    "Paused in UPI Mode"
                   ) : busyId === plan.id ? (
                     "Preparing…"
                   ) : plan.priceInr === 0 ? (

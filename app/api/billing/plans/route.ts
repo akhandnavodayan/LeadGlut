@@ -22,6 +22,7 @@ import {
   updateWorkspaceAutopayState,
 } from "../../../../lib/plans-store";
 import { loadAppPricingSettings } from "../../../../lib/pricing-config";
+import { getManualUpiConfig, getPaymentsProvider } from "../../../../lib/payment-provider";
 import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
@@ -79,6 +80,7 @@ async function handleGet(request: NextRequest) {
           leadPrice: pricingSettings.leadPrice,
           welcomeBonus: pricingSettings.welcomeBonus,
         },
+        paymentConfig: getManualUpiConfig(),
       },
       { headers: { "Cache-Control": "no-store" } },
     );
@@ -470,6 +472,16 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json(
         { error: "Verify your +91 mobile number before upgrading your plan." },
         { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    if (getPaymentsProvider() === "manual_upi") {
+      return NextResponse.json(
+        {
+          error: "Online Razorpay plan checkout is currently paused while Manual UPI recharge is active.",
+          code: "MANUAL_UPI_ACTIVE",
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } },
       );
     }
 

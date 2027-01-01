@@ -13,6 +13,7 @@ import { ActionFeedback } from "../../components/ActionFeedback";
 import { ThemeToggleButton } from "../../components/ThemeToggle";
 import { pushAppToast } from "../../components/ToastViewport";
 import { DEFAULT_APP_PRICING, type PlanTierId } from "../../lib/pricing-config-shared";
+import type { ManualUpiRequestDto } from "../../lib/manual-upi-store";
 import {
   DEFAULT_FEATURE_FLAGS,
   FEATURE_FLAG_LABELS,
@@ -286,6 +287,16 @@ export default function AdminPage() {
   const [userModalTab, setUserModalTab] = useState<
     "access" | "promo" | "popup" | "history"
   >("access");
+  const [manualUpiRequests, setManualUpiRequests] = useState<ManualUpiRequestDto[]>([]);
+  const [manualUpiCounts, setManualUpiCounts] = useState({ all: 0, pending: 0, approved: 0, rejected: 0 });
+  const [manualUpiFilter, setManualUpiFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
+  const [manualUpiSearch, setManualUpiSearch] = useState("");
+  const [manualUpiLoading, setManualUpiLoading] = useState(false);
+  const [manualUpiDecisionBusyId, setManualUpiDecisionBusyId] = useState<string | null>(null);
+  const [manualUpiApproveTarget, setManualUpiApproveTarget] = useState<ManualUpiRequestDto | null>(null);
+  const [manualUpiRejectTarget, setManualUpiRejectTarget] = useState<ManualUpiRequestDto | null>(null);
+  const [manualUpiRejectReason, setManualUpiRejectReason] = useState("");
+  const [manualUpiPreviewUrl, setManualUpiPreviewUrl] = useState<string | null>(null);
   const loadDataPromiseRef = useRef<Promise<boolean> | null>(null);
   const lastAdminLoadedAtRef = useRef<number>(0);
   const loadDataRef = useRef<(force?: boolean) => Promise<boolean>>(async () => false);
@@ -324,6 +335,98 @@ export default function AdminPage() {
     }
   };
 
+  const loadManualUpi = async (
+    statusOverride = manualUpiFilter,
+    queryOverride = manualUpiSearch,
+  ) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setManualUpiLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const params = new URLSearchParams({ status: statusOverride, limit: "100" });
+      if (queryOverride.trim()) params.set("q", queryOverride.trim());
+      const res = await fetchWithTimeout(
+        `/api/admin/manual-upi?${params.toString()}`,
+        { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
+        10_000,
+      );
+      const parsed = await readApiJson<{
+        requests?: ManualUpiRequestDto[];
+        counts?: { all: number; pending: number; approved: number; rejected: number };
+      }>(res);
+      if (parsed.ok) {
+        if (Array.isArray(parsed.data.requests)) setManualUpiRequests(parsed.data.requests);
+        if (parsed.data.counts) setManualUpiCounts(parsed.data.counts);
+      }
+    } catch {
+      // Optional refresh
+    } finally {
+      setManualUpiLoading(false);
+    }
+  };
+
+  const decideManualUpi = async (
+    reqItem: ManualUpiRequestDto,
+    action: "approve" | "reject",
+    reason?: string,
+  ) => {
+    const user = auth.currentUser;
+    if (!user || manualUpiDecisionBusyId) return;
+    setManualUpiDecisionBusyId(reqItem.id);
+    setActionFeedback("loading");
+    try {
+      const token = await user.getIdToken();
+      const res = await fetchWithTimeout(
+        `/api/admin/manual-upi/${encodeURIComponent(reqItem.id)}/decision`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            action,
+            ...(action === "reject" && reason ? { rejectionReason: reason } : {}),
+          }),
+        },
+        15_000,
+      );
+      const parsed = await readApiJson<{
+        ok?: boolean;
+        credited?: boolean;
+        balance?: number | null;
+        firstRechargeBonusGranted?: boolean;
+        request?: ManualUpiRequestDto;
+      }>(res);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Decision failed.");
+      }
+      setManualUpiApproveTarget(null);
+      setManualUpiRejectTarget(null);
+      setManualUpiRejectReason("");
+      await Promise.all([loadManualUpi(manualUpiFilter, manualUpiSearch), loadData(true)]);
+      setActionFeedback("success");
+      window.setTimeout(() => setActionFeedback("idle"), 1200);
+      pushAppToast({
+        type: "success",
+        message:
+          action === "approve"
+            ? `Approved ₹${reqItem.amountInr} (UTR ${reqItem.utr})${parsed.data.firstRechargeBonusGranted ? " + ₹10 bonus" : ""}.`
+            : `Rejected UTR ${reqItem.utr}.`,
+      });
+    } catch (error) {
+      setActionFeedback("error");
+      window.setTimeout(() => setActionFeedback("idle"), 1800);
+      pushAppToast({
+        type: "error",
+        message: sanitizeUiError(error, "Could not save manual UPI decision."),
+      });
+    } finally {
+      setManualUpiDecisionBusyId(null);
+    }
+  };
+
   const loadData = async (force = false) => {
     if (!force && loadDataPromiseRef.current) {
       return loadDataPromiseRef.current;
@@ -343,6 +446,7 @@ export default function AdminPage() {
             ? "Running with MongoDB/cached fallback because Firestore read quota is temporarily busy."
             : "",
         );
+        void loadManualUpi();
         return true;
       } catch (error) {
         const message = sanitizeUiError(error, "Admin data could not be loaded.");
@@ -371,6 +475,7 @@ export default function AdminPage() {
       "maintenance",
       "flags",
       "errors",
+      "manual_upi",
       "wallet",
       "coupons",
       "push",
@@ -500,6 +605,15 @@ export default function AdminPage() {
     }
     adminSearchDebouncerRef.current?.trigger(userSearch);
   }, [userSearch]);
+
+  useEffect(() => {
+    if (!authUser) return;
+    const timer = window.setTimeout(() => {
+      void loadManualUpi(manualUpiFilter, manualUpiSearch);
+    }, 220);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser, manualUpiFilter, manualUpiSearch]);
 
   const login = async (event: FormEvent) => {
     event.preventDefault();
@@ -1012,6 +1126,7 @@ export default function AdminPage() {
               ["maintenance", "Maintenance"],
               ["flags", "Feature flags"],
               ["errors", openErrorCount > 0 ? `Error tracker (${openErrorCount})` : "Error tracker"],
+              ["manual_upi", manualUpiCounts.pending > 0 ? `Manual UPI (${manualUpiCounts.pending})` : "Manual UPI"],
               ["wallet", "Wallet & pricing"],
               ["coupons", "Coupons"],
               ["push", "Push notifications"],
@@ -1225,6 +1340,152 @@ export default function AdminPage() {
             </div>
           </section>
         )}
+        <section
+          className={
+            activeSection === "manual_upi"
+              ? "admin-card admin-wide"
+              : "admin-card admin-wide admin-screen-hidden"
+          }
+          id="manual_upi"
+        >
+          <div className="admin-errors-header">
+            <div>
+              <span className="panel-kicker">PhonePe / UPI verification</span>
+              <h2>Manual UPI Approvals ({manualUpiCounts.pending} pending)</h2>
+              <p className="admin-help">
+                Verify the 12-digit UTR and amount in your PhonePe/UPI bank statement before approving. Double-approving the same UTR or request is blocked atomically.
+              </p>
+            </div>
+            <div className="admin-errors-actions">
+              {(["pending", "approved", "rejected", "all"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className={manualUpiFilter === tab ? "active" : ""}
+                  onClick={() => setManualUpiFilter(tab)}
+                >
+                  {tab === "pending"
+                    ? `Pending (${manualUpiCounts.pending})`
+                    : tab === "approved"
+                      ? `Approved (${manualUpiCounts.approved})`
+                      : tab === "rejected"
+                        ? `Rejected (${manualUpiCounts.rejected})`
+                        : `All (${manualUpiCounts.all})`}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="text-button"
+                disabled={manualUpiLoading}
+                onClick={() => void loadManualUpi(manualUpiFilter, manualUpiSearch)}
+              >
+                {manualUpiLoading ? "Refreshing…" : "Refresh"}
+              </button>
+            </div>
+          </div>
+
+          <div className="admin-upi-toolbar">
+            <input
+              type="search"
+              placeholder="Search by 12-digit UTR, user email, name, or UID"
+              value={manualUpiSearch}
+              onChange={(event) => setManualUpiSearch(event.target.value)}
+            />
+          </div>
+
+          <div className="admin-errors-list">
+            {manualUpiRequests.length === 0 ? (
+              <p className="admin-help">
+                {manualUpiFilter === "pending"
+                  ? "No pending UPI recharge requests right now."
+                  : "No UPI recharge requests match this filter."}
+              </p>
+            ) : (
+              manualUpiRequests.map((reqItem) => {
+                const busy = manualUpiDecisionBusyId === reqItem.id;
+                return (
+                  <article className="admin-error-row" key={reqItem.id}>
+                    <div className="admin-error-meta">
+                      <span className={`manual-upi-status-pill ${reqItem.status}`}>
+                        {reqItem.status.toUpperCase()}
+                      </span>
+                      <strong>₹{reqItem.amountInr.toLocaleString("en-IN")}</strong>
+                      <code>UTR: {reqItem.utr}</code>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(reqItem.utr).then(() => {
+                            pushAppToast({ type: "success", message: `Copied UTR ${reqItem.utr}` });
+                          });
+                        }}
+                      >
+                        Copy UTR
+                      </button>
+                      <small>
+                        {reqItem.createdAt
+                          ? new Date(reqItem.createdAt).toLocaleString("en-IN")
+                          : "recently"}
+                      </small>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 6 }}>
+                      <div>
+                        <strong>{reqItem.userName || "LeadGlut User"}</strong>{" "}
+                        <small style={{ opacity: 0.8 }}>
+                          {reqItem.userEmail || reqItem.uid} · UID <code>{reqItem.uid}</code>
+                          {reqItem.upiIdSnapshot ? ` · UPI ${reqItem.upiIdSnapshot}` : ""}
+                        </small>
+                        {reqItem.status === "rejected" && reqItem.rejectionReason && (
+                          <p className="manual-upi-reject-reason">Reason: {reqItem.rejectionReason}</p>
+                        )}
+                        {reqItem.status === "approved" && reqItem.reviewedBy && (
+                          <p className="admin-help" style={{ margin: "4px 0 0" }}>
+                            Approved by {reqItem.reviewedBy}
+                            {reqItem.firstRechargeBonusGranted ? " · +₹10 first-recharge bonus credited" : ""}
+                          </p>
+                        )}
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                        {reqItem.screenshotUrl && (
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => setManualUpiPreviewUrl(reqItem.screenshotUrl || null)}
+                          >
+                            View screenshot
+                          </button>
+                        )}
+                        {reqItem.status === "pending" && (
+                          <>
+                            <button
+                              type="button"
+                              className="primary-button"
+                              disabled={busy}
+                              onClick={() => setManualUpiApproveTarget(reqItem)}
+                            >
+                              {busy ? "Processing…" : "Approve"}
+                            </button>
+                            <button
+                              type="button"
+                              className="text-button"
+                              disabled={busy}
+                              onClick={() => {
+                                setManualUpiRejectTarget(reqItem);
+                                setManualUpiRejectReason("");
+                              }}
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </section>
         <div
           className={
             activeSection === "wallet" || activeSection === "coupons"
@@ -2797,6 +3058,117 @@ export default function AdminPage() {
           </form>
         </section>
       </div>
+      {manualUpiApproveTarget && (
+        <div className="admin-upi-modal-backdrop" onClick={() => setManualUpiApproveTarget(null)}>
+          <div
+            className="admin-upi-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="approve-upi-dialog-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 id="approve-upi-dialog-title">Confirm wallet credit</h3>
+            <p className="admin-help" style={{ margin: 0 }}>
+              Approve recharge of <strong>₹{manualUpiApproveTarget.amountInr.toLocaleString("en-IN")}</strong> for{" "}
+              <strong>{manualUpiApproveTarget.userEmail || manualUpiApproveTarget.uid}</strong>?
+            </p>
+            <div style={{ display: "grid", gap: 6, fontSize: 13 }}>
+              <span>UTR / Ref: <code>{manualUpiApproveTarget.utr}</code></span>
+              <span>Payee UPI: <code>{manualUpiApproveTarget.upiIdSnapshot || "-"}</code></span>
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+              <button
+                type="button"
+                className="text-button"
+                disabled={Boolean(manualUpiDecisionBusyId)}
+                onClick={() => setManualUpiApproveTarget(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={Boolean(manualUpiDecisionBusyId)}
+                onClick={() => void decideManualUpi(manualUpiApproveTarget, "approve")}
+              >
+                {manualUpiDecisionBusyId === manualUpiApproveTarget.id
+                  ? "Crediting…"
+                  : `Approve & Credit ₹${manualUpiApproveTarget.amountInr.toLocaleString("en-IN")}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {manualUpiRejectTarget && (
+        <div className="admin-upi-modal-backdrop" onClick={() => setManualUpiRejectTarget(null)}>
+          <div
+            className="admin-upi-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reject-upi-dialog-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 id="reject-upi-dialog-title">Reject UPI request</h3>
+            <p className="admin-help" style={{ margin: 0 }}>
+              Rejecting <strong>₹{manualUpiRejectTarget.amountInr.toLocaleString("en-IN")}</strong> (UTR{" "}
+              <code>{manualUpiRejectTarget.utr}</code>) will not credit the wallet.
+            </p>
+            <label style={{ display: "grid", gap: 6, fontSize: 13 }}>
+              Rejection reason shown to user
+              <input
+                type="text"
+                maxLength={280}
+                value={manualUpiRejectReason}
+                onChange={(event) => setManualUpiRejectReason(event.target.value)}
+                placeholder="e.g. UTR not found in PhonePe bank statement"
+              />
+            </label>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+              <button
+                type="button"
+                className="text-button"
+                disabled={Boolean(manualUpiDecisionBusyId)}
+                onClick={() => setManualUpiRejectTarget(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={Boolean(manualUpiDecisionBusyId)}
+                onClick={() =>
+                  void decideManualUpi(manualUpiRejectTarget, "reject", manualUpiRejectReason)
+                }
+              >
+                {manualUpiDecisionBusyId === manualUpiRejectTarget.id ? "Rejecting…" : "Confirm Reject"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {manualUpiPreviewUrl && (
+        <div className="admin-upi-modal-backdrop" onClick={() => setManualUpiPreviewUrl(null)}>
+          <div
+            className="admin-upi-modal admin-upi-modal-wide"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Payment screenshot preview"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong>Payment Screenshot</strong>
+              <button type="button" className="text-button" onClick={() => setManualUpiPreviewUrl(null)}>
+                Close
+              </button>
+            </div>
+            <img
+              src={manualUpiPreviewUrl}
+              alt="User uploaded UPI payment screenshot"
+              style={{ maxWidth: "100%", maxHeight: "70vh", objectFit: "contain", borderRadius: 10 }}
+            />
+          </div>
+        </div>
+      )}
     </main>
   );
 }

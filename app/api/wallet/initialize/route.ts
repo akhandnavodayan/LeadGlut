@@ -9,6 +9,7 @@ import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { loadWorkspacePlan } from "../../../../lib/plans-store";
 import { loadAppPricingSettings } from "../../../../lib/pricing-config";
+import { getManualUpiConfig } from "../../../../lib/payment-provider";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { getOrLoadCached } from "../../../../lib/ttl-cache";
 import {
@@ -116,6 +117,7 @@ async function handleInitialize(request: NextRequest) {
             leadPrice: pricingSettings.leadPrice,
             welcomeBonus: pricingSettings.welcomeBonus,
           },
+          paymentConfig: getManualUpiConfig(),
           ...(activePlan ? { activePlan } : {}),
           ...(initialization.quotaDegraded ? { quotaDegraded: true } : {}),
         },
@@ -171,6 +173,7 @@ async function handleInitialize(request: NextRequest) {
               leadPrice: pricingSettings.leadPrice,
               welcomeBonus: pricingSettings.welcomeBonus,
             },
+            paymentConfig: getManualUpiConfig(),
             ...(activePlan ? { activePlan } : {}),
             quotaDegraded: true,
           },

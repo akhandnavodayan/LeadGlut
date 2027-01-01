@@ -201,6 +201,16 @@ const TeamManagementCard = dynamic(
   () => import("../components/dashboard/TeamAndBillingPanels").then((m) => m.TeamManagementCard),
   { ssr: false },
 );
+const ManualUpiRechargeCard = dynamic(
+  () => import("../components/dashboard/ManualUpiPanel").then((m) => m.ManualUpiRechargeCard),
+  { ssr: false },
+);
+const ManualUpiRequestsHistoryCard = dynamic(
+  () => import("../components/dashboard/ManualUpiPanel").then((m) => m.ManualUpiRequestsHistoryCard),
+  { ssr: false },
+);
+import type { ManualUpiConfigView } from "../components/dashboard/ManualUpiPanel";
+import type { ManualUpiRequestDto } from "../lib/manual-upi-store";
 import { startUploadWithProgress } from "../lib/upload-with-progress";
 import { connectWorkspaceSse } from "../lib/sse-events";
 import { dedupeRequest, invalidateDedupedRequests } from "../lib/request-dedupe";
@@ -721,6 +731,21 @@ export default function DashboardClient({
   const profileFileInputRef = useRef<HTMLInputElement | null>(null);
   const [topUpAmount, setTopUpAmount] = useState(1);
   const [minRechargeInr, setMinRechargeInr] = useState(1);
+  const [paymentConfig, setPaymentConfig] = useState<ManualUpiConfigView>(() => {
+    const enabled =
+      String(process.env.NEXT_PUBLIC_MANUAL_UPI_ENABLED || "").trim().toLowerCase() === "true";
+    const upiId = String(process.env.NEXT_PUBLIC_MANUAL_UPI_ID || "").trim();
+    const payeeName = String(process.env.NEXT_PUBLIC_MANUAL_UPI_NAME || "LeadGlut").trim() || "LeadGlut";
+    return {
+      provider: enabled ? "manual_upi" : "razorpay",
+      enabled,
+      upiId,
+      payeeName,
+      configured: Boolean(upiId),
+    };
+  });
+  const [manualUpiRequests, setManualUpiRequests] = useState<ManualUpiRequestDto[]>([]);
+  const [manualUpiLoading, setManualUpiLoading] = useState(false);
   const [walletSectionTab, setWalletSectionTab] = useState<
     "all" | "recharge" | "plans" | "referral" | "activity"
   >("all");
@@ -1289,6 +1314,7 @@ export default function DashboardClient({
                   leadPrice?: number;
                   welcomeBonus?: number;
                 };
+                paymentConfig?: ManualUpiConfigView;
                 activePlan?: {
                   planId?: string;
                   removeWhatsappBranding?: boolean;
@@ -1344,6 +1370,9 @@ export default function DashboardClient({
         const nextMin = Math.max(1, Math.min(5000, Number(wallet.pricing.minRechargeInr)));
         setMinRechargeInr(nextMin);
         setTopUpAmount((prev) => (prev < nextMin ? nextMin : prev));
+      }
+      if (wallet.paymentConfig && typeof wallet.paymentConfig === "object") {
+        setPaymentConfig(wallet.paymentConfig);
       }
       if (wallet.activePlan && typeof wallet.activePlan.planId === "string") {
         setActiveWorkspacePlan({
@@ -1520,6 +1549,8 @@ export default function DashboardClient({
                       phoneE164?: string | null;
                       firstRechargeBonusClaimed?: boolean;
                       history?: WalletHistoryItem[];
+                      pricing?: { minRechargeInr?: number };
+                      paymentConfig?: ManualUpiConfigView;
                     }>(r),
                   ),
                 { ttlMs: 3000 },
@@ -1582,6 +1613,8 @@ export default function DashboardClient({
             phoneE164?: string | null;
             firstRechargeBonusClaimed?: boolean;
             history?: WalletHistoryItem[];
+            pricing?: { minRechargeInr?: number };
+            paymentConfig?: ManualUpiConfigView;
             error?: string;
             code?: string;
           };
@@ -1608,6 +1641,14 @@ export default function DashboardClient({
             }
             setFirstRechargeBonusClaimed(snapshotFirstBonus);
             setWalletHistory((wallet.history ?? []).filter((item): item is WalletHistoryItem => Boolean(item)));
+            if (wallet.pricing && Number.isInteger(wallet.pricing.minRechargeInr)) {
+              const nextMin = Math.max(1, Math.min(5000, Number(wallet.pricing.minRechargeInr)));
+              setMinRechargeInr(nextMin);
+              setTopUpAmount((prev) => (prev < nextMin ? nextMin : prev));
+            }
+            if (wallet.paymentConfig && typeof wallet.paymentConfig === "object") {
+              setPaymentConfig(wallet.paymentConfig);
+            }
           }
         } else if (!isAbortLikeError(walletOutcome.reason)) {
           errors.push("Wallet data could not be loaded.");
@@ -6874,8 +6915,56 @@ export default function DashboardClient({
     );
   };
 
+  const loadManualUpiRequests = useCallback(async (force = false) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setManualUpiLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const outcome = await dedupeRequest(
+        `ws:${user.uid}:manual-upi-requests`,
+        () =>
+          fetchWithTimeout(
+            "/api/wallet/manual-upi/my-requests",
+            { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
+            10_000,
+          ).then((res) =>
+            readApiJson<{ requests?: ManualUpiRequestDto[]; paymentConfig?: ManualUpiConfigView }>(res),
+          ),
+        { ttlMs: 10_000, bypass: force },
+      );
+      if (outcome.ok) {
+        if (Array.isArray(outcome.data.requests)) {
+          setManualUpiRequests(outcome.data.requests);
+        }
+        if (outcome.data.paymentConfig && typeof outcome.data.paymentConfig === "object") {
+          setPaymentConfig(outcome.data.paymentConfig);
+        }
+      }
+    } catch {
+      // Optional manual UPI list fetch
+    } finally {
+      setManualUpiLoading(false);
+    }
+  }, []);
+
+  const canViewManualUpiWallet = getWorkspaceCapabilities(workspaceContext).canViewWallet;
+  useEffect(() => {
+    if (!workspaceResolved || !canViewManualUpiWallet) return;
+    if (activeNav === "Wallet" || paymentConfig.enabled) {
+      void loadManualUpiRequests(false);
+    }
+  }, [activeNav, workspaceResolved, canViewManualUpiWallet, paymentConfig.enabled, loadManualUpiRequests]);
+
   const startTopUp = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (paymentConfig.enabled) {
+      setTopUpError("");
+      setPaymentError("");
+      setActiveNav("Wallet");
+      setWalletSectionTab("recharge");
+      return;
+    }
     if (!phoneVerified) {
       setTopUpError("Verify your +91 mobile number on this page before recharging.");
       setPaymentError("Verify your +91 phone number from the Wallet page before recharging.");
@@ -7303,10 +7392,12 @@ export default function DashboardClient({
   return (
     <>
       <ActionFeedback state={actionFeedback} />
-      <Script
-        src="https://checkout.razorpay.com/v1/checkout.js"
-        strategy="afterInteractive"
-      />
+      {paymentConfig.provider !== "manual_upi" && (
+        <Script
+          src="https://checkout.razorpay.com/v1/checkout.js"
+          strategy="afterInteractive"
+        />
+      )}
       <main id="main-content" tabIndex={-1} className="dashboard-page macos-window">
         <aside className="sidebar macos-sidebar">
           <Logo />
@@ -8057,7 +8148,11 @@ export default function DashboardClient({
                         <span className="activity-dot blue">↗</span>
                         <span>
                           <strong>Wallet top-ups</strong>
-                          <small>Razorpay-secured payments</small>
+                          <small>
+                            {paymentConfig.enabled
+                              ? "PhonePe / UPI verified credits"
+                              : "Razorpay-secured payments"}
+                          </small>
                         </span>
                         <b className="credit">INR</b>
                       </div>
@@ -8077,12 +8172,14 @@ export default function DashboardClient({
                       <span>
                         <strong>Add money to wallet</strong>
                         <small>
-                          Recharge from ₹1 · Secure Razorpay checkout.
+                          {paymentConfig.enabled
+                            ? `Recharge from ₹${minRechargeInr.toLocaleString("en-IN")} · PhonePe / UPI UTR verification.`
+                            : `Recharge from ₹${minRechargeInr.toLocaleString("en-IN")} · Secure Razorpay checkout.`}
                         </small>
                       </span>
                       <input
                         aria-label="Top-up amount"
-                        min="1"
+                        min={minRechargeInr}
                         max="10000"
                         step="1"
                         type="number"
@@ -8092,7 +8189,7 @@ export default function DashboardClient({
                         }
                       />
                       <button className="text-button" disabled={paymentLoading}>
-                        {paymentLoading ? "Loading..." : "Top up"}
+                        {paymentConfig.enabled ? "Pay via UPI →" : paymentLoading ? "Loading..." : "Top up"}
                       </button>
                     </form>
                     {paymentError && (
@@ -10198,6 +10295,30 @@ export default function DashboardClient({
                     )}
                     {(walletSectionTab === "all" || walletSectionTab === "recharge") && (
                       <>
+                        {paymentConfig.enabled ? (
+                          <ManualUpiRechargeCard
+                            phoneVerified={phoneVerified}
+                            minRechargeInr={minRechargeInr}
+                            topUpAmount={topUpAmount}
+                            onAmountChange={(next) => {
+                              setTopUpAmount(next);
+                              if (topUpError) setTopUpError("");
+                            }}
+                            paymentConfig={paymentConfig}
+                            getToken={getStableAuthToken}
+                            onNotify={notifyStableToast}
+                            onRequestSubmitted={(created) => {
+                              invalidateDedupedRequests(
+                                `ws:${auth.currentUser?.uid || ""}:manual-upi-requests`,
+                              );
+                              setManualUpiRequests((prev) => [
+                                created,
+                                ...prev.filter((item) => item.id !== created.id),
+                              ]);
+                              void loadManualUpiRequests(true);
+                            }}
+                          />
+                        ) : (
                         <form
                           className="wallet-card macos-card recharge-card recharge-studio-card"
                           onSubmit={startTopUp}
@@ -10264,6 +10385,7 @@ export default function DashboardClient({
                               : `Enter ₹${minRechargeInr.toLocaleString("en-IN")} to ₹10,000 for instant Razorpay checkout.`}
                           </small>
                         </form>
+                        )}
                         <form
                           className="wallet-card macos-card coupon-card"
                           onSubmit={redeemCoupon}
@@ -10318,6 +10440,16 @@ export default function DashboardClient({
                             {firstRechargeBonusClaimed ? "₹10 ✓" : "+₹10"}
                           </strong>
                         </div>
+                        {(paymentConfig.enabled || manualUpiRequests.length > 0) && (
+                          <ManualUpiRequestsHistoryCard
+                            requests={manualUpiRequests}
+                            loading={manualUpiLoading}
+                            onRefresh={() => {
+                              void loadManualUpiRequests(true);
+                              void refreshWallet();
+                            }}
+                          />
+                        )}
                       </>
                     )}
                     {(walletSectionTab === "all" || walletSectionTab === "referral") && (
@@ -10334,6 +10466,7 @@ export default function DashboardClient({
                     <SectionErrorBoundary sectionName="Workspace Plans">
                       <WorkspacePlansCard
                         getToken={getStableAuthToken}
+                        manualUpiEnabled={paymentConfig.enabled}
                         onPlanChange={handleWorkspacePlanChange}
                         onNotify={notifyStableToast}
                         onCheckoutOrder={async (order) => {

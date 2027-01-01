@@ -65,6 +65,15 @@ export declare const RazorpayVerifySchema: z.ZodType<{
   razorpay_payment_id: string;
   razorpay_signature: string;
 }>;
+export declare const ManualUpiSubmitSchema: z.ZodType<{
+  amountInr: number;
+  utr: string;
+  screenshotDataUrl?: string;
+}>;
+export declare const ManualUpiDecisionSchema: z.ZodType<{
+  action: "approve" | "reject";
+  rejectionReason?: string;
+}>;
 export declare const CouponRedeemSchema: z.ZodType<{
   code: string;
 }>;
