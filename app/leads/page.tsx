@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GrowthShell } from "../../components/pages/GrowthShell";
+import { LeadsDirectoryBrowser } from "../../components/seo/LeadsDirectoryBrowser";
 import { ShareActions } from "../../components/seo/ShareActions";
 import { StructuredData } from "../../components/seo/StructuredData";
 import {
@@ -15,9 +16,9 @@ import {
 } from "../../lib/seo";
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "B2B & Local Business Lead Directory India (100+ Markets)",
+  title: "B2B & Local Business Lead Directory India (225+ Markets)",
   description:
-    "Browse 100+ verified Indian local business lead markets across Delhi NCR, Mumbai, Bengaluru, Hyderabad, Pune, Chennai & more—unlock qualified B2B leads from ₹1.",
+    "Browse 225+ verified Indian local business lead markets across Delhi NCR, Mumbai, Bengaluru, Hyderabad, Pune, Surat, Indore & more—unlock B2B leads from ₹1.",
   path: "/leads",
   keywords: [
     "B2B lead directory India",
@@ -54,30 +55,32 @@ export default function LeadsDirectoryPage() {
       <StructuredData data={breadcrumbs} />
       <StructuredData data={directorySchema} />
       <section className="growth-hero-card">
-        <span className="panel-kicker">100+ Indian B2B Lead Markets</span>
+        <span className="panel-kicker">
+          {GROWTH_INDUSTRIES.length * GROWTH_CITIES.length}+ Indian B2B Lead Markets
+        </span>
         <h1>Find verified local business leads across India, from ₹1/lead.</h1>
         <p>
-          Explore industry and city playbooks built for digital marketing agencies, web designers, SEO freelancers, and local sales teams. Pick any niche + city below to preview outreach angles, cold WhatsApp/SMS pitches, and start discovering live prospects.
+          Explore industry and city playbooks built for digital marketing agencies, web designers, SEO freelancers, and local sales teams across 15 major metros. Filter by city or niche below to preview outreach scripts and launch discovery.
         </p>
         <div className="growth-cta-row">
           <Link className="primary-button" href="/?signup=1">
             Open Live Lead Finder <span>→</span>
           </Link>
           <Link className="share-pill-btn" href="/tools">
-            Try Free Agency Tools
+            Try 6 Free Agency Tools
           </Link>
         </div>
         <ShareActions
-          url="https://leadglut.in/leads"
-          title="100+ Local Business Lead Markets in India — LeadGlut"
-          text="Explore verified B2B & Google Maps business lead markets across India from ₹1/lead:"
+          url={canonicalUrlForPath("/leads")}
+          title="225+ Local Business Lead Markets in India — LeadGlut"
+          text="Explore verified B2B & Google Maps business lead markets across 15 Indian cities from ₹1/lead:"
         />
       </section>
 
       <section style={{ marginTop: 40 }} aria-labelledby="solutions-heading">
-        <span className="panel-kicker">Workflows &amp; Solutions</span>
+        <span className="panel-kicker">Workflows &amp; Comparisons</span>
         <h2 id="solutions-heading" style={{ marginTop: 8, fontSize: 28 }}>
-          Popular agency outreach workflows
+          Popular agency outreach workflows &amp; guides
         </h2>
         <div className="growth-grid-3">
           {SOLUTION_PAGES.map((sol) => (
@@ -94,30 +97,26 @@ export default function LeadsDirectoryPage() {
       </section>
 
       <section style={{ marginTop: 48 }} aria-labelledby="industries-dir-heading">
-        <span className="panel-kicker">Browse 10 Industries × 10 Cities</span>
+        <span className="panel-kicker">
+          Browse {GROWTH_INDUSTRIES.length} Industries × {GROWTH_CITIES.length} Cities
+        </span>
         <h2 id="industries-dir-heading" style={{ marginTop: 8, fontSize: 28 }}>
-          All 100 local lead generation markets
+          All {GROWTH_INDUSTRIES.length * GROWTH_CITIES.length} local lead generation markets
         </h2>
-        <div className="growth-grid-2">
-          {GROWTH_INDUSTRIES.map((ind) => (
-            <article key={ind.slug} className="growth-card">
-              <span className="panel-kicker">Typical Retainer: {ind.typicalRetainerInr}</span>
-              <h3>{ind.name}</h3>
-              <p>Select a city for tailored Google Maps audit gaps, cold pitches &amp; FAQs:</p>
-              <div className="growth-chip-grid">
-                {GROWTH_CITIES.map((city) => (
-                  <Link
-                    key={`${ind.slug}-${city.slug}`}
-                    className="growth-link-chip"
-                    href={`/leads/${ind.slug}-in-${city.slug}`}
-                  >
-                    {city.name}
-                  </Link>
-                ))}
-              </div>
-            </article>
-          ))}
-        </div>
+        <LeadsDirectoryBrowser
+          cities={GROWTH_CITIES.map((c) => ({
+            slug: c.slug,
+            name: c.name,
+            state: c.state,
+            hubs: c.hubs,
+          }))}
+          industries={GROWTH_INDUSTRIES.map((ind) => ({
+            slug: ind.slug,
+            name: ind.name,
+            categoryQuery: ind.categoryQuery,
+            typicalRetainerInr: ind.typicalRetainerInr,
+          }))}
+        />
       </section>
     </GrowthShell>
   );

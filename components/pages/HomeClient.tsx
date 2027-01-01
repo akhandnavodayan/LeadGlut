@@ -42,6 +42,7 @@ import { PasswordInput } from "../../components/PasswordInput";
 import { ThemeToggleButton } from "../../components/ThemeToggle";
 import { pushAppToast } from "../../components/ToastViewport";
 import { LandingPage } from "../../components/pages/LandingPage";
+import { LandingQuickFinder } from "../../components/pages/LandingQuickFinder";
 import { SmartLink } from "../../components/SmartLink";
 import { useDialogEscapeAndFocus } from "../../components/useDialogEscapeAndFocus";
 import { isChunkLoadError, refreshPoisonedChunkAndReload } from "../../lib/chunk-recovery";
@@ -1076,6 +1077,19 @@ export function HomeClient({
             <LandingHeroVisual />
           </section>
           <LiveLeadPreview />
+          <LandingQuickFinder
+            onLaunchSignup={(niche, city) => {
+              try {
+                window.localStorage.setItem(
+                  "leadglut-discovery-prefill",
+                  JSON.stringify({ category: niche, location: city }),
+                );
+              } catch {
+                // Optional prefill handoff only
+              }
+              openAuth("signup");
+            }}
+          />
           <section className="feature-strip">
             <div>
               <span className="feature-number">01</span>

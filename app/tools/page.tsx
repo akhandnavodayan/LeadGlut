@@ -62,13 +62,13 @@ export default function FreeToolsHubPage() {
             Open Live Lead Finder <span>→</span>
           </Link>
           <Link className="share-pill-btn" href="/leads">
-            Browse 100+ Lead Markets
+            Browse 225+ Lead Markets
           </Link>
         </div>
         <ShareActions
           url={canonicalUrlForPath("/tools")}
-          title="Free Agency Growth Tools — WhatsApp Link, Website Audit & ROI Calculator"
-          text="4 free tools for digital agencies and freelancers in India (no login required):"
+          title="6 Free Agency Growth Tools — WhatsApp Link, Website Audit, Cold Scripts & ROI Calculator"
+          text="6 free tools for digital agencies and freelancers in India (no login required):"
         />
       </section>
 

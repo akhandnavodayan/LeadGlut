@@ -11,14 +11,19 @@
     "whatsapp-link-generator",
     "website-audit-checklist",
     "outreach-templates",
-    "roi-calculator"
+    "roi-calculator",
+    "cold-call-opener-generator",
+    "agency-proposal-maker"
   ],
   "solutionSlugs": [
     "google-maps-lead-finder-india",
     "whatsapp-outreach-crm-india",
     "local-businesses-without-website",
     "sim-sms-cold-email-outreach",
-    "agency-team-telecaller-crm"
+    "agency-team-telecaller-crm",
+    "justdial-google-maps-leads-alternative",
+    "apollo-outscraper-india-alternative",
+    "hindi-hinglish-whatsapp-lead-outreach"
   ],
   "industrySlugs": [
     "dentists",
@@ -30,7 +35,12 @@
     "coaching-institutes",
     "interior-designers",
     "home-services",
-    "ca-legal-firms"
+    "ca-legal-firms",
+    "wedding-planners",
+    "packers-movers",
+    "jewellery-boutiques",
+    "auto-workshops",
+    "hotels-resorts"
   ],
   "citySlugs": [
     "delhi-ncr",
@@ -42,6 +52,11 @@
     "ahmedabad",
     "jaipur",
     "kolkata",
-    "chandigarh"
+    "chandigarh",
+    "surat",
+    "indore",
+    "lucknow",
+    "kochi",
+    "nagpur"
   ]
 }

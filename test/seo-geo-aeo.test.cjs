@@ -216,6 +216,8 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, unified BrandMark, and 
     "app/tools/roi-calculator/page.tsx",
     "app/tools/outreach-templates/page.tsx",
     "app/tools/whatsapp-link-generator/page.tsx",
+    "app/tools/cold-call-opener-generator/page.tsx",
+    "app/tools/agency-proposal-maker/page.tsx",
   ]) {
     const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
     const m = src.match(/buildPageMetadata\(\{\s*title:\s*"([^"]+)"/);
@@ -249,7 +251,7 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, unified BrandMark, and 
   try {
     const entries = await sitemapMod.default();
     const urls = entries.map((e) => e.url);
-    assert.equal(urls.length, 115);
+    assert.equal(urls.length, 245);
     for (const expectedUrl of [
       "https://leadglut.in/",
       "https://leadglut.in/leads",
@@ -258,8 +260,15 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, unified BrandMark, and 
       "https://leadglut.in/tools/website-audit-checklist",
       "https://leadglut.in/tools/outreach-templates",
       "https://leadglut.in/tools/roi-calculator",
+      "https://leadglut.in/tools/cold-call-opener-generator",
+      "https://leadglut.in/tools/agency-proposal-maker",
       "https://leadglut.in/solutions/google-maps-lead-finder-india",
+      "https://leadglut.in/solutions/justdial-google-maps-leads-alternative",
+      "https://leadglut.in/solutions/hindi-hinglish-whatsapp-lead-outreach",
       "https://leadglut.in/leads/dentists-in-mumbai",
+      "https://leadglut.in/leads/salons-spas-in-surat",
+      "https://leadglut.in/leads/wedding-planners-in-lucknow",
+      "https://leadglut.in/leads/hotels-resorts-in-kochi",
       "https://leadglut.in/leads/ca-legal-firms-in-chandigarh",
       "https://leadglut.in/our-story",
       "https://leadglut.in/contact",
@@ -318,6 +327,8 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, unified BrandMark, and 
     "app/tools/website-audit-checklist/page.tsx",
     "app/tools/outreach-templates/page.tsx",
     "app/tools/roi-calculator/page.tsx",
+    "app/tools/cold-call-opener-generator/page.tsx",
+    "app/tools/agency-proposal-maker/page.tsx",
   ]) {
     assert.ok(fs.existsSync(path.join(ROOT, rel)), `Missing expected SEO/growth file: ${rel}`);
   }
@@ -345,6 +356,7 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, unified BrandMark, and 
   assert.match(homeClientSrc, /AEO_ANSWER_BLOCKS/);
   assert.match(homeClientSrc, /LANDING_FAQS/);
   assert.match(homeClientSrc, /OFFICIAL_SOCIAL_PROFILES/);
+  assert.match(homeClientSrc, /LandingQuickFinder/);
   const cssSrc = fs.readFileSync(path.join(ROOT, "app/globals.css"), "utf8");
   assert.match(cssSrc, /\.landing-page \.landing-footer \.footer-social-link[\s\S]*color:\s*#17211d/);
   assert.match(cssSrc, /\[data-theme="dark"\] \.landing-page \.landing-footer \.footer-social-link/);
@@ -365,11 +377,14 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, unified BrandMark, and 
     },
   });
   assert.equal(pingRes.ok, true);
-  assert.equal(pingRes.submittedCount, 115);
+  assert.equal(pingRes.submittedCount, 245);
   assert.equal(postedBody.host, "leadglut.in");
   assert.equal(postedBody.keyLocation, `https://leadglut.in/${indexNowKey}.txt`);
-  assert.equal(postedBody.urlList.length, 115);
+  assert.equal(postedBody.urlList.length, 245);
   assert.ok(postedBody.urlList.includes("https://leadglut.in/"));
   assert.ok(postedBody.urlList.includes("https://leadglut.in/leads/dentists-in-mumbai"));
+  assert.ok(postedBody.urlList.includes("https://leadglut.in/leads/salons-spas-in-surat"));
   assert.ok(postedBody.urlList.includes("https://leadglut.in/tools/whatsapp-link-generator"));
+  assert.ok(postedBody.urlList.includes("https://leadglut.in/tools/cold-call-opener-generator"));
+  assert.ok(postedBody.urlList.includes("https://leadglut.in/tools/agency-proposal-maker"));
 });

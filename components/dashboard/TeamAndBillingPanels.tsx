@@ -344,6 +344,22 @@ export function ReferralWalletCard({
           >
             Copy invite link
           </button>
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(`Find verified Indian local business leads from ₹1/lead + automate WhatsApp & CRM on LeadGlut. Sign up & get ₹${referral.rewardRupees} referral credit: ${shareUrl}`)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="referral-pill-btn macos-control"
+          >
+            Share WhatsApp ↗
+          </a>
+          <a
+            href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Using LeadGlut to discover Google Maps business leads in India at ₹1/lead + automate WhatsApp outreach. Join via my invite for ₹${referral.rewardRupees} credit:`)}&url=${encodeURIComponent(shareUrl)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="referral-pill-btn macos-control"
+          >
+            Share X ↗
+          </a>
         </div>
       </div>
 

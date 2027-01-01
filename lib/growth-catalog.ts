@@ -102,6 +102,41 @@ export const GROWTH_CITIES: GrowthCity[] = [
     hubs: ["Sector 17", "Sector 35", "Mohali Phase 7", "Zirakpur", "Panchkula Sector 11"],
     marketNote: "Affluent tricity market covering Chandigarh, Mohali, and Panchkula with strong retainer potential across clinics and real estate.",
   },
+  {
+    slug: "surat",
+    name: "Surat",
+    state: "Gujarat",
+    hubs: ["Vesu", "Adajan", "Piplod", "Varachha", "Ring Road"],
+    marketNote: "Fast-scaling textile, diamond, retail, and clinic hub where local business owners adopt WhatsApp funnels and web storefronts rapidly.",
+  },
+  {
+    slug: "indore",
+    name: "Indore",
+    state: "Madhya Pradesh",
+    hubs: ["Vijay Nagar", "Palasia", "AB Road", "Bhawarkuan", "Rajwada"],
+    marketNote: "Central India's cleanest education, healthcare, and SME commercial hub with strong agency retainer conversion.",
+  },
+  {
+    slug: "lucknow",
+    name: "Lucknow",
+    state: "Uttar Pradesh",
+    hubs: ["Gomti Nagar", "Hazratganj", "Aliganj", "Indira Nagar", "Alambagh"],
+    marketNote: "Rapidly digitalizing North Indian metro spanning clinics, coaching academies, hospitality, and real estate developers.",
+  },
+  {
+    slug: "kochi",
+    name: "Kochi",
+    state: "Kerala",
+    hubs: ["Edappally", "Kakkanad Infopark", "MG Road", "Panampilly Nagar", "Vyttila"],
+    marketNote: "Coastal commercial & IT gateway across Ernakulam with strong demand from hospitality, healthcare, and home service brands.",
+  },
+  {
+    slug: "nagpur",
+    name: "Nagpur",
+    state: "Maharashtra",
+    hubs: ["Dharampeth", "Sitabuldi", "Civil Lines", "Manish Nagar", "MIHAN"],
+    marketNote: "Central India logistics, healthcare, and education hub where low ad competition rewards crisp Google Maps outreach.",
+  },
 ];
 
 export const GROWTH_INDUSTRIES: GrowthIndustry[] = [
@@ -345,6 +380,126 @@ export const GROWTH_INDUSTRIES: GrowthIndustry[] = [
       },
     ],
   },
+  {
+    slug: "wedding-planners",
+    name: "Wedding Planners, Photographers & Caterers",
+    singular: "Wedding & Event Vendor",
+    categoryQuery: "Wedding Planner",
+    typicalRetainerInr: "₹25,000 – ₹70,000 / mo",
+    auditAngles: [
+      "Seasonal studios relying only on portals without high-ticket portfolio landing pages",
+      "Missing WhatsApp package brochure automation and gallery lookbooks",
+      "No Google Ads or local Maps keyword targeting for destination and banquet weddings",
+    ],
+    samplePitch: (city) =>
+      `Namaste! Saw your stunning wedding work in ${city}. During peak wedding dates, couples judge quality in 10 seconds—yet many top planners in ${city} miss a fast WhatsApp quotation & portfolio page outside Instagram. Can I share a quick growth audit?`,
+    faqs: [
+      {
+        question: "Which wedding businesses convert best for agency retainers?",
+        answer: "Candid photographers, turnkey decor planners, bridal makeup studios, and banquet halls with strong 4.5★+ reviews respond fast to portfolio & Meta ad offers.",
+      },
+      {
+        question: "What does LeadGlut cost per event vendor lead?",
+        answer: "Just ₹1 per qualified business lead unlocked—recharge anytime via Razorpay UPI.",
+      },
+    ],
+  },
+  {
+    slug: "packers-movers",
+    name: "Packers, Movers & Relocation Companies",
+    singular: "Relocation Provider",
+    categoryQuery: "Packers and Movers",
+    typicalRetainerInr: "₹15,000 – ₹40,000 / mo",
+    auditAngles: [
+      "Active shifting firms paying high aggregator lead-sharing commissions instead of direct website calls",
+      "Missing GST/registration trust badges and instant route-quote forms",
+      "Weak local corridor SEO pages for inter-city relocation queries",
+    ],
+    samplePitch: (city) =>
+      `Hello team in ${city}! Noticed shifting companies around ${city} pay heavy commission per shared inquiry when a dedicated Google Maps + WhatsApp instant quote landing page brings exclusive direct bookings. Want a 3-point breakdown?`,
+    faqs: [
+      {
+        question: "Can I pitch packers & movers via SIM SMS as well as WhatsApp?",
+        answer: "Yes. Logistics owners respond quickly to direct SIM SMS and WhatsApp outreach triggered right inside LeadGlut CRM.",
+      },
+      {
+        question: "Can I assign moving-company leads to telecallers?",
+        answer: "Yes. Workspace owners can assign Saved Leads to telecallers with strict RBAC role isolation.",
+      },
+    ],
+  },
+  {
+    slug: "jewellery-boutiques",
+    name: "Jewellery Showrooms & Bridal Boutiques",
+    singular: "Jewellery Showroom",
+    categoryQuery: "Jewellery Store",
+    typicalRetainerInr: "₹20,000 – ₹55,000 / mo",
+    auditAngles: [
+      "Trusted heritage showrooms with zero online catalog preview or WhatsApp video-appointment flow",
+      "Missing local search optimization for bridal gold, diamond & silver festive queries",
+      "No VIP customer broadcast or festive offer CRM pipeline",
+    ],
+    samplePitch: (city) =>
+      `Namaste! Your jewellery showroom in ${city} has wonderful local trust. Most shoppers now shortlist bridal designs on mobile before stepping inside—would you like to see a quick WhatsApp appointment & festive catalog idea for ${city}?`,
+    faqs: [
+      {
+        question: "Are high-rating retail showrooms easy to filter?",
+        answer: "Yes. Review Maps ratings and digital presence gaps before unlocking each contact for ₹1.",
+      },
+      {
+        question: "Can showrooms automate festive follow-ups respectfully?",
+        answer: "Yes. LeadGlut includes template scheduling and one-click DND opt-out compliance.",
+      },
+    ],
+  },
+  {
+    slug: "auto-workshops",
+    name: "Auto Detailing, Car Workshops & Showrooms",
+    singular: "Auto Service Center",
+    categoryQuery: "Car Repair Workshop",
+    typicalRetainerInr: "₹15,000 – ₹35,000 / mo",
+    auditAngles: [
+      "High-margin ceramic coating & multi-brand garages missing pick-up/drop booking pages",
+      "Zero automated WhatsApp service reminder or Google review request workflow",
+      "Outdated or missing service-cost breakdown on Google Business links",
+    ],
+    samplePitch: (city) =>
+      `Hey Garage / Studio Team in ${city}! Car owners nearby search Google Maps daily for PPF, ceramic coating & servicing—adding a 1-tap WhatsApp pickup booking boosts high-margin bays immediately. Mind if I send a 60-second audit?`,
+    faqs: [
+      {
+        question: "Can agencies filter detailing studios missing a website?",
+        answer: "Yes. Isolate local workshops with high ratings and zero website cleanly inside Saved Leads.",
+      },
+      {
+        question: "How fast can we launch an outreach test?",
+        answer: "Recharge ₹10 via Razorpay UPI, unlock 10 local workshops, and send personalized WhatsApp/SMS pitches in minutes.",
+      },
+    ],
+  },
+  {
+    slug: "hotels-resorts",
+    name: "Hotels, Boutique Stays & Resorts",
+    singular: "Hotel & Hospitality Business",
+    categoryQuery: "Hotel Resort",
+    typicalRetainerInr: "₹20,000 – ₹60,000 / mo",
+    auditAngles: [
+      "Properties losing 18–25% OTA commission on every room booking without direct WhatsApp booking links",
+      "Slow gallery websites lacking transparent corporate retreat / group package pages",
+      "Missing bilingual Google Search & Maps visibility for weekend getaway travelers",
+    ],
+    samplePitch: (city) =>
+      `Hello Hospitality Team in ${city}! Independent hotels in ${city} keep 20% more margin per room when Maps searchers book directly via fast mobile pages + WhatsApp confirmation instead of OTAs. May I share a direct-booking checklist?`,
+    faqs: [
+      {
+        question: "Why do hotels buy direct-booking web & SEO retainers?",
+        answer: "Saving OTA commissions on just 3–4 monthly weekend bookings covers the entire digital agency fee.",
+      },
+      {
+        question: "Can teams track hotel decision-makers across stages?",
+        answer: "Yes. Use LeadGlut CRM stages, notes, follow-up reminders, and proposal quote links together.",
+      },
+    ],
+  },
 ];
 
 export const SOLUTION_PAGES: SolutionPageSpec[] = [
@@ -533,6 +688,117 @@ export const SOLUTION_PAGES: SolutionPageSpec[] = [
     ctaLabel: "Set Up Your Team CRM →",
     ctaHref: "/?signup=1",
   },
+  {
+    slug: "justdial-google-maps-leads-alternative",
+    title: "Justdial Alternative: Live Google Maps B2B Leads",
+    metaTitle: "Best Justdial & Static CSV Alternative for B2B Leads India",
+    metaDescription:
+      "Compare static Indian directories vs LeadGlut live Google Maps discovery, missing-website scoring, and ₹1 pay-per-lead WhatsApp outreach.",
+    kicker: "India Comparison",
+    headline: "Why agencies switch from stale lead directories to live ₹1 Google Maps leads.",
+    intro:
+      "Static B2B spreadsheets get resold to hundreds of callers until owners block unknown calls. LeadGlut searches active local businesses dynamically on demand—and spots website gaps before you pay ₹1.",
+    highlights: [
+      {
+        title: "Fresh Intent Over Recycled Lists",
+        body: "Filter businesses in exact neighborhoods you want to target right now rather than buying stale annual database dumps.",
+      },
+      {
+        title: "See Digital Gaps Before Pitching",
+        body: "Know upfront whether a clinic or showroom lacks a website, SSL, or mobile speed so your first WhatsApp message gets replies.",
+      },
+      {
+        title: "CRM + WhatsApp + Quotes Included",
+        body: "No exporting CSVs into 3 separate tools—run audits, track stages, and collect payments from one dashboard.",
+      },
+    ],
+    faqs: [
+      {
+        question: "How is LeadGlut different from buying bulk CSV lead lists?",
+        answer: "Bulk CSVs lack live digital audit context and are heavily over-called. LeadGlut discovers fresh prospects per query and lets you pay only ₹1 per unlocked lead.",
+      },
+      {
+        question: "Do I have to pay upfront for thousands of unverified contacts?",
+        answer: "No. Recharge from just ₹1 via Razorpay UPI and unlock leads individually as you prospect.",
+      },
+    ],
+    ctaLabel: "Switch to Live ₹1 Leads →",
+    ctaHref: "/?signup=1",
+  },
+  {
+    slug: "apollo-outscraper-india-alternative",
+    title: "Apollo & Outscraper Alternative for India (₹1 INR)",
+    metaTitle: "Apollo.io & Outscraper Alternative for Indian Agencies (₹1 UPI)",
+    metaDescription:
+      "Avoid expensive USD SaaS seats. Unlock Indian Google Maps & local SMB leads in INR via Razorpay UPI from ₹1 per lead with built-in WhatsApp CRM.",
+    kicker: "Affordable India Stack",
+    headline: "No USD credit cards. Pay ₹1 per local Indian business lead via UPI.",
+    intro:
+      "Western B2B databases focus on US LinkedIn SaaS titles and bill $49–$99/month. Indian digital agencies sell to local dentists, builders, salons, and showrooms—LeadGlut gives you local coverage, ₹1 UPI pricing, and built-in WhatsApp.",
+    highlights: [
+      {
+        title: "Pay in INR Without Dollar Markups",
+        body: "Start free, recharge from ₹1 via UPI/cards, and skip $99 monthly SaaS subscriptions when prospecting local businesses.",
+      },
+      {
+        title: "WhatsApp Web & SIM SMS Built In",
+        body: "Indian SMB owners close on WhatsApp and phone calls—not cold LinkedIn InMail. Run everything inside one workspace.",
+      },
+      {
+        title: "Team Telecaller RBAC & Quotes",
+        body: "Upgrade Growth Plans from ₹1/mo for multi-seat collaboration and instant client audit/quote pages.",
+      },
+    ],
+    faqs: [
+      {
+        question: "Why use LeadGlut instead of foreign scraping SaaS tools?",
+        answer: "Foreign scrapers only export raw CSVs in USD and leave you to wire separate CRM, WhatsApp, and audit tools. LeadGlut bundles local discovery, audits, CRM, and outreach starting at ₹1.",
+      },
+      {
+        question: "Does LeadGlut accept Indian UPI apps?",
+        answer: "Yes. Wallet recharges from ₹1 work via Razorpay UPI, cards, and netbanking.",
+      },
+    ],
+    ctaLabel: "Try Free With UPI Wallet →",
+    ctaHref: "/?signup=1",
+  },
+  {
+    slug: "hindi-hinglish-whatsapp-lead-outreach",
+    title: "Hinglish Guide: Google Maps Se Leads & WhatsApp",
+    metaTitle: "Google Maps Se Business Leads Kaise Nikale — LeadGlut Guide",
+    metaDescription:
+      "Jaaniye kaise Indian agencies & freelancers Google Maps se ₹1/lead me verified business contacts nikal kar WhatsApp & SMS se clients close karte hain.",
+    kicker: "Hinglish Growth Playbook",
+    headline: "Google Maps se verified business leads nikaalo & WhatsApp par clients close karo.",
+    intro:
+      "Freelancers aur agencies ke liye sabse tez client lane ka tarika: bina website ya kamzor website wale high-rated local businesses dhoondho aur 60-second audit bhej kar WhatsApp par call book karo.",
+    highlights: [
+      {
+        title: "Step 1: City & Niche Choose Karo",
+        body: "Mumbai, Delhi, Surat, Indore, ya apne city ke Dentists, Salons, Builders search karo aur No-Website leads filter karo.",
+      },
+      {
+        title: "Step 2: ₹1 Me Verified Number Unlock Karo",
+        body: "Mehenge $99 tools chhodo—Razorpay UPI se sirf ₹1 se recharge karke qualified phone numbers & website gaps dekho.",
+      },
+      {
+        title: "Step 3: Free Audit + WhatsApp Outreach",
+        body: "LeadGlut ke pre-filled Hinglish WhatsApp templates aur instant audit link se high-reply follow-up chalao.",
+      },
+    ],
+    faqs: [
+      {
+        question: "Kya LeadGlut mobile aur desktop dono par chalta hai?",
+        answer: "Haan! Web app mobile aur laptop dono par seamlessly kaam karta hai, plus WhatsApp Web QR aur Google Messages SIM SMS support hai.",
+      },
+      {
+        question: "Minimum wallet recharge kitna hai?",
+        answer: "Sirf ₹1 se wallet top-up shuru kar sakte hain aur har unlocked lead ₹1 ka hai.",
+      },
+    ],
+    ctaLabel: "Shuru Karein ₹1/Lead Se →",
+    ctaHref: "/?signup=1",
+  },
 ];
 
 export const FREE_GROWTH_TOOLS = [
@@ -563,6 +829,20 @@ export const FREE_GROWTH_TOOLS = [
     kicker: "Interactive simulator",
     description:
       "Model your exact ₹1/lead LeadGlut wallet spend against close rates and average agency retainers to forecast monthly profit.",
+  },
+  {
+    slug: "cold-call-opener-generator",
+    title: "Cold Call & Voice-Note Script Generator",
+    kicker: "Hindi · Hinglish · English",
+    description:
+      "Generate crisp 30-second phone openers and instant objection replies by niche so freelancers & telecallers book more discovery calls.",
+  },
+  {
+    slug: "agency-proposal-maker",
+    title: "Agency Quote & Package Calculator (₹)",
+    kicker: "Instant WhatsApp quote",
+    description:
+      "Bundle websites, Google Maps SEO, and WhatsApp CRM retainers in INR and copy a client-ready proposal message in one click.",
   },
 ] as const;
 

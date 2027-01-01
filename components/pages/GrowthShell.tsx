@@ -68,18 +68,19 @@ export function GrowthShell({
         <div className="footer-links">
           <div>
             <strong>Lead Markets</strong>
-            <Link href="/leads">All 100+ Markets</Link>
+            <Link href="/leads">All 225+ Markets</Link>
             <Link href="/leads/dentists-in-mumbai">Dentists in Mumbai</Link>
             <Link href="/leads/real-estate-in-delhi-ncr">Real Estate in Delhi NCR</Link>
-            <Link href="/leads/restaurants-in-bengaluru">Restaurants in Bengaluru</Link>
+            <Link href="/leads/salons-spas-in-surat">Salons in Surat</Link>
+            <Link href="/solutions/hindi-hinglish-whatsapp-lead-outreach">Hinglish Lead Guide</Link>
           </div>
           <div>
             <strong>Free Growth Tools</strong>
-            <Link href="/tools">All Free Tools</Link>
+            <Link href="/tools">All 6 Free Tools</Link>
             <Link href="/tools/whatsapp-link-generator">WhatsApp Link &amp; QR</Link>
             <Link href="/tools/website-audit-checklist">Website Audit Grader</Link>
-            <Link href="/tools/outreach-templates">Cold Outreach Scripts</Link>
-            <Link href="/tools/roi-calculator">Lead Gen ROI Calculator</Link>
+            <Link href="/tools/cold-call-opener-generator">Cold Call Script Maker</Link>
+            <Link href="/tools/agency-proposal-maker">Agency Proposal Quote (₹)</Link>
           </div>
           <div>
             <strong>Company</strong>
