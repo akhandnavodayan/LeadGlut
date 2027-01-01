@@ -124,7 +124,7 @@ test("SEO canonical domain strategy, metadata builders, and JSON-LD schemas are 
     "https://www.instagram.com/leadglut/",
     "https://www.instagram.com/webglut_agency/",
     "https://peerlist.io/leadglut",
-    "https://www.linkedin.com/in/leadglut-india-922a98459/",
+    "https://www.linkedin.com/in/leadglut/",
     "https://www.producthunt.com/@leadglut",
   ]);
   const faqNode = graphDoc["@graph"].find((n) => n["@type"] === "FAQPage");

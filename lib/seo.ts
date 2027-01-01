@@ -30,8 +30,8 @@ export const OFFICIAL_SOCIAL_PROFILES = [
   {
     platform: "LinkedIn",
     label: "LinkedIn",
-    handle: "leadglut-india-922a98459",
-    url: "https://www.linkedin.com/in/leadglut-india-922a98459/",
+    handle: "leadglut",
+    url: "https://www.linkedin.com/in/leadglut/",
   },
   {
     platform: "Product Hunt",
