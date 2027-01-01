@@ -44,6 +44,7 @@ import {
   BillingPlanPostSchema,
   WebhookPostSchema,
   AdminActionSchema,
+  AdminOtpSenderPostSchema,
   TeamInviteDecisionSchema,
   GenericObjectBodySchema,
 } from "./validation-schemas-core";
@@ -92,6 +93,7 @@ export {
   BillingPlanPostSchema,
   WebhookPostSchema,
   AdminActionSchema,
+  AdminOtpSenderPostSchema,
   TeamInviteDecisionSchema,
   GenericObjectBodySchema,
 };

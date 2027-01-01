@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminServices } from "../../../../../../lib/firebase-admin";
 import { resolveApiError } from "../../../../../../lib/api-errors";
 import { enforceRateLimit, extractClientIp } from "../../../../../../lib/rate-limit";
+import { getOtpSenderConfig } from "../../../../../../lib/otp-sender-config";
 import { normalizePhoneToE164 } from "../../../../../../lib/phone-identity";
 import { withApiRoute } from "../../../../../../lib/api-route";
 import { parseJsonWithSchema, PhoneOtpSchema } from "../../../../../../lib/validation-schemas";
@@ -38,9 +39,13 @@ async function handlePost(request: NextRequest) {
     const phoneHash = createHash("sha256").update(phoneE164).digest("hex");
     const phoneRate = enforceRateLimit(`phone-login-otp-send:phone:${phoneHash}`, 5, 24 * 60 * 60 * 1000);
     if (!ipRate.allowed || !phoneRate.allowed) {
-      const retryAfter = Math.max(ipRate.retryAfter, phoneRate.retryAfter);
+      const retryAfter = Math.max(1, ipRate.retryAfter, phoneRate.retryAfter);
       return NextResponse.json(
-        { error: "Login code requests are limited. Please try again later." },
+        {
+          error: `Login code requests are limited. Try again in ${Math.ceil(retryAfter / 60)} minute${Math.ceil(retryAfter / 60) === 1 ? "" : "s"}.`,
+          code: "PHONE_OTP_RATE_LIMITED",
+          retryAfterSec: retryAfter,
+        },
         { status: 429, headers: { "Retry-After": String(retryAfter), "Cache-Control": "no-store" } },
       );
     }
@@ -95,7 +100,12 @@ async function handlePost(request: NextRequest) {
     });
 
     try {
-      await sendPhoneLoginOtpSms({ to: phoneE164, otp });
+      const senderCfg = await getOtpSenderConfig({ db }).catch(() => ({ otpSenderUid: "" }));
+      await sendPhoneLoginOtpSms({
+        to: phoneE164,
+        otp,
+        ...(senderCfg.otpSenderUid ? { senderUid: senderCfg.otpSenderUid } : {}),
+      });
     } catch (error) {
       await challengeRef.set(
         { usedAt: new Date(), invalidatedReason: "delivery_failed", updatedAt: new Date() },
@@ -107,9 +117,19 @@ async function handlePost(request: NextRequest) {
     return NextResponse.json(GENERIC_RESPONSE, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const resolved = resolveApiError(error, "Could not send the mobile login code.", 503);
+    const retryAfterSec =
+      error && typeof error === "object" && "retryAfterSec" in error
+        ? Number((error as { retryAfterSec?: number }).retryAfterSec || 0)
+        : 0;
+    const headers: Record<string, string> = { "Cache-Control": "no-store" };
+    if (retryAfterSec > 0) headers["Retry-After"] = String(retryAfterSec);
     return NextResponse.json(
-      { error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
-      { status: resolved.status, headers: { "Cache-Control": "no-store" } },
+      {
+        error: resolved.error,
+        ...(resolved.code ? { code: resolved.code } : {}),
+        ...(retryAfterSec > 0 ? { retryAfterSec } : {}),
+      },
+      { status: resolved.status, headers },
     );
   }
 }

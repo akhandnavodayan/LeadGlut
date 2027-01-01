@@ -5,8 +5,8 @@ function createAuthOtpHandler({ hasValidApiKey, manager, getSenderUid }) {
     if (!hasValidApiKey(request)) {
       return response.status(401).json({ error: "Unauthorized." });
     }
-    const senderUid = String(getSenderUid() || "").trim();
-    const { to, code } = request.body || {};
+    const senderUid = String((await Promise.resolve(getSenderUid(request))) || "").trim();
+    const { to, code, purpose } = request.body || {};
     const normalizedTo = manager.normalizeSmsPhone(to);
     if (!senderUid) {
       return response.status(503).json({ error: "Personal-number OTP sender is not configured." });
@@ -14,11 +14,12 @@ function createAuthOtpHandler({ hasValidApiKey, manager, getSenderUid }) {
     if (!normalizedTo || typeof code !== "string" || !/^\d{6}$/.test(code)) {
       return response.status(400).json({ error: "A valid phone number and 6-digit code are required." });
     }
+    const otpKind = purpose === "verify" ? "verification" : "login";
     try {
       await manager.sendSms({
         uid: senderUid,
         to: normalizedTo,
-        text: `Your LeadGlut login code is ${code}. It expires in 10 minutes. Do not share this code.`,
+        text: `Your LeadGlut ${otpKind} code is ${code}. It expires in 10 minutes. Do not share this code.`,
       });
       return response.status(202).json({ ok: true, provider: "google_messages" });
     } catch (error) {

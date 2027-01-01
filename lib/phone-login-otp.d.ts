@@ -13,6 +13,8 @@ export function comparePhoneLoginOtpHash(expectedHex: string, candidateHex: stri
 export function sendPhoneLoginOtpSms(params: {
   to: string;
   otp: string;
+  senderUid?: string;
+  purpose?: "login" | "verify";
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
 }): Promise<Record<string, unknown>>;

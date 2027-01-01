@@ -1664,7 +1664,21 @@ app.post(
   createAuthOtpHandler({
     hasValidApiKey,
     manager: { sendSms: (args) => gmManager.sendSms(args), normalizeSmsPhone: normalizeGoogleSmsPhone },
-    getSenderUid: () => process.env.PHONE_OTP_SMS_SENDER_UID,
+    getSenderUid: async (request) => {
+      try {
+        const db = activeMongoDb();
+        if (db) {
+          const doc = await db.collection("app_config").findOne({ _id: "sms_otp_sender" });
+          const dbSenderUid = typeof doc?.otpSenderUid === "string" ? doc.otpSenderUid.trim() : "";
+          if (dbSenderUid) return dbSenderUid;
+        }
+      } catch {
+        // Fallback safely to internal worker request/env
+      }
+      const internalSenderUid =
+        typeof request?.body?.senderUid === "string" ? request.body.senderUid.trim() : "";
+      return internalSenderUid || process.env.PHONE_OTP_SMS_SENDER_UID || "";
+    },
   }),
 );
 

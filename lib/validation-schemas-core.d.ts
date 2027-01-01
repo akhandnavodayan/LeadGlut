@@ -255,6 +255,23 @@ export declare const AdminActionSchema: z.ZodType<{
   action: string;
   [key: string]: unknown;
 }>;
+export declare const AdminOtpSenderPostSchema: z.ZodType<{
+  action?:
+    | "set"
+    | "use_admin_session"
+    | "select_sender"
+    | "pair_start"
+    | "pair_step"
+    | "disconnect"
+    | "test_send";
+  otpSenderUid?: string;
+  senderKey?: string;
+  phoneNumber?: string;
+  email?: string;
+  password?: string;
+  code?: string;
+  reset?: boolean;
+}>;
 export declare const TeamInviteDecisionSchema: z.ZodType<{
   token?: string;
   inviteId?: string;

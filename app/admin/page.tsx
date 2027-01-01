@@ -40,6 +40,43 @@ function getTimeGreeting(hour = new Date().getHours()) {
   return "Good night";
 }
 
+type AdminOtpSenderSessionStatus = {
+  status: string;
+  state: string;
+  linked: boolean;
+  phoneLabel: string | null;
+  qrDataUrl: string | null;
+  authStep: string | null;
+  authPrompt: string | null;
+  hasCodeInput: boolean;
+  maskedSender?: string | null;
+  isActive?: boolean;
+};
+
+type AdminOtpSenderSummary = {
+  configured: boolean;
+  source: "db" | "env" | "none";
+  maskedSender: string | null;
+  senderKey: string | null;
+  isAdminSession: boolean;
+  connectionStatus: string;
+  state: string;
+  linked: boolean;
+  phoneLabel: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+  adminSession: AdminOtpSenderSessionStatus;
+  availableSenders: Array<{
+    senderKey: string;
+    maskedSender: string | null;
+    phoneLabel: string | null;
+    linked: boolean;
+    lastConnectedAt: string | null;
+    isAdminSession: boolean;
+    isActive: boolean;
+  }>;
+};
+
 type AdminData = {
   settings: {
     welcomeBonus: number;
@@ -297,6 +334,16 @@ export default function AdminPage() {
   const [manualUpiRejectTarget, setManualUpiRejectTarget] = useState<ManualUpiRequestDto | null>(null);
   const [manualUpiRejectReason, setManualUpiRejectReason] = useState("");
   const [manualUpiPreviewUrl, setManualUpiPreviewUrl] = useState<string | null>(null);
+  const [otpSender, setOtpSender] = useState<AdminOtpSenderSummary | null>(null);
+  const [otpSenderLoading, setOtpSenderLoading] = useState(false);
+  const [otpSenderBusy, setOtpSenderBusy] = useState(false);
+  const [otpSenderPairing, setOtpSenderPairing] = useState(false);
+  const [otpSenderError, setOtpSenderError] = useState("");
+  const [otpSenderEmail, setOtpSenderEmail] = useState("");
+  const [otpSenderPassword, setOtpSenderPassword] = useState("");
+  const [otpSenderCode, setOtpSenderCode] = useState("");
+  const [otpSenderTestPhone, setOtpSenderTestPhone] = useState("");
+  const [otpSenderTestStatus, setOtpSenderTestStatus] = useState("");
   const loadDataPromiseRef = useRef<Promise<boolean> | null>(null);
   const lastAdminLoadedAtRef = useRef<number>(0);
   const loadDataRef = useRef<(force?: boolean) => Promise<boolean>>(async () => false);
@@ -427,6 +474,101 @@ export default function AdminPage() {
     }
   };
 
+  const loadOtpSender = async (poll = false) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setOtpSenderLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetchWithTimeout(
+        `/api/admin/otp-sender${poll ? "?poll=1" : ""}`,
+        { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
+        18_000,
+      );
+      const parsed = await readApiJson<AdminOtpSenderSummary>(res);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not load OTP SMS sender.");
+      }
+      setOtpSender(parsed.data as AdminOtpSenderSummary);
+      setOtpSenderError("");
+      if (parsed.data.adminSession?.linked || parsed.data.adminSession?.state === "ready") {
+        setOtpSenderPairing(false);
+      }
+    } catch (error) {
+      setOtpSenderError(sanitizeUiError(error, "Could not load OTP SMS sender status."));
+    } finally {
+      setOtpSenderLoading(false);
+    }
+  };
+
+  const runOtpSenderAction = async (payload: Record<string, unknown>, successMsg?: string) => {
+    const user = auth.currentUser;
+    if (!user || otpSenderBusy) return;
+    setOtpSenderBusy(true);
+    setOtpSenderError("");
+    setOtpSenderTestStatus("");
+    setActionFeedback("loading");
+    try {
+      const token = await user.getIdToken();
+      const res = await fetchWithTimeout(
+        "/api/admin/otp-sender",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(payload),
+        },
+        26_000,
+      );
+      const parsed = await readApiJson<AdminOtpSenderSummary & { message?: string }>(res);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "OTP sender action failed.");
+      }
+      if (typeof parsed.data.configured === "boolean") {
+        setOtpSender(parsed.data as AdminOtpSenderSummary);
+      }
+      if (payload.action === "pair_start") {
+        setOtpSenderPairing(true);
+      } else if (
+        payload.action === "disconnect" ||
+        parsed.data.adminSession?.linked ||
+        parsed.data.adminSession?.state === "ready"
+      ) {
+        setOtpSenderPairing(false);
+      }
+      if (payload.action === "pair_step") {
+        setOtpSenderPassword("");
+        setOtpSenderCode("");
+      }
+      if (payload.action === "test_send" && parsed.data.message) {
+        setOtpSenderTestStatus(parsed.data.message);
+      }
+      setActionFeedback("success");
+      window.setTimeout(() => setActionFeedback("idle"), 1200);
+      if (successMsg || parsed.data.message) {
+        pushAppToast({ type: "success", message: successMsg || parsed.data.message || "Updated OTP sender." });
+      }
+    } catch (error) {
+      setActionFeedback("error");
+      window.setTimeout(() => setActionFeedback("idle"), 1800);
+      const msg = sanitizeUiError(error, "OTP sender action failed.");
+      setOtpSenderError(msg);
+      pushAppToast({ type: "error", message: msg });
+    } finally {
+      setOtpSenderBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!authUser || activeSection !== "otp_sender" || !otpSenderPairing) return;
+    const timer = window.setInterval(() => {
+      void loadOtpSender(true);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [authUser, activeSection, otpSenderPairing]);
+
   const loadData = async (force = false) => {
     if (!force && loadDataPromiseRef.current) {
       return loadDataPromiseRef.current;
@@ -447,6 +589,7 @@ export default function AdminPage() {
             : "",
         );
         void loadManualUpi();
+        void loadOtpSender(false);
         return true;
       } catch (error) {
         const message = sanitizeUiError(error, "Admin data could not be loaded.");
@@ -1127,6 +1270,7 @@ export default function AdminPage() {
               ["flags", "Feature flags"],
               ["errors", openErrorCount > 0 ? `Error tracker (${openErrorCount})` : "Error tracker"],
               ["manual_upi", manualUpiCounts.pending > 0 ? `Manual UPI (${manualUpiCounts.pending})` : "Manual UPI"],
+              ["otp_sender", "OTP SMS Sender"],
               ["wallet", "Wallet & pricing"],
               ["coupons", "Coupons"],
               ["push", "Push notifications"],
@@ -1484,6 +1628,290 @@ export default function AdminPage() {
                 );
               })
             )}
+          </div>
+        </section>
+        <section
+          className={
+            activeSection === "otp_sender"
+              ? "admin-card admin-wide"
+              : "admin-card admin-wide admin-screen-hidden"
+          }
+          id="otp_sender"
+        >
+          <div className="admin-errors-header">
+            <div>
+              <span className="panel-kicker">Server-side SMS OTP delivery</span>
+              <h2>OTP SMS Sender (Google Messages)</h2>
+              <p className="admin-help">
+                Link your personal Android phone via Google Messages QR code to power both Mobile Login OTP and Wallet Phone Verification OTP without editing server `.env` files.
+              </p>
+            </div>
+            <div className="admin-errors-actions">
+              <button
+                type="button"
+                className="text-button"
+                disabled={otpSenderLoading || otpSenderBusy}
+                onClick={() => void loadOtpSender(false)}
+              >
+                {otpSenderLoading ? "Checking…" : "Refresh status"}
+              </button>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gap: 14,
+              padding: 16,
+              borderRadius: 14,
+              border: "1px solid var(--line)",
+              marginBottom: 16,
+            }}
+          >
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                <span
+                  className={`manual-upi-status-pill ${
+                    otpSender?.connectionStatus === "connected"
+                      ? "approved"
+                      : otpSender?.connectionStatus === "needs_qr"
+                        ? "pending"
+                        : "rejected"
+                  }`}
+                >
+                  {otpSender?.connectionStatus === "connected"
+                    ? "Connected"
+                    : otpSender?.connectionStatus === "needs_qr"
+                      ? "Needs QR Pair"
+                      : otpSender?.connectionStatus === "connecting"
+                        ? "Connecting"
+                        : "Disconnected"}
+                </span>
+                <strong>{otpSender?.maskedSender || "No active OTP sender configured"}</strong>
+                {otpSender?.phoneLabel && <small>({otpSender.phoneLabel})</small>}
+              </div>
+              <small style={{ opacity: 0.78 }}>
+                Source: {otpSender?.source === "db" ? "Admin DB" : otpSender?.source === "env" ? "Env fallback" : "Not configured"}
+                {otpSender?.updatedBy ? ` · Updated by ${otpSender.updatedBy}` : ""}
+              </small>
+            </div>
+
+            {otpSenderError && <p className="admin-error">{otpSenderError}</p>}
+
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={otpSenderBusy}
+                onClick={() => void runOtpSenderAction({ action: "pair_start", reset: false })}
+              >
+                {otpSender?.adminSession?.linked
+                  ? "Show / Refresh My QR Session →"
+                  : "Link My Phone via QR →"}
+              </button>
+              {otpSender?.adminSession?.linked && !otpSender.adminSession.isActive && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={otpSenderBusy}
+                  onClick={() =>
+                    void runOtpSenderAction(
+                      { action: "use_admin_session" },
+                      "Admin Google Messages session activated for OTP SMS.",
+                    )
+                  }
+                >
+                  Set my linked phone as active OTP sender
+                </button>
+              )}
+              {otpSender?.adminSession?.linked && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={otpSenderBusy}
+                  onClick={() =>
+                    void runOtpSenderAction({ action: "disconnect" }, "Disconnected admin Google Messages session.")
+                  }
+                >
+                  Disconnect admin phone
+                </button>
+              )}
+            </div>
+
+            {(otpSenderPairing || otpSender?.adminSession?.qrDataUrl || otpSender?.adminSession?.authStep) && (
+              <div
+                style={{
+                  display: "grid",
+                  gap: 12,
+                  padding: 14,
+                  borderRadius: 12,
+                  border: "1px dashed var(--line)",
+                }}
+              >
+                <strong>Pair your Google Messages device (Server-side)</strong>
+                {otpSender?.adminSession?.qrDataUrl ? (
+                  <div style={{ display: "grid", justifyItems: "start", gap: 8 }}>
+                    <img
+                      src={otpSender.adminSession.qrDataUrl}
+                      alt="Google Messages pairing QR code"
+                      width={220}
+                      height={220}
+                      style={{ borderRadius: 12, background: "#ffffff", padding: 8 }}
+                    />
+                    <small className="admin-help">
+                      On your phone: open Google Messages → Profile / Menu → Device pairing → Scan QR code.
+                    </small>
+                  </div>
+                ) : (
+                  <p className="admin-help">
+                    {otpSender?.adminSession?.authPrompt ||
+                      "Starting Google Messages pairing session… If Google asks for sign-in confirmation below, complete the step."}
+                  </p>
+                )}
+
+                {otpSender?.adminSession?.authStep && (
+                  <form
+                    className="settings-form"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const step = otpSender.adminSession.authStep;
+                      const body: Record<string, unknown> = { action: "pair_step" };
+                      if (step === "email") body.email = otpSenderEmail.trim();
+                      else if (step === "password") body.password = otpSenderPassword;
+                      else if (otpSender.adminSession.hasCodeInput && otpSenderCode.trim()) body.code = otpSenderCode.trim();
+                      void runOtpSenderAction(body);
+                    }}
+                  >
+                    {otpSender.adminSession.authStep === "email" && (
+                      <label>
+                        Google Account Email
+                        <input
+                          type="email"
+                          required
+                          value={otpSenderEmail}
+                          onChange={(e) => setOtpSenderEmail(e.target.value)}
+                          placeholder="sender@gmail.com"
+                        />
+                      </label>
+                    )}
+                    {otpSender.adminSession.authStep === "password" && (
+                      <label>
+                        Google Account Password
+                        <input
+                          type="password"
+                          required
+                          value={otpSenderPassword}
+                          onChange={(e) => setOtpSenderPassword(e.target.value)}
+                          placeholder="Enter Google password"
+                        />
+                      </label>
+                    )}
+                    {otpSender.adminSession.authStep === "challenge" && otpSender.adminSession.hasCodeInput && (
+                      <label>
+                        Verification code
+                        <input
+                          type="text"
+                          required
+                          value={otpSenderCode}
+                          onChange={(e) => setOtpSenderCode(e.target.value)}
+                          placeholder="Enter 2FA/challenge code"
+                        />
+                      </label>
+                    )}
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button type="submit" className="primary-button" disabled={otpSenderBusy}>
+                        Continue pairing →
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={otpSenderBusy}
+                        onClick={() => void runOtpSenderAction({ action: "pair_step", reset: true })}
+                      >
+                        Reset / Switch to QR
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {otpSender?.availableSenders && otpSender.availableSenders.length > 0 && (
+              <div style={{ display: "grid", gap: 8 }}>
+                <span className="panel-kicker">Available Linked Sessions</span>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {otpSender.availableSenders.map((item) => (
+                    <div
+                      key={item.senderKey}
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        padding: "10px 12px",
+                        borderRadius: 10,
+                        border: "1px solid var(--line)",
+                      }}
+                    >
+                      <div>
+                        <strong>{item.maskedSender}</strong>
+                        {item.isAdminSession && <small style={{ marginLeft: 8 }}>(Your Admin Session)</small>}
+                        <div className="admin-help" style={{ margin: "2px 0 0" }}>
+                          {item.linked ? "Linked ✓" : "Not currently linked"}
+                          {item.phoneLabel ? ` · ${item.phoneLabel}` : ""}
+                        </div>
+                      </div>
+                      {item.isActive ? (
+                        <span className="manual-upi-status-pill approved">Active Sender ✓</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="text-button"
+                          disabled={otpSenderBusy}
+                          onClick={() =>
+                            void runOtpSenderAction(
+                              { action: "select_sender", senderKey: item.senderKey },
+                              "Updated active OTP SMS sender.",
+                            )
+                          }
+                        >
+                          Use this sender
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <form
+              className="settings-form"
+              style={{ marginTop: 6 }}
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!otpSenderTestPhone.trim()) return;
+                void runOtpSenderAction({ action: "test_send", phoneNumber: otpSenderTestPhone.trim() });
+              }}
+            >
+              <label>
+                Send a test verification OTP SMS (+91 number)
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={otpSenderTestPhone}
+                    onChange={(e) => setOtpSenderTestPhone(e.target.value)}
+                    placeholder="98765 43210"
+                    style={{ flex: "1 1 220px" }}
+                  />
+                  <button type="submit" className="primary-button" disabled={otpSenderBusy || !otpSender?.configured}>
+                    {otpSenderBusy ? "Sending…" : "Send Test OTP →"}
+                  </button>
+                </div>
+              </label>
+              {otpSenderTestStatus && <p className="admin-message">{otpSenderTestStatus}</p>}
+            </form>
           </div>
         </section>
         <div

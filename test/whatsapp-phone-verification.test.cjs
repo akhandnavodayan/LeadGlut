@@ -329,7 +329,7 @@ test("findMongoWalletAccountByPhone ignores unverified phoneE164 docs and enforc
   }
 });
 
-test("dashboard phone verification flow uses WhatsApp CTAs and preserves duplicate-phone, timer, and polling guards", () => {
+test("dashboard phone verification flow uses server-side SMS OTP CTAs and preserves duplicate-phone and countdown guards", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const source = fs.readFileSync(path.join(__dirname, "..", "components", "DashboardClient.tsx"), "utf8");
@@ -339,12 +339,12 @@ test("dashboard phone verification flow uses WhatsApp CTAs and preserves duplica
   assert.ok(flowEnd > flowStart);
   const flowBlock = source.slice(flowStart, flowEnd);
 
-  assert.match(flowBlock, /Get WhatsApp Code/);
-  assert.match(flowBlock, /Verify on WhatsApp/);
-  assert.match(flowBlock, /no SMS OTP/i);
+  assert.match(flowBlock, /Send OTP/);
+  assert.match(flowBlock, /Verify OTP/);
   assert.match(flowBlock, /duplicate_phone/);
   assert.match(flowBlock, /phoneVerificationSecondsRemaining/);
-  assert.doesNotMatch(flowBlock, /Send OTP/);
-  assert.doesNotMatch(source, /Click Send OTP again|retry Send OTP|click Send OTP again/);
-  assert.match(source, /\/api\/verify\/phone\/status/);
+  assert.match(flowBlock, /phoneOtpCooldown/);
+  assert.doesNotMatch(flowBlock, /Get WhatsApp Code/);
+  assert.match(source, /\/api\/verify\/phone\/otp\/send/);
+  assert.match(source, /\/api\/verify\/phone\/otp\/verify/);
 });

@@ -656,8 +656,12 @@ export function HomeClient({
         },
         12_000,
       );
-      const parsed = await readApiJson<{ ok?: boolean; error?: string }>(response);
+      const parsed = await readApiJson<{ ok?: boolean; error?: string; retryAfterSec?: number }>(response);
       if (!parsed.ok) {
+        const retrySec = Number(parsed.data.retryAfterSec || 0);
+        if (response.status === 429 && retrySec > 0) {
+          setPhoneLoginCooldown(retrySec);
+        }
         throw new Error(parsed.data.error || "Could not send login OTP.");
       }
       setPhoneLoginOtp("");
@@ -2002,7 +2006,12 @@ export function HomeClient({
                   <>
                     <button
                       type="submit"
-                      disabled={authLoading || !authRuntimeReady || (phoneLoginOtpSent && !isValidOtpCode(phoneLoginOtp))}
+                      disabled={
+                        authLoading ||
+                        !authRuntimeReady ||
+                        (!phoneLoginOtpSent && phoneLoginCooldown > 0) ||
+                        (phoneLoginOtpSent && !isValidOtpCode(phoneLoginOtp))
+                      }
                       className="primary-button full"
                     >
                       {authLoading
@@ -2011,8 +2020,10 @@ export function HomeClient({
                           : "Sending OTP..."
                         : phoneLoginOtpSent
                           ? "Verify & Sign in"
-                          : "Send login OTP"}{" "}
-                      {!authLoading && <span>→</span>}
+                          : phoneLoginCooldown > 0
+                            ? `Wait ${phoneLoginCooldown}s`
+                            : "Send login OTP"}{" "}
+                      {!authLoading && (phoneLoginOtpSent || phoneLoginCooldown <= 0) && <span>→</span>}
                     </button>
                     {phoneLoginOtpSent && (
                       <div className="phone-otp-meta">
