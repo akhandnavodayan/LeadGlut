@@ -83,4 +83,16 @@ test("hot store & API modules keep Mongo-first fast paths and team_memberships i
   const walletInitSrc = fs.readFileSync(path.join(root, "app/api/wallet/initialize/route.ts"), "utf8");
   const resolveMatches = walletInitSrc.match(/resolveWorkspaceForUser\(/g) || [];
   assert.equal(resolveMatches.length, 1, "wallet/initialize should resolve workspace only once per request");
+
+  const dashboardSrc = fs.readFileSync(path.join(root, "components/DashboardClient.tsx"), "utf8");
+  assert.match(dashboardSrc, /remainingLeadPagesInFlightRef/);
+  assert.match(dashboardSrc, /const cleanBasePath = basePath[\s\S]*replace\(\/\(\[\?&\]\)fresh=1/);
+
+  const leadsStoreSrc = fs.readFileSync(path.join(root, "lib/leads-store.ts"), "utf8");
+  assert.match(leadsStoreSrc, /SAVED_LEAD_MONGO_PROJECTION/);
+  assert.match(leadsStoreSrc, /OWNED_LEAD_FALLBACK_PROJECTION/);
+  assert.match(leadsStoreSrc, /if \(leadsCol && \(!mongoHasSaved \|\| !mongoAccount\?\.savedLeadsSyncedAt\)\)/);
+
+  const ttlSrc = fs.readFileSync(path.join(root, "lib/ttl-cache.js"), "utf8");
+  assert.match(ttlSrc, /REDIS_MAX_ENTRY_BYTES = 1_048_576/);
 });

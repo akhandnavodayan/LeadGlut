@@ -31,7 +31,7 @@ async function handleGet(request: NextRequest) {
     const cacheScope = workspace.isSubAccount && workspace.role === "telecaller" ? user.uid : "all";
     const payload = await getOrLoadCached(
       `analytics-view:${workspace.workspaceOwnerUid}:${workspace.role}:${cacheScope}`,
-      12_000,
+      30_000,
       async () => {
         const saved = await listSavedLeadsWithFallback(db, workspace.workspaceOwnerUid, {
           ...(workspace.isSubAccount && workspace.role === "telecaller"

@@ -33,7 +33,7 @@ async function handleGet(request: NextRequest) {
     const cacheScope = workspace.isSubAccount && workspace.role === "telecaller" ? user.uid : "all";
     const alerts = await getOrLoadCached(
       `alerts-view:${ownerUid}:${workspace.role}:${cacheScope}`,
-      10_000,
+      30_000,
       async () => {
         const [automation, account, integrations, saved] = await Promise.all([
           loadUserOutreachAutomation(db, ownerUid),

@@ -216,6 +216,64 @@ function dateValue(value: unknown) {
   return date && !Number.isNaN(date.getTime()) ? date : null;
 }
 
+function applyProjection<C extends object>(cursor: C, projection: Record<string, unknown>): C {
+  const candidate = cursor as C & { project?: (spec: Record<string, unknown>) => C };
+  return typeof candidate?.project === "function" ? candidate.project(projection) : cursor;
+}
+
+const ADMIN_LEAD_PROJECTION = {
+  _id: 1,
+  id: 1,
+  businessName: 1,
+  name: 1,
+  phone: 1,
+  category: 1,
+  city: 1,
+  location: 1,
+  status: 1,
+  work: 1,
+  buyerUid: 1,
+  updatedAt: 1,
+  createdAt: 1,
+};
+
+const ADMIN_USER_PROJECTION = {
+  _id: 1,
+  uid: 1,
+  email: 1,
+  displayName: 1,
+  name: 1,
+  walletBalance: 1,
+  walletBalancePaise: 1,
+  phoneVerified: 1,
+  phoneE164: 1,
+  lastActiveAt: 1,
+  updatedAt: 1,
+  createdAt: 1,
+  blockedUntil: 1,
+  permanentlyBlocked: 1,
+  acquisitionSource: 1,
+  acquisitionLandingPath: 1,
+};
+
+const ADMIN_TX_PROJECTION = {
+  _id: 1,
+  id: 1,
+  uid: 1,
+  type: 1,
+  amount: 1,
+  amountPaise: 1,
+  balanceAfter: 1,
+  leadName: 1,
+  note: 1,
+  coupon: 1,
+  orderId: 1,
+  paymentId: 1,
+  createdAtIso: 1,
+  createdAtMs: 1,
+  createdAt: 1,
+};
+
 async function handleGet(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
@@ -231,9 +289,14 @@ async function handleGet(request: NextRequest) {
       defaultLimit: 100,
       maxLimit: 100,
     });
+    const fresh = request.nextUrl.searchParams.get("fresh") === "1";
+    const syncFirestore = request.nextUrl.searchParams.get("syncFirestore") === "1";
     const searchLower = paging.q.toLowerCase();
+    if (fresh) {
+      invalidateCachePrefix("admin:dashboard");
+    }
 
-    const payload = await getOrLoadCached("admin:dashboard", 15_000, async () => {
+    const payload = await getOrLoadCached("admin:dashboard", 30_000, async () => {
       let quotaDegraded = isFirestoreQuotaOpen();
       const safeRead = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => {
         if (isFirestoreQuotaOpen()) {
@@ -295,15 +358,34 @@ async function handleGet(request: NextRequest) {
         ] = await Promise.all([
           leadsCol
             ? Promise.all([
-                leadsCol.countDocuments().catch(() => 0),
-                leadsCol.find({}).sort({ updatedAt: -1, createdAt: -1 }).limit(20).toArray().catch(() => []),
+                (typeof leadsCol.estimatedDocumentCount === "function"
+                  ? leadsCol.estimatedDocumentCount()
+                  : leadsCol.countDocuments()
+                ).catch(() => 0),
+                applyProjection(leadsCol.find({}), ADMIN_LEAD_PROJECTION)
+                  .sort({ updatedAt: -1, createdAt: -1 })
+                  .limit(20)
+                  .toArray()
+                  .catch(() => []),
               ])
             : Promise.resolve([0, []] as const),
-          walletCol ? walletCol.find({}).limit(500).toArray().catch(() => []) : Promise.resolve([]),
-          profileCol ? profileCol.find({}).limit(500).toArray().catch(() => []) : Promise.resolve([]),
+          walletCol
+            ? applyProjection(walletCol.find({}), ADMIN_USER_PROJECTION)
+                .limit(500)
+                .toArray()
+                .catch(() => [])
+            : Promise.resolve([]),
+          profileCol
+            ? applyProjection(profileCol.find({}), { _id: 1, uid: 1, displayName: 1, businessName: 1 })
+                .limit(500)
+                .toArray()
+                .catch(() => [])
+            : Promise.resolve([]),
           txCol
-            ? txCol
-                .find({ createdAtMs: { $gte: reportStart.getTime() } })
+            ? applyProjection(
+                txCol.find({ createdAtMs: { $gte: reportStart.getTime() } }),
+                ADMIN_TX_PROJECTION,
+              )
                 .sort({ createdAtMs: -1 })
                 .limit(2500)
                 .toArray()
@@ -326,14 +408,17 @@ async function handleGet(request: NextRequest) {
         mongoMessages = messagesArr as Array<Record<string, unknown>>;
       }
 
+      // Short-circuit legacy Firestore scans whenever MongoDB is configured & already seeded with users, unless ?syncFirestore=1 is requested.
+      const mongoPrimaryReady = Boolean(isMongoConfigured() && mongoUsers.length > 0 && !syncFirestore);
+
       const [settingsSnapshot, couponsSnapshot, popupsSnapshot, contactMessagesSnapshot] = await Promise.all([
-        mongoSettingsDoc ? Promise.resolve(null) : safeRead(() => db.collection("settings").doc("app").get(), null),
-        mongoCoupons.length ? Promise.resolve(null) : safeRead(() => db.collection("coupons").orderBy("createdAt", "desc").limit(100).get(), null),
-        mongoPopups.length ? Promise.resolve(null) : safeRead(() => db.collection("popups").orderBy("createdAt", "desc").limit(100).get(), null),
-        mongoMessages.length ? Promise.resolve(null) : safeRead(() => db.collection("contactMessages").orderBy("createdAt", "desc").limit(200).get(), null),
+        mongoSettingsDoc || mongoPrimaryReady ? Promise.resolve(null) : safeRead(() => db.collection("settings").doc("app").get(), null),
+        mongoCoupons.length || mongoPrimaryReady ? Promise.resolve(null) : safeRead(() => db.collection("coupons").orderBy("createdAt", "desc").limit(100).get(), null),
+        mongoPopups.length || mongoPrimaryReady ? Promise.resolve(null) : safeRead(() => db.collection("popups").orderBy("createdAt", "desc").limit(100).get(), null),
+        mongoMessages.length || mongoPrimaryReady ? Promise.resolve(null) : safeRead(() => db.collection("contactMessages").orderBy("createdAt", "desc").limit(200).get(), null),
       ]);
 
-      if (!leadList.length) {
+      if (!leadList.length && !mongoPrimaryReady) {
         const leadsSnap = await safeRead(() => db.collection("leads").limit(200).get(), null);
         if (leadsSnap) {
           totalLeadsCount = leadsSnap.size;
@@ -342,7 +427,9 @@ async function handleGet(request: NextRequest) {
       }
 
       let rawUsers: Array<{ id: string; data: Record<string, unknown> }> = [];
-      const firestoreUsersSnap = await safeRead(() => db.collection("users").limit(200).get(), null);
+      const firestoreUsersSnap = mongoPrimaryReady
+        ? null
+        : await safeRead(() => db.collection("users").limit(200).get(), null);
       const firestoreUsersById = new Map<string, Record<string, unknown>>(
         firestoreUsersSnap ? firestoreUsersSnap.docs.map((doc) => [doc.id, (doc.data() || {}) as Record<string, unknown>]) : [],
       );
@@ -361,7 +448,7 @@ async function handleGet(request: NextRequest) {
 
       let transactions: Array<Record<string, unknown>> = [];
       const txByUid = new Map<string, Array<Record<string, unknown>>>();
-      if (mongoTransactions.length > 0) {
+      if (mongoTransactions.length > 0 || mongoPrimaryReady) {
         transactions = mongoTransactions;
         for (const tx of mongoTransactions) {
           const uidKey = String(tx.uid || "");
@@ -446,8 +533,20 @@ async function handleGet(request: NextRequest) {
         };
       });
 
-      const authListResult = await auth.listUsers(200).catch(() => ({ users: [] }));
-      const authById = new Map(authListResult.users.map((record) => [record.uid, record]));
+      const needsAuthLookup = rawUsers
+        .slice(0, 200)
+        .some((item) => !item.data.email || (!mongoProfilesById.get(item.id)?.displayName && !item.data.displayName && !item.data.name));
+      const authUsersList = needsAuthLookup
+        ? await getOrLoadCached("admin:auth-users", 60_000, async () => {
+            const res = await auth.listUsers(200).catch(() => ({ users: [] }));
+            return res.users.map((record) => ({
+              uid: record.uid,
+              email: record.email || "",
+              displayName: record.displayName || "",
+            }));
+          }).catch(() => [])
+        : [];
+      const authById = new Map(authUsersList.map((record) => [record.uid, record]));
 
       const users = rawUsers.slice(0, 200).map((item) => {
         const profileOverride = mongoProfilesById.get(item.id);

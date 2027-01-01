@@ -35,11 +35,11 @@ async function handleGet(request: NextRequest) {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const { db } = adminServices();
     const savedOnly = request.nextUrl.searchParams.get("saved") === "1";
-    const fresh = request.nextUrl.searchParams.get("fresh") === "1";
     const paging = parsePaginationParams(request.nextUrl.searchParams, {
       defaultLimit: 100,
       maxLimit: 100,
     });
+    const fresh = request.nextUrl.searchParams.get("fresh") === "1" && paging.page === 1;
     const categoryFilter = (request.nextUrl.searchParams.get("category") || "").trim().toLowerCase();
     const stageFilter = (request.nextUrl.searchParams.get("stage") || "").trim().toLowerCase();
     const searchLower = paging.q.toLowerCase();

@@ -17,6 +17,117 @@ type StoreRecord = Record<string, unknown>;
 const ACTIVE_CONTACT_STATUSES = new Set(["queued", "running", "retrying", "sending"]);
 const ACTIVE_FOLLOW_STATUSES = new Set(["queued", "running", "retrying"]);
 const DAILY_INSTAGRAM_FOLLOW_LIMIT = 30;
+const AVAILABLE_LEADS_CACHE_TTL_MS = 45_000;
+const SAVED_LEADS_CACHE_TTL_MS = 30_000;
+
+const AVAILABLE_LEAD_MONGO_PROJECTION = {
+  _id: 1,
+  id: 1,
+  businessName: 1,
+  name: 1,
+  category: 1,
+  status: 1,
+  work: 1,
+  city: 1,
+  address: 1,
+  phone: 1,
+  updatedAt: 1,
+  importedAt: 1,
+  createdAt: 1,
+  discoveredByJob: 1,
+  importedBy: 1,
+  isSold: 1,
+  buyerUid: 1,
+  purchasedBy: 1,
+  buyerId: 1,
+};
+
+const SAVED_LEAD_MONGO_PROJECTION = {
+  _id: 1,
+  id: 1,
+  leadId: 1,
+  name: 1,
+  businessName: 1,
+  work: 1,
+  location: 1,
+  city: 1,
+  address: 1,
+  phone: 1,
+  website: 1,
+  email: 1,
+  instagram: 1,
+  category: 1,
+  status: 1,
+  contactedAt: 1,
+  contactJobId: 1,
+  contactStatus: 1,
+  contactInProgress: 1,
+  emailedAt: 1,
+  emailStatus: 1,
+  emailSender: 1,
+  smsSentAt: 1,
+  smsJobId: 1,
+  smsStatus: 1,
+  smsInProgress: 1,
+  smsProvider: 1,
+  smsError: 1,
+  instagramFollowedAt: 1,
+  instagramJobId: 1,
+  instagramStatus: 1,
+  instagramInProgress: 1,
+  instagramTargetHandle: 1,
+  instagramError: 1,
+  crmStage: 1,
+  crmNotes: 1,
+  followUpAt: 1,
+  lastCallOutcome: 1,
+  lastCallAt: 1,
+  callCount: 1,
+  whatsappReplied: 1,
+  whatsappRepliedAt: 1,
+  lastReplyText: 1,
+  lastReplyAt: 1,
+  unreadReply: 1,
+  assignedToUid: 1,
+  assignedToEmail: 1,
+  assignedToName: 1,
+  version: 1,
+  updatedBy: 1,
+  versionHistory: { $slice: -3 },
+  purchasedAt: 1,
+  soldAt: 1,
+  updatedAt: 1,
+  createdAt: 1,
+  savedDeletedAt: 1,
+  archivedFromSavedBy: 1,
+};
+
+const OWNED_LEAD_FALLBACK_PROJECTION = {
+  _id: 1,
+  id: 1,
+  businessName: 1,
+  name: 1,
+  work: 1,
+  city: 1,
+  address: 1,
+  phone: 1,
+  website: 1,
+  email: 1,
+  instagram: 1,
+  category: 1,
+  status: 1,
+  purchasedAt: 1,
+  soldAt: 1,
+  updatedAt: 1,
+  createdAt: 1,
+  savedDeletedAt: 1,
+  archivedFromSavedBy: 1,
+};
+
+function applyMongoProjection<C extends object>(cursor: C, projection: Record<string, unknown>): C {
+  const candidate = cursor as C & { project?: (spec: Record<string, unknown>) => C };
+  return typeof candidate?.project === "function" ? candidate.project(projection) : cursor;
+}
 
 function pickPreferredSavedValue<T>(primary: T, fallback: T): T {
   return primary !== undefined && primary !== null && primary !== "" ? primary : fallback;
@@ -180,13 +291,13 @@ export async function listAvailableLeadsWithFallback(db: FirestoreDb, options: {
   if (options.fresh) {
     invalidateCachePrefix("leads:available");
   }
-  return getOrLoadCached("leads:available", 15_000, async () => {
+  return getOrLoadCached("leads:available", AVAILABLE_LEADS_CACHE_TTL_MS, async () => {
     let mongoDocs: Array<StoreRecord> = [];
     if (isMongoConfigured()) {
       const leadsCol = await tryMongoCollection("leads");
       if (leadsCol) {
-        mongoDocs = await leadsCol
-          .find({
+        const cursor = applyMongoProjection(
+          leadsCol.find({
             isSold: { $ne: true },
             buyerUid: null,
             purchasedBy: null,
@@ -197,7 +308,10 @@ export async function listAvailableLeadsWithFallback(db: FirestoreDb, options: {
               { discoveredByJob: null },
               { importedBy: { $exists: true, $ne: null } },
             ],
-          })
+          }),
+          AVAILABLE_LEAD_MONGO_PROJECTION,
+        );
+        mongoDocs = await cursor
           .sort({ updatedAt: -1, importedAt: -1, createdAt: -1 })
           .limit(400)
           .toArray()
@@ -290,7 +404,7 @@ export async function listSavedLeadsWithFallback(
   if (options.fresh) {
     invalidateCachePrefix(`leads:saved:${uid}`);
   }
-  const baseResult = await getOrLoadCached(`leads:saved:${uid}`, 8_000, async () => {
+  const baseResult = await getOrLoadCached(`leads:saved:${uid}`, SAVED_LEADS_CACHE_TTL_MS, async () => {
     const savedById = new Map<string, StoreRecord>();
     const ownedById = new Map<string, StoreRecord>();
     let mongoHasSaved = false;
@@ -304,22 +418,33 @@ export async function listSavedLeadsWithFallback(
       ]);
       mongoAccount = loadedAccount as Record<string, unknown> | null;
       if (savedCol) {
-        const docs = await savedCol.find({ userId: uid }).sort({ purchasedAt: -1 }).limit(500).toArray().catch(() => []);
+        const savedCursor = applyMongoProjection(
+          savedCol.find({ userId: uid }),
+          SAVED_LEAD_MONGO_PROJECTION,
+        );
+        const docs = await savedCursor.sort({ purchasedAt: -1 }).limit(500).toArray().catch(() => []);
         if (docs.length > 0) mongoHasSaved = true;
         for (const doc of docs) {
           const leadId = String(doc.leadId || doc.id || "").trim();
           if (leadId) savedById.set(leadId, { ...doc, id: leadId });
         }
       }
-      if (leadsCol) {
-        const docs = await leadsCol
-          .find({ $or: [{ buyerUid: uid }, { purchasedBy: uid }, { buyerId: uid }] })
+      // Once saved_leads is populated and backfilled (savedLeadsSyncedAt), skip dual-scanning the legacy leads pool on every read.
+      if (leadsCol && (!mongoHasSaved || !mongoAccount?.savedLeadsSyncedAt)) {
+        const ownedCursor = applyMongoProjection(
+          leadsCol.find({ $or: [{ buyerUid: uid }, { purchasedBy: uid }, { buyerId: uid }] }),
+          OWNED_LEAD_FALLBACK_PROJECTION,
+        );
+        const docs = await ownedCursor
           .limit(500)
           .toArray()
           .catch(() => []);
         for (const doc of docs) {
           const leadId = String(doc.id || doc._id || "").trim();
           if (leadId) ownedById.set(leadId, { ...doc, id: leadId });
+        }
+        if (mongoHasSaved && ownedById.size === 0 && !mongoAccount?.savedLeadsSyncedAt) {
+          void syncWalletAccountToMongo(uid, { savedLeadsSyncedAt: new Date() }).catch(() => false);
         }
       }
     }
@@ -334,11 +459,12 @@ export async function listSavedLeadsWithFallback(
         shouldQueryFirestore = true;
       }
     }
-    const leadsCollection = db.collection("leads");
-    const userRef = db.collection("users").doc(uid);
-    const savedCollection = userRef.collection("savedLeads");
+    let _userRef: ReturnType<FirestoreDb["collection"]> extends { doc: (id: string) => infer R } ? R : never;
+    const getUserRef = () => (_userRef ??= db.collection("users").doc(uid));
 
     if (shouldQueryFirestore) {
+      const leadsCollection = db.collection("leads");
+      const savedCollection = getUserRef().collection("savedLeads");
       try {
         const [savedSnapshot, buyerUidSnapshot, purchasedBySnapshot, buyerIdSnapshot] = await runFirestoreWithGuard(
           () =>
@@ -377,7 +503,7 @@ export async function listSavedLeadsWithFallback(
     const allIds = new Set([...savedById.keys(), ...ownedById.keys()]);
     const records: Array<StoreRecord & { _sortMs: number }> = [];
     const mongoSavedBackfill: Array<{ id: string; data: StoreRecord & { _sortMs?: number } }> = [];
-    const backfillBatch = db.batch();
+    let backfillBatch: ReturnType<FirestoreDb["batch"]> | null = null;
     let backfillCount = 0;
 
     for (const id of allIds) {
@@ -400,8 +526,9 @@ export async function listSavedLeadsWithFallback(
       const status = saved?.status || owned?.status || "purchased";
 
       if (owned && (!saved || !saved.purchasedAt || (phone && saved.phone !== phone)) && !quotaDegraded) {
-        if (backfillCount < 450) {
-          backfillBatch.set(savedCollection.doc(id), {
+        if (backfillCount < 450 && typeof db?.batch === "function") {
+          if (!backfillBatch) backfillBatch = db.batch();
+          backfillBatch.set(getUserRef().collection("savedLeads").doc(id), {
             id,
             name,
             phone,
@@ -502,8 +629,8 @@ export async function listSavedLeadsWithFallback(
       }
     }
 
-    if (backfillCount > 0 && !quotaDegraded && !isFirestoreQuotaOpen()) {
-      await runFirestoreWithGuard(() => backfillBatch.commit(), 3000).catch(() => undefined);
+    if (backfillBatch && backfillCount > 0 && !quotaDegraded && !isFirestoreQuotaOpen()) {
+      void runFirestoreWithGuard(() => backfillBatch!.commit(), 3000).catch(() => undefined);
     }
 
     // Reconcile pending/unfinalized Google Messages SMS jobs from MongoDB so UI status never stays stuck on queued
@@ -794,7 +921,7 @@ export async function listSavedLeadsWithFallback(
     const userSnap =
       (isMongoConfigured() && mongoAccount) || quotaDegraded || isFirestoreQuotaOpen()
         ? null
-        : await runFirestoreWithGuard(() => userRef.get(), 2500).catch(() => null);
+        : await runFirestoreWithGuard(() => getUserRef().get(), 2500).catch(() => null);
     const userData = (userSnap?.data() || mongoAccount || {}) as Record<string, unknown>;
     const usedToday = userData.instagramFollowDay === day ? Number(userData.instagramFollowCount ?? 0) : 0;
     const queuedFollowCount = records.filter(

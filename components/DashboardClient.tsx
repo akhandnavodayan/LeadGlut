@@ -1043,6 +1043,7 @@ export default function DashboardClient({
   const lastAutomationSyncRef = useRef<number>(0);
   const lastPopupSyncRef = useRef<number>(0);
   const leadsSyncPromiseRef = useRef<Promise<void> | null>(null);
+  const remainingLeadPagesInFlightRef = useRef(new Map<string, Promise<Lead[]>>());
   const leadsGuardRef = useRef(createLatestRequestGuard());
   const walletSyncPromiseRef = useRef<Promise<void> | null>(null);
   const accountStatusPromiseRef = useRef<Promise<Response> | null>(null);
@@ -1081,26 +1082,39 @@ export default function DashboardClient({
     if (!firstPagination?.hasMore || !firstPagination.totalPages) {
       return firstLeads;
     }
-    const merged = [...firstLeads];
-    const maxExtraPages = Math.min(5, firstPagination.totalPages);
-    for (let page = 2; page <= maxExtraPages; page += 1) {
-      const sep = basePath.includes("?") ? "&" : "?";
-      const pageRes = await fetchWithTimeout(
-        `${basePath}${sep}page=${page}&limit=100`,
-        { headers, cache: "no-store" },
-        10_000,
-      ).catch(() => null);
-      if (!pageRes) break;
-      const parsed = await readApiJson<{ leads?: Lead[]; pagination?: { hasMore?: boolean } }>(pageRes);
-      if (!parsed.ok || !parsed.data.leads?.length) break;
-      for (const lead of parsed.data.leads) {
-        if (lead?.id && !merged.some((item) => item.id === lead.id)) {
-          merged.push(lead);
+    const cleanBasePath = basePath
+      .replace(/([?&])fresh=1(?:&|$)/g, (_, prefix: string) => (prefix === "?" ? "?" : "&"))
+      .replace(/[?&]$/, "");
+    const existing = remainingLeadPagesInFlightRef.current.get(cleanBasePath);
+    if (existing) return existing;
+
+    const run = (async () => {
+      const merged = [...firstLeads];
+      const maxExtraPages = Math.min(5, firstPagination.totalPages ?? 1);
+      for (let page = 2; page <= maxExtraPages; page += 1) {
+        const sep = cleanBasePath.includes("?") ? "&" : "?";
+        const pageRes = await fetchWithTimeout(
+          `${cleanBasePath}${sep}page=${page}&limit=100`,
+          { headers, cache: "no-store" },
+          10_000,
+        ).catch(() => null);
+        if (!pageRes) break;
+        const parsed = await readApiJson<{ leads?: Lead[]; pagination?: { hasMore?: boolean } }>(pageRes);
+        if (!parsed.ok || !parsed.data.leads?.length) break;
+        for (const lead of parsed.data.leads) {
+          if (lead?.id && !merged.some((item) => item.id === lead.id)) {
+            merged.push(lead);
+          }
         }
+        if (!parsed.data.pagination?.hasMore) break;
       }
-      if (!parsed.data.pagination?.hasMore) break;
-    }
-    return merged;
+      return merged;
+    })().finally(() => {
+      remainingLeadPagesInFlightRef.current.delete(cleanBasePath);
+    });
+
+    remainingLeadPagesInFlightRef.current.set(cleanBasePath, run);
+    return run;
   };
 
   const refreshWorkspaceLeads = async (tokenOverride?: string, fresh = false) => {
