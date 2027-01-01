@@ -65,13 +65,9 @@ import {
   type FeatureFlagsMap,
 } from "../lib/feature-flags-shared";
 import {
-  ConfirmationResult,
+  type ConfirmationResult,
   getAdditionalUserInfo,
   RecaptchaVerifier,
-  reload,
-  PhoneAuthProvider,
-  linkWithPhoneNumber,
-  updatePhoneNumber,
   signInWithPhoneNumber,
   signInWithCustomToken,
   signInWithEmailAndPassword,
@@ -95,7 +91,6 @@ import {
   waitForAuthTimingFloor,
 } from "../lib/auth-error-copy";
 import {
-  extractFirebaseAuthCode,
   formatPhoneAuthError,
   formatPhoneForDisplay,
   isValidOtpCode,
@@ -665,13 +660,15 @@ export default function DashboardClient({
   const [phoneVerified, setPhoneVerified] = useState(false);
   const [phoneE164, setPhoneE164] = useState("");
   const [phoneInput, setPhoneInput] = useState("");
-  const [phoneOtp, setPhoneOtp] = useState("");
-  const [phoneOtpSent, setPhoneOtpSent] = useState(false);
-  const [phoneOtpSentTo, setPhoneOtpSentTo] = useState("");
+  const [phoneVerificationCode, setPhoneVerificationCode] = useState("");
+  const [phoneVerificationExpiresAt, setPhoneVerificationExpiresAt] = useState("");
+  const [phoneVerificationWhatsAppUrl, setPhoneVerificationWhatsAppUrl] = useState("");
+  const [phoneVerificationStatus, setPhoneVerificationStatus] = useState<
+    "idle" | "pending" | "mismatch" | "expired" | "already_used" | "duplicate_phone" | "verified"
+  >("idle");
+  const [phoneVerificationSecondsRemaining, setPhoneVerificationSecondsRemaining] = useState(0);
   const [phoneVerificationLoading, setPhoneVerificationLoading] = useState(false);
   const [phoneVerificationError, setPhoneVerificationError] = useState("");
-  const [phoneVerificationMessage, setPhoneVerificationMessage] = useState("");
-  const [phoneResendCooldown, setPhoneResendCooldown] = useState(0);
   const [phonePopupOpen, setPhonePopupOpen] = useState(false);
   const [phonePopupTab, setPhonePopupTab] = useState<"verify" | "login">("verify");
   const [phonePopupLoginMethod, setPhonePopupLoginMethod] = useState<"account" | "phone">("account");
@@ -920,11 +917,6 @@ export default function DashboardClient({
   const [leadIntentFilter, setLeadIntentFilter] = useState<PoolIntentFilterKey>("all");
   const [pitchTone, setPitchTone] = useState<PitchTone>("hinglish");
   const [pitchGenerating, setPitchGenerating] = useState(false);
-  const phoneConfirmationRef = useRef<
-    | ConfirmationResult
-    | { confirm: (verificationCode: string) => Promise<unknown> }
-    | null
-  >(null);
   const phoneVerifierRef = useRef<RecaptchaVerifier | null>(null);
   const phoneRecaptchaContainerRef = useRef<HTMLDivElement | null>(null);
   const phoneRecaptchaCounterRef = useRef(0);
@@ -6189,14 +6181,6 @@ export default function DashboardClient({
   ]);
 
   useEffect(() => {
-    if (phoneResendCooldown <= 0) return;
-    const timer = window.setTimeout(() => {
-      setPhoneResendCooldown((seconds) => (seconds > 1 ? seconds - 1 : 0));
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [phoneResendCooldown]);
-
-  useEffect(() => {
     if (phonePopupLoginCooldown <= 0) return;
     const timer = window.setTimeout(() => {
       setPhonePopupLoginCooldown((seconds) => (seconds > 1 ? seconds - 1 : 0));
@@ -6275,15 +6259,13 @@ export default function DashboardClient({
     });
   };
 
-  const resetPhoneOtpFlow = () => {
-    setPhoneOtpSent(false);
-    setPhoneOtp("");
-    setPhoneOtpSentTo("");
-    setPhoneVerificationMessage("");
+  const resetPhoneVerificationFlow = () => {
+    setPhoneVerificationCode("");
+    setPhoneVerificationExpiresAt("");
+    setPhoneVerificationWhatsAppUrl("");
+    setPhoneVerificationStatus("idle");
+    setPhoneVerificationSecondsRemaining(0);
     setPhoneVerificationError("");
-    setPhoneResendCooldown(0);
-    phoneConfirmationRef.current = null;
-    clearPhoneRecaptcha();
   };
 
   const dismissPhonePopup = () => {
@@ -6365,37 +6347,6 @@ export default function DashboardClient({
       window.clearTimeout(timeoutId);
       phoneRecaptchaRejectRef.current = null;
     }
-  };
-
-  const completeServerPhoneVerification = async (
-    user: NonNullable<typeof auth.currentUser>,
-  ) => {
-    const response = await fetchWithTimeout("/api/auth/phone/verify", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${await user.getIdToken(true)}` },
-    }, 10_000);
-    const parsed = await readApiJson<{
-      phoneE164?: string;
-      phoneVerified?: boolean;
-    }>(response);
-    const result = parsed.data;
-    if (!parsed.ok || result.phoneVerified !== true || !result.phoneE164) {
-      throw new Error(result.error || "Phone verification could not be saved.");
-    }
-
-    setPhoneVerified(true);
-    setPhoneE164(result.phoneE164);
-    setPhoneInput(result.phoneE164);
-    setPhoneOtp("");
-    setPhoneOtpSent(false);
-    setPhoneOtpSentTo("");
-    setPhoneVerificationMessage("");
-    setPhoneVerificationError("");
-    setPhoneResendCooldown(0);
-    setPhonePopupOpen(false);
-    phoneConfirmationRef.current = null;
-    clearPhoneRecaptcha();
-    showToast("Phone verified. Your first ₹100+ recharge can qualify for the ₹10 bonus.");
   };
 
   const loginFromPhonePopupWithEmail = async (event: FormEvent<HTMLFormElement>) => {
@@ -6607,127 +6558,315 @@ export default function DashboardClient({
     }
   };
 
-  const sendPhoneOtp = async (event?: FormEvent<HTMLFormElement>) => {
+  const startWhatsAppPhoneVerification = async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
     if (phoneVerificationLoading) return;
     setPhoneVerificationLoading(true);
     setPhoneVerificationError("");
-    setPhoneVerificationMessage("");
     try {
       const user = auth.currentUser;
       if (!user) throw new Error("Please sign in again before verifying your phone.");
-      await reload(user).catch(() => undefined);
       const normalizedPhone = normalizePhoneToE164(phoneInput);
       if (!normalizedPhone) throw new Error("Enter a valid 10-digit Indian mobile number.");
       setPhoneInput(formatPhoneForDisplay(normalizedPhone));
 
-      const token = await user.getIdToken();
-      const rateResponse = await fetchWithTimeout("/api/auth/phone/otp", {
+      const response = await fetchWithTimeout("/api/verify/phone/start", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${await user.getIdToken()}`,
         },
         body: JSON.stringify({ phoneNumber: normalizedPhone }),
       }, 10_000);
-      const parsedRate = await readApiJson<{
+      const parsed = await readApiJson<{
+        code?: string;
+        expiresAt?: string;
+        whatsappUrl?: string;
+        alreadyVerified?: boolean;
         phoneE164?: string;
-        linkedPhoneE164?: string;
-        alreadyLinked?: boolean;
-      }>(rateResponse);
-      const rateResult = parsedRate.data;
-      if (rateResult.code === "PHONE_ALREADY_BOUND" && rateResult.linkedPhoneE164) {
+        status?: string;
+      }>(response);
+      const result = parsed.data;
+      if (!parsed.ok) {
+        if (result.status === "duplicate_phone") {
+          setPhoneVerificationStatus("duplicate_phone");
+        }
+        throw new Error(result.error || "WhatsApp phone verification could not start.");
+      }
+      if (result.alreadyVerified && result.phoneE164) {
         setPhoneVerified(true);
-        setPhoneE164(rateResult.linkedPhoneE164);
-        setPhoneInput(rateResult.linkedPhoneE164);
+        setPhoneE164(result.phoneE164);
+        setPhoneInput(result.phoneE164);
         setPhonePopupOpen(false);
-        showToast(`Linked with ${formatPhoneForDisplay(rateResult.linkedPhoneE164)}.`);
-      }
-      if (!parsedRate.ok || !rateResult.phoneE164) {
-        throw new Error(rateResult.error || "Phone verification could not start.");
-      }
-      const targetPhoneE164 = rateResult.phoneE164;
-
-      if (
-        rateResult.alreadyLinked ||
-        normalizePhoneToE164(user.phoneNumber) === targetPhoneE164
-      ) {
-        await completeServerPhoneVerification(user);
+        notifyStableToast("This phone number is already verified.");
         return;
       }
-
-      const sendViaPhoneProvider = async () => {
-        const provider = new PhoneAuthProvider(auth);
-        const verificationId = await runWithPhoneRecaptcha((verifier) =>
-          provider.verifyPhoneNumber(targetPhoneE164, verifier),
-        );
-        phoneConfirmationRef.current = {
-          confirm: (code: string) =>
-            updatePhoneNumber(user, PhoneAuthProvider.credential(verificationId, code)),
-        };
-      };
-
-      const hasLinkedPhone = user.providerData.some(
-        (provider) => provider?.providerId === PhoneAuthProvider.PROVIDER_ID,
-      );
-      if (hasLinkedPhone) {
-        await sendViaPhoneProvider();
-      } else {
-        try {
-          phoneConfirmationRef.current = await runWithPhoneRecaptcha((verifier) =>
-            linkWithPhoneNumber(user, targetPhoneE164, verifier),
-          );
-        } catch (linkError) {
-          if (extractFirebaseAuthCode(linkError) === "auth/provider-already-linked") {
-            clearPhoneRecaptcha();
-            await reload(user).catch(() => undefined);
-            await sendViaPhoneProvider();
-          } else {
-            throw linkError;
-          }
-        }
+      if (!result.code || !result.expiresAt || !result.whatsappUrl) {
+        throw new Error("WhatsApp verification could not start. Please try again.");
       }
 
-      setPhoneOtp("");
-      setPhoneOtpSent(true);
-      setPhoneOtpSentTo(targetPhoneE164);
-      setPhoneResendCooldown(30);
-      setPhoneVerificationMessage(
-        `6-digit OTP sent via SMS to ${formatPhoneForDisplay(targetPhoneE164)}.`,
-      );
+      setPhoneVerificationCode(result.code);
+      setPhoneVerificationExpiresAt(result.expiresAt);
+      setPhoneVerificationWhatsAppUrl(result.whatsappUrl);
+      setPhoneVerificationSecondsRemaining(Math.max(0, Math.ceil((Date.parse(result.expiresAt) - Date.now()) / 1000)));
+      setPhoneVerificationStatus("pending");
+      setPhoneVerificationError("");
     } catch (error) {
-      clearPhoneRecaptcha();
-      setPhoneVerificationError(
-        formatPhoneAuthError(error, "Phone verification could not start."),
-      );
+      setPhoneVerificationError(sanitizeUiError(error, "WhatsApp phone verification could not start."));
     } finally {
       setPhoneVerificationLoading(false);
     }
   };
 
-  const verifyPhoneOtp = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (phoneVerificationLoading) return;
-    setPhoneVerificationLoading(true);
-    setPhoneVerificationError("");
-    try {
-      const confirmation = phoneConfirmationRef.current;
-      if (!confirmation) throw new Error("Request a verification code first.");
-      const otpCode = normalizeOtpCode(phoneOtp);
-      if (!isValidOtpCode(otpCode)) {
-        throw new Error("Enter the 6-digit verification code.");
-      }
-      await confirmation.confirm(otpCode);
+  useEffect(() => {
+    if (!walletReady || phoneVerified || phoneVerificationCode) return;
+    let active = true;
+    const restoreVerification = async () => {
       const user = auth.currentUser;
-      if (!user) throw new Error("Please sign in again before verifying your phone.");
-      await completeServerPhoneVerification(user);
-    } catch (error) {
-      setPhoneVerificationError(
-        formatPhoneAuthError(error, "Phone verification could not be completed."),
-      );
-    } finally {
-      setPhoneVerificationLoading(false);
-    }
+      if (!user) return;
+      try {
+        const response = await fetchWithTimeout("/api/verify/phone/status", {
+          method: "GET",
+          headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+        }, 8_000);
+        const parsed = await readApiJson<{
+          status?: string;
+          code?: string;
+          expiresAt?: string;
+          whatsappUrl?: string;
+          phoneE164?: string;
+          error?: string;
+        }>(response);
+        if (!active || !parsed.ok) return;
+        if (parsed.data.status === "verified" && parsed.data.phoneE164) {
+          setPhoneVerified(true);
+          setPhoneE164(parsed.data.phoneE164);
+          setPhoneInput(parsed.data.phoneE164);
+          setPhoneVerificationStatus("verified");
+          setPhonePopupOpen(false);
+          notifyStableToast("Phone verified. Your first ₹100+ recharge can qualify for the ₹10 bonus.", { type: "success" });
+        } else if (
+          parsed.data.status === "pending" ||
+          parsed.data.status === "mismatch"
+        ) {
+          if (parsed.data.code && parsed.data.expiresAt && parsed.data.whatsappUrl) {
+            setPhoneVerificationCode(parsed.data.code);
+            setPhoneVerificationExpiresAt(parsed.data.expiresAt);
+            setPhoneVerificationWhatsAppUrl(parsed.data.whatsappUrl);
+            setPhoneVerificationSecondsRemaining(Math.max(0, Math.ceil((Date.parse(parsed.data.expiresAt) - Date.now()) / 1000)));
+            setPhoneVerificationStatus(parsed.data.status);
+            if (parsed.data.phoneE164) setPhoneInput(formatPhoneForDisplay(parsed.data.phoneE164));
+          }
+        } else if (
+          parsed.data.status === "expired" ||
+          parsed.data.status === "already_used" ||
+          parsed.data.status === "duplicate_phone"
+        ) {
+          setPhoneVerificationStatus(parsed.data.status);
+        }
+      } catch {
+        if (active) setPhoneVerificationError("Could not restore WhatsApp verification status. Please retry.");
+      }
+    };
+    void restoreVerification();
+    return () => {
+      active = false;
+    };
+  }, [walletReady, phoneVerified, phoneVerificationCode, notifyStableToast]);
+
+  useEffect(() => {
+    if (!phoneVerificationExpiresAt || !["pending", "mismatch"].includes(phoneVerificationStatus)) return;
+    const updateCountdown = () => {
+      const expiresAt = Date.parse(phoneVerificationExpiresAt);
+      const remaining = Number.isFinite(expiresAt)
+        ? Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000))
+        : 0;
+      setPhoneVerificationSecondsRemaining(remaining);
+      if (remaining === 0) setPhoneVerificationStatus("expired");
+    };
+    updateCountdown();
+    const timer = window.setInterval(updateCountdown, 1000);
+    return () => window.clearInterval(timer);
+  }, [phoneVerificationExpiresAt, phoneVerificationStatus]);
+
+  useEffect(() => {
+    if (!phoneVerificationCode || !["pending", "mismatch"].includes(phoneVerificationStatus)) return;
+    let active = true;
+    let inFlight = false;
+    const pollStatus = async () => {
+      const user = auth.currentUser;
+      if (!user || inFlight) return;
+      inFlight = true;
+      try {
+        const response = await fetchWithTimeout("/api/verify/phone/status", {
+          method: "GET",
+          headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+        }, 8_000);
+        const parsed = await readApiJson<{
+          status?: string;
+          phoneE164?: string;
+          error?: string;
+        }>(response);
+        if (!active) return;
+        if (!parsed.ok) {
+          setPhoneVerificationError(parsed.data.error || "Could not check WhatsApp verification status.");
+          return;
+        }
+        if (parsed.data.status === "verified") {
+          const verifiedPhone = normalizePhoneToE164(parsed.data.phoneE164) || normalizePhoneToE164(phoneInput);
+          if (!verifiedPhone) throw new Error("Verified phone number is missing.");
+          setPhoneVerified(true);
+          setPhoneE164(verifiedPhone);
+          setPhoneInput(verifiedPhone);
+          setPhoneVerificationStatus("verified");
+          setPhoneVerificationError("");
+          setPhonePopupOpen(false);
+          notifyStableToast("Phone verified. Your first ₹100+ recharge can qualify for the ₹10 bonus.", { type: "success" });
+        } else if (
+          parsed.data.status === "pending" ||
+          parsed.data.status === "mismatch" ||
+          parsed.data.status === "expired" ||
+          parsed.data.status === "already_used" ||
+          parsed.data.status === "duplicate_phone"
+        ) {
+          setPhoneVerificationStatus(parsed.data.status);
+          setPhoneVerificationError("");
+        }
+      } catch (error) {
+        if (active) setPhoneVerificationError(sanitizeUiError(error, "Could not check WhatsApp verification status."));
+      } finally {
+        inFlight = false;
+      }
+    };
+    void pollStatus();
+    const timer = window.setInterval(() => void pollStatus(), 3000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [phoneVerificationCode, phoneVerificationStatus, phoneInput, notifyStableToast]);
+
+  const renderPhoneVerificationFlow = (variant: "card" | "modal") => {
+    const phoneStatusMessage =
+      phoneVerificationStatus === "pending"
+        ? "Send this code from the same +91 WhatsApp number you entered. This page checks for verification automatically."
+        : phoneVerificationStatus === "mismatch"
+          ? "Please send from the same +91 number you entered."
+          : phoneVerificationStatus === "expired"
+            ? "This code has expired. Get another WhatsApp code to continue."
+            : phoneVerificationStatus === "already_used"
+              ? "This code has already been used. Get another WhatsApp code to continue."
+              : phoneVerificationStatus === "duplicate_phone"
+                ? "This +91 number is already verified on another account or has already been used for a bonus."
+                : "";
+    const showCode = Boolean(phoneVerificationCode);
+    const remainingMinutes = Math.floor(phoneVerificationSecondsRemaining / 60).toString().padStart(2, "0");
+    const remainingSeconds = (phoneVerificationSecondsRemaining % 60).toString().padStart(2, "0");
+
+    return (
+      <div className={variant === "card" ? "phone-card-workspace" : "phone-popup-workspace"}>
+        {!showCode ? (
+          <form
+            className={variant === "card" ? "phone-number-form" : "phone-popup-form"}
+            onSubmit={startWhatsAppPhoneVerification}
+          >
+            <div className="phone-input-field">
+              <span className="phone-prefix-chip" aria-hidden="true">
+                {phoneInput.trim().startsWith("+") ? "IN" : "+91"}
+              </span>
+              <input
+                autoFocus={variant === "modal"}
+                className="macos-input phone-number-input"
+                aria-label="Indian mobile number"
+                autoComplete="tel"
+                inputMode="tel"
+                placeholder="98765 43210"
+                required
+                type="tel"
+                value={phoneInput}
+                onChange={(event) => {
+                  setPhoneInput(event.target.value);
+                  if (phoneVerificationError) setPhoneVerificationError("");
+                  if (phoneVerificationStatus === "duplicate_phone") setPhoneVerificationStatus("idle");
+                }}
+              />
+            </div>
+            <button
+              type="submit"
+              className={variant === "card" ? "primary-button macos-control phone-send-button" : "primary-button full"}
+              disabled={phoneVerificationLoading}
+            >
+              {phoneVerificationLoading ? "Preparing WhatsApp code..." : "Get WhatsApp Code"}
+              {!phoneVerificationLoading && <span aria-hidden="true">→</span>}
+            </button>
+          </form>
+        ) : (
+          <div className={variant === "card" ? "phone-card-workspace" : "phone-popup-form"}>
+            <p className="phone-card-hint">Your WhatsApp code</p>
+            <p className="phone-otp-success" role="status">
+              <strong>{phoneVerificationCode}</strong>
+              {phoneVerificationStatus === "pending" || phoneVerificationStatus === "mismatch" ? (
+                <span> · Expires in {remainingMinutes}:{remainingSeconds}</span>
+              ) : null}
+            </p>
+            {phoneVerificationWhatsAppUrl &&
+              (phoneVerificationStatus === "pending" || phoneVerificationStatus === "mismatch") && (
+                <a
+                  className={variant === "card" ? "primary-button macos-control phone-verify-button" : "primary-button full"}
+                  href={phoneVerificationWhatsAppUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Verify on WhatsApp <span aria-hidden="true">↗</span>
+                </a>
+              )}
+            {phoneStatusMessage && (
+              <p
+                className={phoneVerificationStatus === "duplicate_phone" ? "auth-error phone-card-error" : "phone-card-hint"}
+                role={phoneVerificationStatus === "duplicate_phone" ? "alert" : "status"}
+              >
+                {phoneStatusMessage}
+              </p>
+            )}
+            <div className="phone-otp-meta">
+              {(phoneVerificationStatus === "expired" || phoneVerificationStatus === "already_used") && (
+                <button
+                  type="button"
+                  className="phone-link-action"
+                  disabled={phoneVerificationLoading}
+                  onClick={() => void startWhatsAppPhoneVerification()}
+                >
+                  {phoneVerificationLoading ? "Preparing..." : "Get another code"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="phone-link-action"
+                disabled={phoneVerificationLoading}
+                onClick={resetPhoneVerificationFlow}
+              >
+                Change number
+              </button>
+            </div>
+          </div>
+        )}
+        {!showCode && phoneStatusMessage && (
+          <p className="auth-error phone-card-error" role="alert">
+            {phoneStatusMessage}
+          </p>
+        )}
+        {phoneVerificationError && (
+          <p className="auth-error phone-card-error" role="alert">
+            {phoneVerificationError}
+          </p>
+        )}
+        {!showCode && !phoneVerificationError && phoneVerificationStatus !== "duplicate_phone" && (
+          <span className="phone-card-hint">
+            No SMS is sent. One account per verified +91 number.
+          </span>
+        )}
+      </div>
+    );
   };
 
   const startTopUp = async (event: FormEvent<HTMLFormElement>) => {
@@ -9925,7 +10064,7 @@ export default function DashboardClient({
                             : `${activeWorkspacePlan.planId.toUpperCase()} Plan · White-Label ON`}
                         </span>
                         <span className={`wallet-hero-chip${phoneVerified ? " is-active" : ""}`}>
-                          {phoneVerified ? "Mobile Verified ✓" : "Mobile OTP Required"}
+                          {phoneVerified ? "Mobile Verified ✓" : "WhatsApp verification required"}
                         </span>
                       </div>
                     </div>
@@ -10020,153 +10159,36 @@ export default function DashboardClient({
                           <div className="phone-card-intro">
                             <div className="phone-card-badges">
                               <span
-                                className={`phone-status-pill${phoneOtpSent ? " otp-sent" : ""}`}
+                                className={`phone-status-pill${phoneVerificationCode ? " otp-sent" : ""}`}
                               >
-                                {phoneOtpSent
-                                  ? "Step 2 of 2 · Enter OTP"
+                                {phoneVerificationCode
+                                  ? "Step 2 of 2 · WhatsApp"
                                   : "Step 1 of 2 · ₹10 Bonus"}
                               </span>
                             </div>
                             <h3 className="phone-card-title">
-                              {phoneOtpSent
-                                ? "Verify 6-digit SMS OTP"
+                              {phoneVerificationCode
+                                ? "Verify your number on WhatsApp"
                                 : "Verify your phone for the first-recharge bonus"}
                             </h3>
                             <p className="phone-card-desc">
-                              {phoneOtpSent ? (
-                                <>
-                                  Enter the 6-digit verification code sent to{" "}
-                                  <strong>
-                                    {formatPhoneForDisplay(phoneOtpSentTo || phoneInput)}
-                                  </strong>
-                                  .
-                                </>
+                              {phoneVerificationCode ? (
+                                `Send the displayed code from ${formatPhoneForDisplay(phoneInput)} to LeadGlut on WhatsApp.`
                               ) : (
-                                "Verify an Indian mobile number (+91) to unlock wallet recharges and qualify for a one-time ₹10 bonus on your first ₹100+ top-up."
+                                "Verify an Indian mobile number (+91) on WhatsApp to unlock wallet recharges and qualify for a one-time ₹10 bonus on your first ₹100+ top-up."
                               )}
                             </p>
                           </div>
                         </div>
 
-                        <div className="phone-card-workspace">
-                          {!phoneOtpSent ? (
-                            <form className="phone-number-form" onSubmit={sendPhoneOtp}>
-                              <div className="phone-input-field">
-                                <span className="phone-prefix-chip" aria-hidden="true">
-                                  {phoneInput.trim().startsWith("+") ? "IN" : "+91"}
-                                </span>
-                                <input
-                                  className="macos-input phone-number-input"
-                                  aria-label="Indian mobile number"
-                                  autoComplete="tel"
-                                  inputMode="tel"
-                                  placeholder="98765 43210"
-                                  required
-                                  type="tel"
-                                  value={phoneInput}
-                                  onChange={(event) => {
-                                    setPhoneInput(event.target.value);
-                                    if (phoneVerificationError) setPhoneVerificationError("");
-                                  }}
-                                />
-                              </div>
-                              <button
-                                className="primary-button macos-control phone-send-button"
-                                disabled={phoneVerificationLoading}
-                                type="submit"
-                              >
-                                {phoneVerificationLoading ? (
-                                  "Sending OTP..."
-                                ) : (
-                                  <>
-                                    Send OTP <span aria-hidden="true">→</span>
-                                  </>
-                                )}
-                              </button>
-                            </form>
-                          ) : (
-                            <>
-                              <form className="phone-otp-form" onSubmit={verifyPhoneOtp}>
-                                <input
-                                  autoFocus
-                                  className="macos-input phone-otp-input"
-                                  aria-label="6-digit OTP verification code"
-                                  autoComplete="one-time-code"
-                                  inputMode="numeric"
-                                  maxLength={6}
-                                  pattern="[0-9]{6}"
-                                  placeholder="Enter 6-digit OTP"
-                                  required
-                                  type="text"
-                                  value={phoneOtp}
-                                  onChange={(event) => {
-                                    setPhoneOtp(normalizeOtpCode(event.target.value));
-                                    if (phoneVerificationError) setPhoneVerificationError("");
-                                  }}
-                                />
-                                <button
-                                  className="primary-button macos-control phone-verify-button"
-                                  disabled={phoneVerificationLoading || !isValidOtpCode(phoneOtp)}
-                                  type="submit"
-                                >
-                                  {phoneVerificationLoading ? (
-                                    "Verifying..."
-                                  ) : (
-                                    <>
-                                      Verify phone <span aria-hidden="true">✓</span>
-                                    </>
-                                  )}
-                                </button>
-                              </form>
-                              <div className="phone-otp-meta">
-                                <button
-                                  type="button"
-                                  className="phone-link-action"
-                                  disabled={phoneVerificationLoading || phoneResendCooldown > 0}
-                                  onClick={() => void sendPhoneOtp()}
-                                >
-                                  {phoneResendCooldown > 0
-                                    ? `Resend OTP in ${phoneResendCooldown}s`
-                                    : "Resend OTP"}
-                                </button>
-                                <span className="phone-meta-dot" aria-hidden="true">
-                                  ·
-                                </span>
-                                <button
-                                  type="button"
-                                  className="phone-link-action"
-                                  disabled={phoneVerificationLoading}
-                                  onClick={resetPhoneOtpFlow}
-                                >
-                                  Change number
-                                </button>
-                              </div>
-                            </>
-                          )}
-
-                          {!phoneOtpSent && !phoneVerificationError && (
-                            <span className="phone-card-hint">
-                              Instant SMS OTP via Firebase · One account per mobile number
-                            </span>
-                          )}
-                          {phoneVerificationMessage && !phoneVerificationError && (
-                            <p className="phone-otp-success" role="status">
-                              {phoneVerificationMessage}
-                            </p>
-                          )}
-                          {phoneVerificationError && (
-                            <p className="auth-error phone-card-error" role="alert">
-                              {phoneVerificationError}
-                            </p>
-                          )}
-                          {!phonePopupOpen && (
-                            <div
-                              ref={phoneRecaptchaContainerRef}
-                              id="phone-otp-recaptcha"
-                              className="phone-recaptcha-slot"
-                            />
-                          )}
-                        </div>
+                        {renderPhoneVerificationFlow("card")}
+                        {!phonePopupOpen && (
+                          <div
+                            ref={phoneRecaptchaContainerRef}
+                            id="phone-otp-recaptcha"
+                            className="phone-recaptcha-slot"
+                          />
+                        )}
                       </div>
                     )}
                     {(walletSectionTab === "all" || walletSectionTab === "recharge") && (
@@ -12738,117 +12760,18 @@ export default function DashboardClient({
                   {phonePopupTab === "verify" ? (
                     <>
                       <span className="modal-kicker">
-                        {phoneOtpSent ? "Step 2 of 2 · SMS OTP" : "One-time mobile check · ₹10 Bonus"}
+                        {phoneVerificationCode ? "Step 2 of 2 · WhatsApp" : "One-time mobile check · ₹10 Bonus"}
                       </span>
                       <h2 id="phone-verify-modal-title">
-                        {phoneOtpSent
-                          ? "Enter 6-digit OTP"
-                          : "Verify your mobile number"}
+                        Verify your mobile number
                       </h2>
                       <p className="phone-popup-subtitle">
-                        {phoneOtpSent
-                          ? `Enter the 6-digit SMS code sent to ${formatPhoneForDisplay(phoneOtpSentTo || phoneInput)}.`
-                          : "Verify your +91 mobile number now to unlock wallet recharges and qualify for the ₹10 first-recharge bonus, or skip for later."}
+                        {phoneVerificationCode
+                          ? `Send the displayed code from ${formatPhoneForDisplay(phoneInput)} to LeadGlut on WhatsApp.`
+                          : "Verify your +91 mobile number on WhatsApp to unlock wallet recharges and qualify for the ₹10 first-recharge bonus, or skip for later."}
                       </p>
 
-                      {!phoneOtpSent ? (
-                        <form className="phone-popup-form" onSubmit={sendPhoneOtp}>
-                          <div className="phone-input-field">
-                            <span className="phone-prefix-chip" aria-hidden="true">
-                              {phoneInput.trim().startsWith("+") ? "IN" : "+91"}
-                            </span>
-                            <input
-                              autoFocus
-                              className="macos-input phone-number-input"
-                              aria-label="Indian mobile number"
-                              autoComplete="tel"
-                              inputMode="tel"
-                              placeholder="98765 43210"
-                              required
-                              type="tel"
-                              value={phoneInput}
-                              onChange={(event) => {
-                                setPhoneInput(event.target.value);
-                                if (phoneVerificationError) setPhoneVerificationError("");
-                              }}
-                            />
-                          </div>
-                          {phoneVerificationError && (
-                            <p className="auth-error phone-card-error" role="alert">
-                              {phoneVerificationError}
-                            </p>
-                          )}
-                          <button
-                            type="submit"
-                            className="primary-button full"
-                            disabled={phoneVerificationLoading}
-                          >
-                            {phoneVerificationLoading ? "Sending OTP..." : "Send OTP"}{" "}
-                            {!phoneVerificationLoading && <span>→</span>}
-                          </button>
-                        </form>
-                      ) : (
-                        <form className="phone-popup-form" onSubmit={verifyPhoneOtp}>
-                          <input
-                            autoFocus
-                            className="macos-input phone-otp-input"
-                            aria-label="6-digit OTP verification code"
-                            autoComplete="one-time-code"
-                            inputMode="numeric"
-                            maxLength={6}
-                            pattern="[0-9]{6}"
-                            placeholder="Enter 6-digit OTP"
-                            required
-                            type="text"
-                            value={phoneOtp}
-                            onChange={(event) => {
-                              setPhoneOtp(normalizeOtpCode(event.target.value));
-                              if (phoneVerificationError) setPhoneVerificationError("");
-                            }}
-                          />
-                          {phoneVerificationMessage && !phoneVerificationError && (
-                            <p className="phone-otp-success" role="status">
-                              {phoneVerificationMessage}
-                            </p>
-                          )}
-                          {phoneVerificationError && (
-                            <p className="auth-error phone-card-error" role="alert">
-                              {phoneVerificationError}
-                            </p>
-                          )}
-                          <button
-                            type="submit"
-                            className="primary-button full"
-                            disabled={phoneVerificationLoading || !isValidOtpCode(phoneOtp)}
-                          >
-                            {phoneVerificationLoading ? "Verifying..." : "Verify phone"}{" "}
-                            {!phoneVerificationLoading && <span>✓</span>}
-                          </button>
-                          <div className="phone-otp-meta">
-                            <button
-                              type="button"
-                              className="phone-link-action"
-                              disabled={phoneVerificationLoading || phoneResendCooldown > 0}
-                              onClick={() => void sendPhoneOtp()}
-                            >
-                              {phoneResendCooldown > 0
-                                ? `Resend OTP in ${phoneResendCooldown}s`
-                                : "Resend OTP"}
-                            </button>
-                            <span className="phone-meta-dot" aria-hidden="true">
-                              ·
-                            </span>
-                            <button
-                              type="button"
-                              className="phone-link-action"
-                              disabled={phoneVerificationLoading}
-                              onClick={resetPhoneOtpFlow}
-                            >
-                              Change number
-                            </button>
-                          </div>
-                        </form>
-                      )}
+                      {renderPhoneVerificationFlow("modal")}
 
                       <div className="phone-popup-footer">
                         <button

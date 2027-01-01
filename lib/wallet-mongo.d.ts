@@ -1,4 +1,6 @@
 export function loadMongoWalletAccount(uid: string): Promise<Record<string, unknown> | null>;
+export function loadMongoWalletAccountForPhoneVerification(uid: string): Promise<Record<string, unknown> | null>;
+export function findMongoWalletAccountByPhone(phoneE164: string, excludeUid?: string): Promise<Record<string, unknown> | null>;
 export function recordFirstTouchAttributionToMongo(
   uid: string,
   attribution: {

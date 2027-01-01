@@ -16,6 +16,7 @@ const { createLogger, resolveRequestId, runWithRequestContext } = require("../li
 const { extractParentContext, initOpenTelemetry, withSpan } = require("../lib/telemetry");
 const { recordRouteLatency } = require("../lib/latency-monitor");
 const { PersistentRemoteAuth, hasUsableLocalProfile } = require("./persistent-remote-auth");
+const { handlePhoneVerificationMessage } = require("./phone-verification-listener");
 const {
   MAX_BOOT_RESTORE_SESSIONS,
   WA_INIT_TIMEOUT_MS,
@@ -467,6 +468,11 @@ function createWhatsAppClient(uid, options = {}) {
         console.info(`WhatsApp session backup saved to MongoDB for ${clientId}.`);
       });
       client.on("message", (incomingMessage) => {
+        void handlePhoneVerificationMessage(incomingMessage).catch((error) => {
+          waLogger.warn("phone_verification.webhook_failed", {
+            error: error?.message || "Phone verification webhook request failed.",
+          });
+        });
         const currentMongoDb = activeMongoDb();
         if (!currentMongoDb) return;
         void recordIncomingWhatsAppReply(currentMongoDb, db, uid, incomingMessage).catch((err) => {
