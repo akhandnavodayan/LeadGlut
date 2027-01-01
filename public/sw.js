@@ -1,6 +1,6 @@
 // LeadGlut minimal PWA install Service Worker (never caches /api/* or private HTML).
-const SHELL_CACHE = "leadglut-shell-v1";
-const STATIC_ASSETS = ["/icon.svg"];
+const SHELL_CACHE = "leadglut-shell-v2";
+const STATIC_ASSETS = ["/icon.svg", "/icon-192.png", "/logo.png", "/favicon.ico"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -32,10 +32,10 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname !== "/icon.svg") {
+  if (!STATIC_ASSETS.includes(url.pathname)) {
     return;
   }
   event.respondWith(
-    caches.match("/icon.svg").then((cached) => cached || fetch(req)),
+    caches.match(req).then((cached) => cached || fetch(req)),
   );
 });

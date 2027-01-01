@@ -1210,6 +1210,10 @@ async function handlePost(request: NextRequest) {
           notification: { title, body: pushBody, ...(imageUrl ? { imageUrl } : {}) },
           data: { url: buttonUrl || "/" },
           webpush: {
+            notification: {
+              icon: "https://leadglut.in/icon-192.png",
+              badge: "https://leadglut.in/icon-48.png",
+            },
             fcmOptions: buttonUrl ? { link: buttonUrl } : undefined,
           },
         });

@@ -385,6 +385,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue"
 .info-hero-orbit,.info-hero-orbit::before,.info-hero-orbit::after{border-color:#dce5d8}
 .info-callout{border:1px solid #e0e8dc;border-radius:16px;background:#f1f5ee}
 .contact-intro-icon,.contact-icon{border:1px solid #e1e8dc;border-radius:13px;background:#f0f4ed;color:#668362}
+.contact-intro-icon.contact-brand-icon{border:0;background:transparent;width:46px;height:46px}
 .info-footer{border-color:#e3e6e0}
 .admin-page{background:#f5f6f2}
 .admin-header,.admin-section-menu{border-color:#e3e7e1;background:rgba(250,251,248,.84);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
@@ -10230,7 +10231,7 @@ summary:focus-visible,
 .brand-mark-svg {
   display: inline-block;
   flex-shrink: 0;
-  border-radius: 7px;
+  border-radius: 22%;
   vertical-align: middle;
 }
 

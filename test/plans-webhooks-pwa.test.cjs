@@ -158,7 +158,10 @@ test("PWA manifest and service worker exist and never cache /api/* responses", (
   const swSrc = fs.readFileSync(path.join(__dirname, "../public/sw.js"), "utf8");
   const manifestSrc = fs.readFileSync(path.join(__dirname, "../app/manifest.ts"), "utf8");
   assert.match(manifestSrc, /standalone/);
-  assert.match(swSrc, /url\.pathname !== "\/icon\.svg"/);
+  assert.match(manifestSrc, /\/icon-192\.png/);
+  assert.match(manifestSrc, /\/icon-512\.png/);
+  assert.match(swSrc, /STATIC_ASSETS\s*=\s*\["\/icon\.svg",\s*"\/icon-192\.png",\s*"\/logo\.png",\s*"\/favicon\.ico"\]/);
+  assert.match(swSrc, /if \(!STATIC_ASSETS\.includes\(url\.pathname\)\)/);
 });
 
 test("Razorpay gateway error mapper surfaces actionable non-leaky statuses and codes", () => {

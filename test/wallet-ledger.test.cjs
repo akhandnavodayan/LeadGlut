@@ -565,7 +565,7 @@ test("promo max uses are reserved atomically across concurrent orders", async ()
     maxUses: 1,
     discountPercent: 10,
     creditAmount: 0,
-    expiresAt: new Date("2027-01-01T00:00:00.000Z"),
+    expiresAt: new Date(Date.now() + 86_400_000 * 365),
   });
   const couponRef = db.collection("coupons").doc("ONE-USE");
   const makeOrder = (orderId, uid, email) => reserveWalletOrder(db, {
@@ -606,7 +606,7 @@ test("coupon redemption is one-time per UID and canonical email and rejects expi
     maxUses: 0,
     discountPercent: 10,
     creditAmount: 0,
-    expiresAt: new Date("2027-01-01T00:00:00.000Z"),
+    expiresAt: new Date(Date.now() + 86_400_000 * 365),
   });
   const couponRef = db.collection("coupons").doc("ONCE");
   const order = (orderId, uid, email) => reserveWalletOrder(db, {
@@ -723,7 +723,7 @@ test("promo bonuses become wallet credit only after captured payment", async () 
     maxUses: 1,
     discountPercent: 0,
     creditAmount: 5,
-    expiresAt: new Date("2027-01-01T00:00:00.000Z"),
+    expiresAt: new Date(Date.now() + 86_400_000 * 365),
   });
   db.seed("coupons/BONUS/reservations/order-bonus", {
     status: "reserved",

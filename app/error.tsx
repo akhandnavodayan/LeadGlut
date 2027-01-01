@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { BrandMark } from "../components/BrandGlyphs";
 import { isChunkLoadError, refreshPoisonedChunkAndReload } from "../lib/chunk-recovery";
 
 export default function AppErrorBoundary({
@@ -60,6 +61,10 @@ export default function AppErrorBoundary({
   return (
     <main id="main-content" tabIndex={-1} className="account-blocked-screen">
       <div className="account-blocked-card">
+        <div className="logo" style={{ marginBottom: 18 }}>
+          <BrandMark size={28} />
+          <span>leadglut</span>
+        </div>
         <div className="account-blocked-icon">!</div>
         <span className="panel-kicker">
           {chunkError ? "App update ready" : "Something went wrong"}

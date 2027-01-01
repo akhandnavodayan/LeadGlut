@@ -111,6 +111,7 @@ export function BrandMark({ size = 28, className }: CustomIconProps) {
       height={size}
       viewBox="0 0 128 128"
       fill="none"
+      shapeRendering="geometricPrecision"
       aria-hidden="true"
     >
       <rect width="128" height="128" rx="28" fill="#0f172a" />

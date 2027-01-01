@@ -98,7 +98,7 @@ export function buildTeamInviteEmailContent(payload: TeamInviteEmailPayload): {
       <tr>
         <td style="padding:24px 28px;border-bottom:1px solid #ebf1ed;">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
-            <img src="https://leadglut.in/icon.svg" alt="LeadGlut" width="24" height="24" style="display:inline-block;vertical-align:middle;border-radius:6px;" />
+            <img src="https://leadglut.in/logo.png" alt="LeadGlut" width="24" height="24" style="display:inline-block;vertical-align:middle;border-radius:6px;" />
             <span style="font-size:15px;font-weight:700;color:#0f172a;letter-spacing:-0.02em;vertical-align:middle;">leadglut</span>
           </div>
           <span style="display:inline-block;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#1b6b3a;background:#e8f6ec;padding:4px 10px;border-radius:999px;">Team Seat Invitation</span>

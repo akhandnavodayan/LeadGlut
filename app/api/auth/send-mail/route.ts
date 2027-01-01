@@ -139,7 +139,7 @@ async function handlePost(request: NextRequest) {
             text: `Hello,\n\n${actionDescription}\n\nIf the button isn't available, open this email in an HTML-capable email client. ${ignoreDescription}`,
             html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 30px; border: 1px solid #eaeaea; border-radius: 12px; background-color: #ffffff;">
   <div style="margin: 0 0 20px;">
-    <img src="https://leadglut.in/icon.svg" alt="LeadGlut" width="28" height="28" style="display:inline-block;vertical-align:middle;border-radius:7px;margin-right:8px;" />
+    <img src="https://leadglut.in/logo.png" alt="LeadGlut" width="28" height="28" style="display:inline-block;vertical-align:middle;border-radius:7px;margin-right:8px;" />
     <span style="color: #0f172a; font-size: 20px; font-weight: 800; letter-spacing: -0.5px; vertical-align: middle;">leadglut</span>
   </div>
   <p style="color: #333333; font-size: 16px; line-height: 1.6; margin: 0 0 24px;">Hello,<br><br>${actionDescription}</p>

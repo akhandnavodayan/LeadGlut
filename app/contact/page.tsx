@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BrandMark } from "../../components/BrandGlyphs";
 import { InfoPage } from "../../components/pages/InfoPage";
 import { ContactPage as ContactForm } from "../../components/pages/ContactPage";
 import { StructuredData } from "../../components/seo/StructuredData";
@@ -39,10 +40,8 @@ export default function ContactPage() {
         intro="Have a question about LeadGlut, ₹1-per-lead wallet billing, or multi-seat agency workflows? We’re here to help."
       >
         <section className="contact-intro">
-          <span className="contact-intro-icon">
-            <svg width="22" height="22" viewBox="0 0 172 172" fill="currentColor" aria-hidden="true">
-              <path d="M21.5,21.5v129h64.5v-32.25v-64.5v-32.25zM86,53.75c0,17.7805 14.4695,32.25 32.25,32.25c17.7805,0 32.25,-14.4695 32.25,-32.25c0,-17.7805 -14.4695,-32.25 -32.25,-32.25c-17.7805,0 -32.25,14.4695 -32.25,32.25zM118.25,86c-17.7805,0 -32.25,14.4695 -32.25,32.25c0,17.7805 14.4695,32.25 32.25,32.25c17.7805,0 32.25,-14.4695 32.25,-32.25c0,-17.7805 -14.4695,-32.25 -32.25,-32.25z" />
-            </svg>
+          <span className="contact-intro-icon contact-brand-icon">
+            <BrandMark size={46} />
           </span>
           <div>
             <h2>We’re here to help.</h2>
