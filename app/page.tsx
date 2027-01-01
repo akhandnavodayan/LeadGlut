@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { HomeClient } from "../components/pages/HomeClient";
 import { StructuredData } from "../components/seo/StructuredData";
+import { loadAppPricingSettings } from "../lib/pricing-config";
+import { adminServices } from "../lib/firebase-admin";
 import {
   buildHomeJsonLd,
   buildPageMetadata,
@@ -24,11 +26,18 @@ export const metadata: Metadata = buildPageMetadata({
   ],
 });
 
-export default function HomePage() {
+export default async function HomePage() {
+  let db: unknown = null;
+  try {
+    db = adminServices().db;
+  } catch {
+    db = null;
+  }
+  const initialPricing = await loadAppPricingSettings({ db });
   return (
     <>
       <StructuredData data={buildHomeJsonLd()} />
-      <HomeClient />
+      <HomeClient initialPricing={initialPricing} />
     </>
   );
 }

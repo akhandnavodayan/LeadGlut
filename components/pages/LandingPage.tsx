@@ -14,6 +14,8 @@ export function LandingPage({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(() => {
       router.prefetch("/our-story");
       router.prefetch("/contact");
+      router.prefetch("/tools");
+      router.prefetch("/leads");
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [router]);

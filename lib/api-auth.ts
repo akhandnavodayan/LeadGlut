@@ -1,6 +1,6 @@
 import type { DecodedIdToken } from "firebase-admin/auth";
 import { NextRequest } from "next/server";
-import { isAdminEmail, isVerifiedAdmin } from "./admin-access";
+import { isVerifiedAdmin } from "./admin-access";
 import { adminServices } from "./firebase-admin";
 import { enforceRateLimit } from "./rate-limit";
 import {

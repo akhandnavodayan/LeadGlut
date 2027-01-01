@@ -12,6 +12,7 @@ import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-cli
 import { invalidateCachePrefix } from "../../../../lib/ttl-cache";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { activateWorkspacePlan } from "../../../../lib/plans-store";
+import { loadAppPricingSettings } from "../../../../lib/pricing-config";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { creditVerifiedWalletOrder } from "../../../../lib/wallet-ledger";
 import { isTimeoutError, runWithTimeout } from "../../../../lib/timeout";
@@ -199,12 +200,14 @@ async function handlePost(request: NextRequest) {
     if (result.credited) {
       await settleReferralOnFirstTopup(db, user.uid).catch(() => undefined);
       if (order.notes?.purpose === "plan_upgrade" && typeof order.notes?.planId === "string") {
+        const pricingSettings = await loadAppPricingSettings({ db }).catch(() => null);
         await activateWorkspacePlan({
           db,
           userId: user.uid,
           planId: order.notes.planId,
           orderId,
           paymentId,
+          pricingSettings,
         }).catch(() => undefined);
       }
       await recordAuditEvent({

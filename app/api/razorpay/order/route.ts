@@ -25,6 +25,7 @@ import {
   mapRazorpayGatewayError,
   sanitizeGatewayText,
 } from "../../../../lib/razorpay-errors";
+import { loadAppPricingSettings } from "../../../../lib/pricing-config";
 import { parseJsonWithSchema, RazorpayOrderSchema } from "../../../../lib/validation-schemas";
 
 async function handlePost(request: NextRequest) {
@@ -37,8 +38,21 @@ async function handlePost(request: NextRequest) {
     const { amount, couponCode } = parsedBody.data;
 
     const { db } = adminServices();
-    const workspace = await resolveWorkspaceForUser(db, user);
+    const [workspace, pricingSettings] = await Promise.all([
+      resolveWorkspaceForUser(db, user),
+      loadAppPricingSettings({ db }),
+    ]);
     assertWorkspaceRole(workspace, ["owner"], "recharge the workspace wallet");
+    if (amount < pricingSettings.minRechargeInr) {
+      return NextResponse.json(
+        {
+          error: `Minimum recharge is ₹${pricingSettings.minRechargeInr.toLocaleString("en-IN")}.`,
+          code: "BELOW_MINIMUM_RECHARGE",
+          minRechargeInr: pricingSettings.minRechargeInr,
+        },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     let profile: Record<string, unknown> = (await loadMongoWalletAccount(user.uid).catch(() => null)) || {};
     if (profile.phoneVerified === undefined && !isFirestoreQuotaOpen()) {
       try {

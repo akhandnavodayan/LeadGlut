@@ -129,6 +129,7 @@ import {
   loadOfflineQueue,
 } from "../lib/offline-queue";
 import { type CrmConflictState } from "../components/dashboard/LeadCrmModal";
+import { buildQuickRechargePresets } from "../lib/pricing-config-shared";
 import { createLatestRequestGuard } from "../lib/debounced-search";
 import { scheduleIdleTask } from "../lib/idle-tasks";
 import {
@@ -722,6 +723,7 @@ export default function DashboardClient({
   const profileUploadAbortRef = useRef<(() => void) | null>(null);
   const profileFileInputRef = useRef<HTMLInputElement | null>(null);
   const [topUpAmount, setTopUpAmount] = useState(1);
+  const [minRechargeInr, setMinRechargeInr] = useState(1);
   const [walletSectionTab, setWalletSectionTab] = useState<
     "all" | "recharge" | "plans" | "referral" | "activity"
   >("all");
@@ -1046,23 +1048,11 @@ export default function DashboardClient({
   const remainingLeadPagesInFlightRef = useRef(new Map<string, Promise<Lead[]>>());
   const leadsGuardRef = useRef(createLatestRequestGuard());
   const walletSyncPromiseRef = useRef<Promise<void> | null>(null);
-  const accountStatusPromiseRef = useRef<Promise<Response> | null>(null);
   const quotaPausedUntilRef = useRef<number>(0);
   const restoredJobUidRef = useRef<string | null>(null);
   const maintenanceCacheRef = useRef<{
     value: MaintenanceSettings;
     checkedAt: number;
-  } | null>(null);
-  const recentAccountStatusRef = useRef<{
-    uid: string;
-    checkedAt: number;
-    data: {
-      blocked?: boolean;
-      permanentlyBlocked?: boolean;
-      blockedUntil?: string | null;
-      isAdmin?: boolean;
-      quotaDegraded?: boolean;
-    };
   } | null>(null);
 
   const isQuotaPaused = () => Date.now() < quotaPausedUntilRef.current;
@@ -1302,6 +1292,11 @@ export default function DashboardClient({
                 phoneE164?: string | null;
                 firstRechargeBonusClaimed?: boolean;
                 history?: WalletHistoryItem[];
+                pricing?: {
+                  minRechargeInr?: number;
+                  leadPrice?: number;
+                  welcomeBonus?: number;
+                };
                 activePlan?: {
                   planId?: string;
                   removeWhatsappBranding?: boolean;
@@ -1352,6 +1347,11 @@ export default function DashboardClient({
       }
       if (Array.isArray(wallet.history)) {
         setWalletHistory(wallet.history.filter((item): item is WalletHistoryItem => Boolean(item)));
+      }
+      if (wallet.pricing && Number.isInteger(wallet.pricing.minRechargeInr)) {
+        const nextMin = Math.max(1, Math.min(5000, Number(wallet.pricing.minRechargeInr)));
+        setMinRechargeInr(nextMin);
+        setTopUpAmount((prev) => (prev < nextMin ? nextMin : prev));
       }
       if (wallet.activePlan && typeof wallet.activePlan.planId === "string") {
         setActiveWorkspacePlan({
@@ -6738,9 +6738,9 @@ export default function DashboardClient({
       setActiveNav("Wallet");
       return;
     }
-    if (!Number.isInteger(topUpAmount) || topUpAmount < 1 || topUpAmount > 10000) {
-      setTopUpError("Enter a whole rupee amount between ₹1 and ₹10,000.");
-      setPaymentError("Recharge must be between ₹1 and ₹10,000.");
+    if (!Number.isInteger(topUpAmount) || topUpAmount < minRechargeInr || topUpAmount > 10000) {
+      setTopUpError(`Enter a whole rupee amount between ₹${minRechargeInr.toLocaleString("en-IN")} and ₹10,000.`);
+      setPaymentError(`Recharge must be between ₹${minRechargeInr.toLocaleString("en-IN")} and ₹10,000.`);
       return;
     }
     setTopUpError("");
@@ -10182,11 +10182,13 @@ export default function DashboardClient({
                               <h3>Recharge wallet</h3>
                             </div>
                             <span className="recharge-live-pill">
-                              {phoneVerified ? "Min ₹1 · Razorpay Live" : "Verify Phone · Min ₹1"}
+                              {phoneVerified
+                                ? `Min ₹${minRechargeInr.toLocaleString("en-IN")} · Razorpay Live`
+                                : `Verify Phone · Min ₹${minRechargeInr.toLocaleString("en-IN")}`}
                             </span>
                           </div>
                           <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
-                            {[1, 10, 50, 100, 500, 1000].map((preset) => (
+                            {buildQuickRechargePresets(minRechargeInr).map((preset) => (
                               <button
                                 key={preset}
                                 type="button"
@@ -10209,7 +10211,7 @@ export default function DashboardClient({
                               <span className="recharge-currency-prefix" aria-hidden="true">₹</span>
                               <input
                                 className={topUpError ? "macos-input input-invalid" : "macos-input"}
-                                min="1"
+                                min={minRechargeInr}
                                 max="10000"
                                 step="1"
                                 type="number"
@@ -10230,9 +10232,9 @@ export default function DashboardClient({
                           </div>
                           {topUpError && <p className="field-error-text">{topUpError}</p>}
                           <small className="recharge-summary-meta">
-                            {Number.isInteger(topUpAmount) && topUpAmount >= 1
+                            {Number.isInteger(topUpAmount) && topUpAmount >= minRechargeInr
                               ? `Unlocks up to ${topUpAmount.toLocaleString("en-IN")} qualified lead${topUpAmount === 1 ? "" : "s"} · Instant wallet credit`
-                              : "Enter ₹1 to ₹10,000 for instant Razorpay checkout."}
+                              : `Enter ₹${minRechargeInr.toLocaleString("en-IN")} to ₹10,000 for instant Razorpay checkout.`}
                           </small>
                         </form>
                         <form
@@ -13049,6 +13051,11 @@ export default function DashboardClient({
                           className="phone-popup-form"
                           onSubmit={verifyPopupLoginPhoneOtp}
                         >
+                          {phonePopupLoginOtpSentTo && (
+                            <p className="admin-help" style={{ marginBottom: 8 }}>
+                              Sent 6-digit login code to <strong>{phonePopupLoginOtpSentTo}</strong>.
+                            </p>
+                          )}
                           <input
                             autoFocus
                             className="macos-input phone-otp-input"

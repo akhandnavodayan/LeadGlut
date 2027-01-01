@@ -20,6 +20,17 @@ export function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname || "/";
   const isApiRoute = pathname.startsWith("/api/");
 
+  // LeadGlut uses explicit API routes instead of React Server Actions; drop spoofed Next-Action probes early at Edge.
+  const nextActionHeader = request.headers.get("next-action");
+  if (nextActionHeader !== null) {
+    const denied = NextResponse.json(
+      { error: "Unsupported action request.", code: "INVALID_SERVER_ACTION" },
+      { status: 400, headers: { "Cache-Control": "no-store" } },
+    );
+    denied.headers.set("x-request-id", requestId);
+    return denied;
+  }
+
   if (!isApiRoute) {
     const redirectTarget = resolveSecondaryDomainRedirect({
       method: request.method,

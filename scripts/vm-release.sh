@@ -53,8 +53,11 @@ wait_for_health() {
   return 1
 }
 
+STAGING_NEXT_DIR="${STAGING_NEXT_DIR:-$WEB_DIR/.next-staging}"
+
 rollback_release() {
   echo "[ROLLBACK] New release failed health verification ($HEALTH_WEB_URL / $HEALTH_WA_URL)." >&2
+  rm -rf "$STAGING_NEXT_DIR"
   if [ -d "$PREV_NEXT_DIR" ]; then
     rm -rf "$FAILED_NEXT_DIR"
     if [ -d "$WEB_DIR/.next" ]; then
@@ -75,12 +78,6 @@ rollback_release() {
 
 cd "$WEB_DIR"
 
-if [ -d "$WEB_DIR/.next" ]; then
-  rm -rf "$PREV_NEXT_DIR"
-  cp -a "$WEB_DIR/.next" "$PREV_NEXT_DIR"
-  echo "[RELEASE] Saved previous build snapshot to $PREV_NEXT_DIR."
-fi
-
 if [ "$SKIP_BUILD" != "1" ]; then
   if [ "$BUILD_CMD" = "npm run build" ]; then
     LOCK_HASH="$(sha256sum package-lock.json 2>/dev/null | awk '{print $1}' || true)"
@@ -94,14 +91,37 @@ if [ "$SKIP_BUILD" != "1" ]; then
     if [ ! -d whatsapp-server/node_modules ]; then
       npm --prefix whatsapp-server install --no-audit --no-fund
     fi
-  fi
-  if ! bash -c "$BUILD_CMD"; then
-    rollback_release
-    exit 1
+
+    rm -rf "$STAGING_NEXT_DIR"
+    echo "[RELEASE] Building into isolated staging dir (.next-staging) without interrupting live traffic..."
+    if ! NEXT_BUILD_DIST_DIR=".next-staging" bash -c "$BUILD_CMD"; then
+      echo "[RELEASE] Staging build failed; live .next remains untouched." >&2
+      rm -rf "$STAGING_NEXT_DIR"
+      exit 1
+    fi
+
+    node -e 'const fs=require("fs"),p=process.argv[1];if(fs.existsSync(p)){const d=JSON.parse(fs.readFileSync(p,"utf8"));if(d.config&&d.config.distDir){d.config.distDir=".next";fs.writeFileSync(p,JSON.stringify(d));}}' "$STAGING_NEXT_DIR/required-server-files.json"
+
+    rm -rf "$PREV_NEXT_DIR"
+    if [ -d "$WEB_DIR/.next" ]; then
+      mv "$WEB_DIR/.next" "$PREV_NEXT_DIR"
+    fi
+    mv "$STAGING_NEXT_DIR" "$WEB_DIR/.next"
+    echo "[RELEASE] Atomically swapped .next-staging -> .next (previous saved to $PREV_NEXT_DIR)."
+  else
+    if [ -d "$WEB_DIR/.next" ]; then
+      rm -rf "$PREV_NEXT_DIR"
+      cp -a "$WEB_DIR/.next" "$PREV_NEXT_DIR"
+      echo "[RELEASE] Saved previous build snapshot to $PREV_NEXT_DIR."
+    fi
+    if ! bash -c "$BUILD_CMD"; then
+      rollback_release
+      exit 1
+    fi
   fi
 fi
 
-# Purge any stale ISR/route-cache HTML written by the previous server process during `next build`
+# Purge any stale ISR/route-cache HTML written by the previous server process
 # so clients never receive HTML pointing to deleted JS chunk hashes.
 rm -rf "$WEB_DIR/.next/server/route-cache" "$WEB_DIR/.next/cache/fetch-cache"
 

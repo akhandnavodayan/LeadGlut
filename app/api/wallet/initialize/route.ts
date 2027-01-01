@@ -8,6 +8,7 @@ import { parsePaginationParams } from "../../../../lib/pagination";
 import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { loadWorkspacePlan } from "../../../../lib/plans-store";
+import { loadAppPricingSettings } from "../../../../lib/pricing-config";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
 import { getOrLoadCached } from "../../../../lib/ttl-cache";
 import {
@@ -90,9 +91,10 @@ async function handleInitialize(request: NextRequest) {
         { limit: request.nextUrl.searchParams.get("historyLimit") || "50" },
         { defaultLimit: 50, maxLimit: 100 },
       );
-      const [history, activePlan] = await Promise.all([
+      const [history, activePlan, pricingSettings] = await Promise.all([
         getWalletTransactionHistory(db, user.uid, historyPaging.limit).catch(() => []),
         loadWorkspacePlan({ db, userId: workspace.workspaceOwnerUid }).catch(() => null),
+        loadAppPricingSettings({ db }),
         attribution
           ? recordFirstTouchAttributionToMongo(user.uid, attribution).catch(() => false)
           : Promise.resolve(false),
@@ -108,6 +110,11 @@ async function handleInitialize(request: NextRequest) {
           historyPagination: {
             limit: historyPaging.limit,
             maxLimit: historyPaging.maxLimit,
+          },
+          pricing: {
+            minRechargeInr: pricingSettings.minRechargeInr,
+            leadPrice: pricingSettings.leadPrice,
+            welcomeBonus: pricingSettings.welcomeBonus,
           },
           ...(activePlan ? { activePlan } : {}),
           ...(initialization.quotaDegraded ? { quotaDegraded: true } : {}),
@@ -147,7 +154,10 @@ async function handleInitialize(request: NextRequest) {
           }
         }
 
-        const activePlan = await loadWorkspacePlan({ db, userId: workspace.workspaceOwnerUid }).catch(() => null);
+        const [activePlan, pricingSettings] = await Promise.all([
+          loadWorkspacePlan({ db, userId: workspace.workspaceOwnerUid }).catch(() => null),
+          loadAppPricingSettings({ db }),
+        ]);
 
         return NextResponse.json(
           {
@@ -156,6 +166,11 @@ async function handleInitialize(request: NextRequest) {
             phoneE164,
             firstRechargeBonusClaimed: mongoAccount?.firstRechargeBonusClaimed === true,
             history: Array.isArray(mongoHistory) ? mongoHistory : [],
+            pricing: {
+              minRechargeInr: pricingSettings.minRechargeInr,
+              leadPrice: pricingSettings.leadPrice,
+              welcomeBonus: pricingSettings.welcomeBonus,
+            },
             ...(activePlan ? { activePlan } : {}),
             quotaDegraded: true,
           },

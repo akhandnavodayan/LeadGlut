@@ -12,11 +12,12 @@ import {
   runFirestoreWithGuard,
 } from "../../../lib/api-errors";
 import { adminServices } from "../../../lib/firebase-admin";
-import { listErrorEvents, resolveErrorEvent } from "../../../lib/error-tracker";
+import { listErrorEvents, resolveBulkErrorEvents, resolveErrorEvent } from "../../../lib/error-tracker";
 import { listDeadLetterJobs, replayDeadLetterJob } from "../../../lib/dead-letter-queue";
 import { getFeatureFlags, updateFeatureFlags, type FeatureFlagsMap } from "../../../lib/feature-flags";
 import { importAdminLeadsToStores } from "../../../lib/leads-store";
 import { isMongoConfigured, tryMongoCollection } from "../../../lib/mongo-client";
+import { normalizeAppPricingSettings, validatePricingSettingsUpdate, type AppPricingSettings } from "../../../lib/pricing-config";
 import { enforceRateLimit, extractClientIp, resetUserRateLimits } from "../../../lib/rate-limit";
 import { listAuditLogs, recordAuditEvent } from "../../../lib/audit-log";
 import { clearSecurityActivity } from "../../../lib/security-activity";
@@ -37,7 +38,13 @@ import { withApiRoute } from "../../../lib/api-route";
 import { AdminActionSchema, parseJsonWithSchema } from "../../../lib/validation-schemas";
 
 type AdminAction =
-  | { action: "updateSettings"; welcomeBonus?: number; leadPrice?: number }
+  | {
+      action: "updateSettings";
+      welcomeBonus?: number;
+      leadPrice?: number;
+      minRechargeInr?: number;
+      planPricing?: AppPricingSettings["planPricing"];
+    }
   | {
       action: "createCoupon";
       code?: string;
@@ -112,6 +119,8 @@ type AdminAction =
   | { action: "importLeads"; leads?: Array<Record<string, unknown>> }
   | { action: "updateFlags"; flags?: Partial<FeatureFlagsMap> }
   | { action: "resolveError"; fingerprint?: string; resolved?: boolean }
+  | { action: "resolveBulkErrors"; mode?: "all" | "old_versions" }
+  | { action: "nudgeReadyUsers"; couponCode?: string; title?: string; body?: string; maxUsers?: number }
   | { action: "replayDeadLetterJob"; id?: string };
 
 function numberValue(value: unknown, fallback = 0) {
@@ -653,11 +662,12 @@ async function handleGet(request: NextRequest) {
         .sort((a, b) => b.count - a.count)
         .slice(0, 6);
 
+      const rawSettings = mongoSettingsDoc || settingsSnapshot?.data() || {};
+      const normalizedSettings = normalizeAppPricingSettings(rawSettings);
       return {
         settings: {
-          ...(mongoSettingsDoc || settingsSnapshot?.data() || {}),
-          welcomeBonus: 10,
-          leadPrice: 1,
+          ...rawSettings,
+          ...normalizedSettings,
         },
         coupons: resolvedCoupons,
         leads: leadList.slice(0, 20),
@@ -758,19 +768,22 @@ async function handlePost(request: NextRequest) {
     const now = new Date();
 
     if (body.action === "updateSettings") {
-      const welcomeBonus = numberValue(body.welcomeBonus, 10);
-      const leadPrice = numberValue(body.leadPrice, 1);
-      if (welcomeBonus !== 10 || leadPrice !== 1)
-        throw new Error(
-          "The first-recharge bonus is fixed at ₹10 and each lead unlock costs exactly ₹1.",
-        );
+      const normalizedSettings = validatePricingSettingsUpdate({
+        minRechargeInr: body.minRechargeInr ?? 1,
+        planPricing: body.planPricing,
+      });
+      const settingsPayload = {
+        ...normalizedSettings,
+        updatedAt: now,
+        updatedBy: admin.email,
+      };
       let savedMongo = false;
       const settingsCol = await tryMongoCollection<{ _id: string }>("app_settings");
       if (settingsCol) {
         await settingsCol
           .updateOne(
             { _id: "app" },
-            { $set: { welcomeBonus, leadPrice, updatedAt: now, updatedBy: admin.email } },
+            { $set: settingsPayload },
             { upsert: true },
           )
           .then(() => {
@@ -784,10 +797,7 @@ async function handlePost(request: NextRequest) {
             db
               .collection("settings")
               .doc("app")
-              .set(
-                { welcomeBonus, leadPrice, updatedAt: now, updatedBy: admin.email },
-                { merge: true },
-              ),
+              .set(settingsPayload, { merge: true }),
           3000,
         ).catch((error) => {
           if (!savedMongo || !isQuotaExceededError(error)) throw error;
@@ -801,13 +811,18 @@ async function handlePost(request: NextRequest) {
         targetType: "settings",
         targetId: "app",
         ip: clientIp,
-        details: { welcomeBonus, leadPrice },
+        details: {
+          minRechargeInr: normalizedSettings.minRechargeInr,
+          starterPriceInr: normalizedSettings.planPricing.starter.priceInr,
+          proPriceInr: normalizedSettings.planPricing.pro.priceInr,
+          agencyPriceInr: normalizedSettings.planPricing.agency.priceInr,
+        },
         now,
       });
       invalidateCachePrefix("admin:");
       return NextResponse.json({
         message: "Settings saved.",
-        settings: { welcomeBonus, leadPrice },
+        settings: normalizedSettings,
       });
     }
 
@@ -1390,6 +1405,137 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json({
         message: body.resolved !== false ? "Error marked resolved." : "Error reopened.",
         trackedErrors,
+      });
+    }
+
+    if (body.action === "resolveBulkErrors") {
+      const mode = body.mode === "all" ? "all" : "old_versions";
+      const summary = await resolveBulkErrorEvents({ mode });
+      await recordAuditEvent({
+        actorUid: admin.uid,
+        actorRole: "admin",
+        action: "admin.errors_bulk_resolved",
+        targetType: "error_events",
+        targetId: mode,
+        ip: extractClientIp(request.headers),
+        details: summary,
+        now,
+      });
+      const trackedErrors = await listErrorEvents(50);
+      return NextResponse.json({
+        message:
+          summary.modifiedCount > 0
+            ? `Resolved ${summary.modifiedCount} ${mode === "all" ? "open" : "old-build"} error${summary.modifiedCount === 1 ? "" : "s"}.`
+            : "No matching open errors needed cleanup.",
+        modifiedCount: summary.modifiedCount,
+        trackedErrors,
+      });
+    }
+
+    if (body.action === "nudgeReadyUsers") {
+      const couponCode = text(body.couponCode, 32).toUpperCase();
+      const maxUsers = Math.max(1, Math.min(25, Math.round(numberValue(body.maxUsers, 25))));
+      const popupTitle = text(body.title, 120) || "Your verified LeadGlut workspace is ready";
+      const defaultMsg = couponCode
+        ? `Your +91 number is verified! Top up your wallet from the dashboard (use coupon ${couponCode}) to unlock verified local business leads & launch WhatsApp outreach.`
+        : "Your +91 number is verified! Top up your wallet in 30 seconds to unlock verified local business leads & start WhatsApp outreach.";
+      const popupBody = text(body.body, 500) || defaultMsg;
+
+      const targets: string[] = [];
+      if (isMongoConfigured()) {
+        const [walletCol, txCol] = await Promise.all([
+          tryMongoCollection<Record<string, unknown>>("wallet_accounts"),
+          tryMongoCollection<Record<string, unknown>>("wallet_transactions"),
+        ]);
+        if (walletCol) {
+          const verifiedAccounts = await walletCol
+            .find({
+              phoneVerified: true,
+              permanentlyBlocked: { $ne: true },
+              walletBalancePaise: { $lte: 0 },
+            })
+            .project({ _id: 1, uid: 1, blockedUntil: 1 })
+            .limit(100)
+            .toArray()
+            .catch(() => []);
+          const topupUids = new Set<string>();
+          if (txCol && verifiedAccounts.length > 0) {
+            const candidateIds = verifiedAccounts.map((a) => String(a.uid || a._id || "")).filter(Boolean);
+            const topups = await txCol
+              .find({ uid: { $in: candidateIds }, type: { $in: ["razorpay_topup", "razorpay_subscription"] } })
+              .project({ uid: 1 })
+              .toArray()
+              .catch(() => []);
+            for (const tx of topups) {
+              if (tx.uid) topupUids.add(String(tx.uid));
+            }
+          }
+          for (const acc of verifiedAccounts) {
+            const uid = String(acc.uid || acc._id || "");
+            const blockedUntil = acc.blockedUntil ? new Date(acc.blockedUntil as string | number | Date) : null;
+            const isTempBlocked = blockedUntil && !Number.isNaN(blockedUntil.getTime()) && blockedUntil.getTime() > now.getTime();
+            if (uid && uid !== admin.uid && !topupUids.has(uid) && !isTempBlocked) {
+              targets.push(uid);
+              if (targets.length >= maxUsers) break;
+            }
+          }
+        }
+      }
+
+      if (targets.length > 0) {
+        const userPopupsCol = isMongoConfigured() ? await tryMongoCollection("user_popups") : null;
+        await Promise.allSettled(
+          targets.map(async (uid) => {
+            const popupId = `nudge_${now.getTime()}_${uid.slice(0, 6)}`;
+            const popupDoc = {
+              id: popupId,
+              uid,
+              title: popupTitle,
+              header: "Ready to unlock leads",
+              body: popupBody,
+              footer: couponCode ? `Apply code ${couponCode} in Wallet` : "Quick UPI & Card top-up ready",
+              imageUrl: "",
+              buttonText: "Open Wallet ->",
+              buttonUrl: "/?tab=Wallet",
+              duration: 0,
+              backgroundColor: "#ffffff",
+              accentColor: "#bbef75",
+              type: "style-2",
+              active: true,
+              dismissed: false,
+              createdAt: now,
+              createdBy: admin.email,
+            };
+            if (userPopupsCol) {
+              await userPopupsCol.updateOne({ _id: popupId } as never, { $set: popupDoc }, { upsert: true }).catch(() => undefined);
+            }
+            if (!isFirestoreQuotaOpen()) {
+              await runFirestoreWithGuard(
+                () => db.collection("users").doc(uid).collection("popups").doc(popupId).set(popupDoc),
+                2500,
+              ).catch(() => undefined);
+            }
+          }),
+        );
+      }
+
+      await recordAuditEvent({
+        actorUid: admin.uid,
+        actorRole: "admin",
+        action: "admin.nudge_ready_users",
+        targetType: "funnel",
+        targetId: couponCode || "no_coupon",
+        ip: extractClientIp(request.headers),
+        details: { nudged: targets.length, couponCode: couponCode || null },
+        now,
+      });
+      invalidateCachePrefix("admin:");
+      return NextResponse.json({
+        message:
+          targets.length > 0
+            ? `Sent warm Wallet nudge popup to ${targets.length} verified user${targets.length === 1 ? "" : "s"}.`
+            : "No un-topup verified users currently waiting in the nudge queue.",
+        nudged: targets.length,
       });
     }
 

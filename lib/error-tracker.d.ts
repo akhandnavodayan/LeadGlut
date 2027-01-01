@@ -35,3 +35,7 @@ export function trackErrorEvent(params: {
 }): Promise<string | null>;
 export function listErrorEvents(limit?: number): Promise<TrackedErrorEvent[]>;
 export function resolveErrorEvent(fingerprint: string, resolved?: boolean): Promise<boolean>;
+export function resolveBulkErrorEvents(options?: {
+  mode?: "all" | "old_versions";
+  currentVersion?: string;
+}): Promise<{ matchedCount: number; modifiedCount: number }>;

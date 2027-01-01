@@ -14,13 +14,14 @@ import { adminServices } from "../../../../lib/firebase-admin";
 import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { normalizePhoneToE164 } from "../../../../lib/phone-identity";
 import {
-  PLAN_CATALOG,
   activateWorkspacePlan,
+  buildPlanCatalog,
   ensureRazorpayPlanId,
   getPlanDefinition,
   loadWorkspacePlan,
   updateWorkspaceAutopayState,
 } from "../../../../lib/plans-store";
+import { loadAppPricingSettings } from "../../../../lib/pricing-config";
 import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
 import { assertWorkspaceRole, resolveWorkspaceForUser } from "../../../../lib/team-store";
@@ -62,16 +63,22 @@ async function handleGet(request: NextRequest) {
     const workspace = await resolveWorkspaceForUser(db, user);
     assertWorkspaceRole(workspace, ["owner"], "view workspace billing plans");
     const ownerUid = workspace.workspaceOwnerUid;
-    const [activePlan, automation] = await Promise.all([
+    const [activePlan, automation, pricingSettings] = await Promise.all([
       loadWorkspacePlan({ db, userId: ownerUid }),
       loadUserOutreachAutomation(db, ownerUid),
+      loadAppPricingSettings({ db }),
     ]);
 
     return NextResponse.json(
       {
-        plans: PLAN_CATALOG,
+        plans: buildPlanCatalog(pricingSettings),
         activePlan,
         lowBalanceAlertRupees: automation.lowBalanceAlertRupees ?? 50,
+        pricing: {
+          minRechargeInr: pricingSettings.minRechargeInr,
+          leadPrice: pricingSettings.leadPrice,
+          welcomeBonus: pricingSettings.welcomeBonus,
+        },
       },
       { headers: { "Cache-Control": "no-store" } },
     );
@@ -325,11 +332,16 @@ async function handlePost(request: NextRequest) {
         );
       }
 
+      const pricingSettings = await loadAppPricingSettings({ db });
       const resolvedPlanId = String(
         subscription.notes?.planId || storedSub?.planId || data.planId || "starter",
       );
-      const plan = getPlanDefinition(resolvedPlanId);
-      const expectedPaise = plan.priceInr * 100;
+      const plan = getPlanDefinition(resolvedPlanId, pricingSettings);
+      const storedExpectedPaise = Number(storedSub?.amountPaise ?? 0);
+      const expectedPaise =
+        Number.isSafeInteger(storedExpectedPaise) && storedExpectedPaise > 0
+          ? storedExpectedPaise
+          : plan.priceInr * 100;
       const paymentAmountPaise = Number(payment.amount);
       if (
         payment.currency !== "INR" ||
@@ -380,6 +392,7 @@ async function handlePost(request: NextRequest) {
         autopayStatus: subscription.status || "active",
         nextBillingAt,
         durationDays,
+        pricingSettings,
       });
 
       if (subsCol) {
@@ -423,7 +436,8 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const plan = getPlanDefinition(data.planId);
+    const pricingSettings = await loadAppPricingSettings({ db });
+    const plan = getPlanDefinition(data.planId, pricingSettings);
     if (plan.id === "payg" || plan.priceInr <= 0) {
       const switchRate = enforceRateLimit(`plans-write:${user.uid}:payg`, 20, 60 * 60 * 1000);
       if (!switchRate.allowed) {
@@ -520,6 +534,7 @@ async function handlePost(request: NextRequest) {
                   firebaseUid: user.uid,
                   purpose: "plan_autopay",
                   planId: plan.id,
+                  priceInr: String(plan.priceInr),
                   creditsPaise: String(creditsPaise),
                 },
               }) as unknown as Promise<{ id: string; status?: string; short_url?: string }>,

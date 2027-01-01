@@ -2,7 +2,9 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { adminServices } from "../../../../lib/firebase-admin";
 import { resolveApiError } from "../../../../lib/api-errors";
+import { isMongoConfigured, tryMongoCollection } from "../../../../lib/mongo-client";
 import { activateWorkspacePlan, getPlanDefinition, updateWorkspaceAutopayState } from "../../../../lib/plans-store";
+import { loadAppPricingSettings } from "../../../../lib/pricing-config";
 import { enforceRateLimit, extractClientIp } from "../../../../lib/rate-limit";
 import { sanitizeGatewayText } from "../../../../lib/razorpay-errors";
 import { settleReferralOnFirstTopup } from "../../../../lib/referral-store";
@@ -143,9 +145,21 @@ async function handlePost(request: NextRequest) {
       const nextBillingAt = nextUnix > 0 ? new Date(nextUnix * 1000) : null;
       const subStatus = typeof subscription?.status === "string" ? subscription.status : payload.event.split(".")[1];
 
+      const pricingSettings = await loadAppPricingSettings({ db }).catch(() => null);
       if (payload.event === "subscription.charged" || payload.event === "subscription.activated") {
         let credited = false;
-        const plan = getPlanDefinition(planId);
+        const plan = getPlanDefinition(planId, pricingSettings);
+        const subsCol = isMongoConfigured()
+          ? await tryMongoCollection<Record<string, unknown>>("workspace_subscriptions").catch(() => null)
+          : null;
+        const storedSub = subsCol
+          ? await subsCol.findOne({ _id: subscriptionId } as never).catch(() => null)
+          : null;
+        const storedExpectedPaise = Number(storedSub?.amountPaise ?? 0);
+        const expectedPlanPaise =
+          Number.isSafeInteger(storedExpectedPaise) && storedExpectedPaise > 0
+            ? storedExpectedPaise
+            : plan.priceInr * 100;
         const paymentId = typeof payment?.id === "string" ? payment.id.trim() : "";
         const amountPaise = Number(payment?.amount ?? 0);
         if (
@@ -153,7 +167,7 @@ async function handlePost(request: NextRequest) {
           payment?.status === "captured" &&
           payment?.currency === "INR" &&
           Number.isSafeInteger(amountPaise) &&
-          amountPaise === plan.priceInr * 100 &&
+          amountPaise === expectedPlanPaise &&
           plan.id !== "payg"
         ) {
           const creditRes = await creditVerifiedSubscriptionPayment(db, {
@@ -186,6 +200,7 @@ async function handlePost(request: NextRequest) {
           autopayStatus: subStatus || "active",
           nextBillingAt,
           durationDays,
+          pricingSettings,
         });
         invalidateCachePrefix("admin:");
         return NextResponse.json(
@@ -272,12 +287,14 @@ async function handlePost(request: NextRequest) {
     if (result.credited) {
       await settleReferralOnFirstTopup(db, uid).catch(() => undefined);
       if (notes.purpose === "plan_upgrade" && typeof notes.planId === "string") {
+        const pricingSettings = await loadAppPricingSettings({ db }).catch(() => null);
         await activateWorkspacePlan({
           db,
           userId: uid,
           planId: notes.planId,
           orderId,
           paymentId,
+          pricingSettings,
         }).catch(() => undefined);
       }
     }

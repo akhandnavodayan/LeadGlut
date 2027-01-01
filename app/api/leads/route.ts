@@ -13,6 +13,7 @@ import {
   deleteSavedLeadsWithFallback,
   listAvailableLeadsWithFallback,
   listSavedLeadsWithFallback,
+  reconcileSavedLeadPageJobs,
   restoreSavedLeadsWithFallback,
   updateSavedLeadsCrmWithFallback,
 } from "../../../lib/leads-store";
@@ -83,16 +84,23 @@ async function handleGet(request: NextRequest) {
       const workspace = await resolveWorkspaceForUser(db, user);
       const result = await listSavedLeadsWithFallback(db, workspace.workspaceOwnerUid, {
         fresh,
+        reconcileJobs: false,
         ...(workspace.isSubAccount && workspace.role === "telecaller"
           ? { assignedToUid: user.uid, assignedToEmail: workspace.actorEmail }
           : {}),
       });
       const filtered = applyLeadFilters(result.leads);
       const paged = paginateItems(filtered, paging);
+      const pageItems = await reconcileSavedLeadPageJobs(
+        db,
+        workspace.workspaceOwnerUid,
+        paged.items,
+        Boolean(result.quotaDegraded),
+      );
       return jsonWithEtag(
         request,
         {
-          leads: paged.items.map((item) => projectSavedLeadForRole(item, workspace.role)),
+          leads: pageItems.map((item) => projectSavedLeadForRole(item, workspace.role)),
           pagination: paged.pagination,
           instagramQuota: result.instagramQuota,
           workspace,

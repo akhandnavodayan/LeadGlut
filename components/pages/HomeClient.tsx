@@ -44,6 +44,8 @@ import { ThemeToggleButton } from "../../components/ThemeToggle";
 import { pushAppToast } from "../../components/ToastViewport";
 import { LandingPage } from "../../components/pages/LandingPage";
 import { LandingQuickFinder } from "../../components/pages/LandingQuickFinder";
+import { SampleLeadsPreview } from "../../components/pages/SampleLeadsPreview";
+import { DEFAULT_APP_PRICING, normalizeAppPricingSettings, type AppPricingSettings } from "../../lib/pricing-config-shared";
 import { SmartLink } from "../../components/SmartLink";
 import { useDialogEscapeAndFocus } from "../../components/useDialogEscapeAndFocus";
 import { isChunkLoadError, refreshPoisonedChunkAndReload } from "../../lib/chunk-recovery";
@@ -146,12 +148,31 @@ function syncSessionUiHintCookie(active: boolean) {
 
 export function HomeClient({
   initialSessionHint = false,
+  initialPricing,
 }: {
   initialSessionHint?: boolean;
+  initialPricing?: AppPricingSettings;
 }) {
   const [view, setView] = useState<View>("landing");
   const [authReady, setAuthReady] = useState(false);
   const [clientSessionHint, setClientSessionHint] = useState(initialSessionHint);
+  const [livePricing, setLivePricing] = useState<AppPricingSettings>(() =>
+    normalizeAppPricingSettings(initialPricing || DEFAULT_APP_PRICING),
+  );
+  useEffect(() => {
+    if (view !== "landing") return;
+    let active = true;
+    void fetch("/api/pricing", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (!active || !payload?.settings) return;
+        setLivePricing(normalizeAppPricingSettings(payload.settings));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [view]);
   const authReadyRef = useRef(false);
   useEffect(() => {
     authReadyRef.current = authReady;
@@ -1356,7 +1377,7 @@ export function HomeClient({
                 <span>
                   <strong>Transparent by design</strong>
                   <small>
-                    Every qualified lead costs just ₹1. Start Pay-As-You-Go or unlock white-label Growth plans from ₹1/mo.
+                    Every qualified lead costs just ₹{livePricing.leadPrice}. Start Pay-As-You-Go or unlock white-label Growth plans from ₹{livePricing.planPricing.starter.priceInr.toLocaleString("en-IN")}/mo.
                   </small>
                 </span>
                 <span className="font-bold">02</span>
@@ -1419,13 +1440,13 @@ export function HomeClient({
                 <i>just ₹1.</i>
               </h2>
               <p>
-                Start free on Pay-As-You-Go and pay ₹1 per unlocked lead, or choose a monthly Growth Plan
-                (Starter ₹1/mo · Pro ₹2/mo · Scale ₹3/mo) to remove WhatsApp branding and add team seats.
+                Start free on Pay-As-You-Go (top up from ₹{livePricing.minRechargeInr.toLocaleString("en-IN")}) and pay ₹{livePricing.leadPrice} per unlocked lead, or choose a monthly Growth Plan
+                (Starter ₹{livePricing.planPricing.starter.priceInr.toLocaleString("en-IN")}/mo · Pro ₹{livePricing.planPricing.pro.priceInr.toLocaleString("en-IN")}/mo · Scale ₹{livePricing.planPricing.agency.priceInr.toLocaleString("en-IN")}/mo) to remove WhatsApp branding and add team seats.
               </p>
               <div className="pricing-points">
-                <span>✓ Free workspace · ₹1/lead Pay-As-You-Go</span>
-                <span>✓ ₹10 bonus after +91 phone verification and ₹100+ recharge</span>
-                <span>✓ Optional ₹1–₹3/mo Growth Plans remove WhatsApp footer</span>
+                <span>✓ Free workspace · ₹{livePricing.leadPrice}/lead Pay-As-You-Go · Min recharge ₹{livePricing.minRechargeInr.toLocaleString("en-IN")}</span>
+                <span>✓ ₹{livePricing.welcomeBonus} bonus after +91 phone verification and ₹100+ recharge</span>
+                <span>✓ Optional ₹{livePricing.planPricing.starter.priceInr.toLocaleString("en-IN")}–₹{livePricing.planPricing.agency.priceInr.toLocaleString("en-IN")}/mo Growth Plans remove WhatsApp footer</span>
               </div>
             </div>
             <div className="price-card">
@@ -1440,42 +1461,7 @@ export function HomeClient({
               </button>
             </div>
           </section>
-          <section
-            className="testimonials-section reveal"
-            id="testimonials"
-            data-reveal
-          >
-            <div className="section-heading">
-              <span className="panel-kicker">Our testimonials</span>
-              <h2>Good leads make good stories.</h2>
-            </div>
-            <div className="testimonial-grid">
-              <blockquote>
-                “LeadGlut helped us stop guessing and start having conversations
-                with the right prospects.”
-                <footer>
-                  <span className="font-semibold">Riya Mehta</span>
-                  <small>Growth lead, Northstar</small>
-                </footer>
-              </blockquote>
-              <blockquote>
-                “The ₹1 pricing is refreshingly simple. We can test new
-                audiences without risking our budget.”
-                <footer>
-                  <span className="font-semibold">Arjun Kapoor</span>
-                  <small>Founder, Arc Studio</small>
-                </footer>
-              </blockquote>
-              <blockquote>
-                “Everything feels focused, from discovery to follow-up. Our team
-                finally works from the same list.”
-                <footer>
-                  <span className="font-semibold">Neha Sharma</span>
-                  <small>Sales manager, Loom</small>
-                </footer>
-              </blockquote>
-            </div>
-          </section>
+          <SampleLeadsPreview onUnlockClick={() => openAuth("signup")} />
           <section className="faq-section reveal below-fold-section" id="faq" data-reveal>
             <div className="section-heading">
               <span className="panel-kicker">Frequently asked questions</span>

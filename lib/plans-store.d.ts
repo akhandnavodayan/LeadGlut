@@ -27,7 +27,8 @@ export type ActiveWorkspacePlan = {
 };
 
 export declare const PLAN_CATALOG: WorkspacePlanTier[];
-export declare function getPlanDefinition(planId?: string): WorkspacePlanTier;
+export declare function buildPlanCatalog(pricingSettings?: unknown): WorkspacePlanTier[];
+export declare function getPlanDefinition(planId?: string, pricingSettings?: unknown): WorkspacePlanTier;
 export declare function loadWorkspacePlan(params: {
   db?: unknown;
   mongoDb?: unknown;
@@ -48,6 +49,7 @@ export declare function activateWorkspacePlan(params: {
   nextBillingAt?: Date | string | number | null;
   durationDays?: number;
   now?: Date;
+  pricingSettings?: unknown;
 }): Promise<ActiveWorkspacePlan>;
 export declare function updateWorkspaceAutopayState(params: {
   db?: unknown;

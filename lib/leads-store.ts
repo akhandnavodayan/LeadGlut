@@ -396,10 +396,279 @@ export async function listAvailableLeadsWithFallback(db: FirestoreDb, options: {
   }, { staleWhileErrorMs: 120_000 });
 }
 
+export async function reconcileSavedLeadPageJobs(
+  db: FirestoreDb,
+  uid: string,
+  records: StoreRecord[],
+  quotaDegraded = false,
+) {
+  if (!records.length) return records;
+
+  // Reconcile pending/unfinalized Google Messages SMS jobs from MongoDB so UI status never stays stuck on queued
+  const smsJobIdsToCheck = [...new Set(
+    records
+      .filter((record) => record.smsJobId && !record.smsSentAt && record.smsStatus !== "sent")
+      .map((record) => String(record.smsJobId)),
+  )];
+  if (smsJobIdsToCheck.length > 0 && isMongoConfigured()) {
+    const gmJobsCol = await tryMongoCollection<StoreRecord>("google_messages_jobs");
+    if (gmJobsCol) {
+      const gmJobs = await gmJobsCol
+        .find({ _id: { $in: smsJobIdsToCheck.slice(0, 100) } as never, userId: uid })
+        .toArray()
+        .catch(() => []);
+      const gmById = new Map<string, StoreRecord>();
+      for (const job of gmJobs) {
+        gmById.set(String(job._id || job.id || ""), job);
+      }
+      const repairedSmsWrites: Array<{ id: string; set: StoreRecord }> = [];
+      for (const record of records) {
+        if (!record.smsJobId) continue;
+        const gmJob = gmById.get(String(record.smsJobId));
+        if (!gmJob) continue;
+        if (gmJob.status === "complete") {
+          const resolvedSmsSentAt =
+            toIsoOrNull(gmJob.sentAt || gmJob.finishedAt) || new Date().toISOString();
+          record.smsStatus = "sent";
+          record.smsInProgress = false;
+          record.smsError = null;
+          record.smsSentAt = resolvedSmsSentAt;
+          record.smsProvider = "google_messages";
+          repairedSmsWrites.push({
+            id: String(record.id),
+            set: {
+              smsStatus: "sent",
+              smsInProgress: false,
+              smsError: null,
+              smsSentAt: new Date(resolvedSmsSentAt),
+              smsProvider: "google_messages",
+              updatedAt: new Date(),
+            },
+          });
+        } else if (gmJob.status === "failed") {
+          record.smsStatus = "failed";
+          record.smsInProgress = false;
+          record.smsError = typeof gmJob.error === "string" ? gmJob.error : null;
+        } else if (gmJob.status === "uncertain") {
+          record.smsStatus = "uncertain";
+          record.smsInProgress = false;
+          record.smsError = typeof gmJob.error === "string" ? gmJob.error : null;
+        } else if (ACTIVE_CONTACT_STATUSES.has(String(gmJob.status || ""))) {
+          record.smsStatus = gmJob.status;
+          record.smsInProgress = true;
+        }
+      }
+      if (repairedSmsWrites.length > 0) {
+        const savedCol = await tryMongoCollection("saved_leads");
+        if (savedCol) {
+          void savedCol.bulkWrite(
+            repairedSmsWrites.map((item) => ({
+              updateOne: {
+                filter: { _id: `${uid}:${item.id}` } as never,
+                update: { $set: item.set },
+              },
+            })),
+            { ordered: false },
+          ).catch(() => undefined);
+        }
+      }
+    }
+  }
+
+  // Reconcile pending/unfinalized Instagram follow jobs from MongoDB so followed leads never stay stuck on retry/queued
+  const mongoIgJobIdsToCheck = [...new Set(
+    records
+      .filter(
+        (record) =>
+          record.instagramJobId &&
+          !record.instagramFollowedAt &&
+          !["followed", "requested"].includes(String(record.instagramStatus || "")),
+      )
+      .map((record) => String(record.instagramJobId)),
+  )];
+  if (mongoIgJobIdsToCheck.length > 0 && isMongoConfigured()) {
+    const igJobsCol = await tryMongoCollection<StoreRecord>("instagram_follow_jobs");
+    if (igJobsCol) {
+      const igJobs = await igJobsCol
+        .find({ _id: { $in: mongoIgJobIdsToCheck.slice(0, 100) } as never, userId: uid })
+        .toArray()
+        .catch(() => []);
+      const igById = new Map<string, StoreRecord>();
+      for (const job of igJobs) {
+        igById.set(String(job._id || job.id || ""), job);
+      }
+      const repairedIgWrites: Array<{ id: string; set: StoreRecord }> = [];
+      for (const record of records) {
+        if (!record.instagramJobId) continue;
+        const igJob = igById.get(String(record.instagramJobId));
+        if (!igJob) continue;
+        if (igJob.status === "complete") {
+          const resolvedFollowStatus = igJob.followState === "requested" ? "requested" : "followed";
+          const resolvedFollowedAt =
+            toIsoOrNull(igJob.followedAt || igJob.finishedAt) || new Date().toISOString();
+          record.instagramStatus = resolvedFollowStatus;
+          record.instagramInProgress = false;
+          record.instagramFollowedAt = resolvedFollowedAt;
+          record.instagramError = null;
+          repairedIgWrites.push({
+            id: String(record.id),
+            set: {
+              instagramStatus: resolvedFollowStatus,
+              instagramInProgress: false,
+              instagramFollowedAt: new Date(resolvedFollowedAt),
+              instagramError: null,
+              updatedAt: new Date(),
+            },
+          });
+        } else if (igJob.status === "failed") {
+          record.instagramStatus = "failed";
+          record.instagramInProgress = false;
+          record.instagramError = typeof igJob.error === "string" ? igJob.error : null;
+        } else if (ACTIVE_FOLLOW_STATUSES.has(String(igJob.status || ""))) {
+          record.instagramStatus = igJob.status;
+          record.instagramInProgress = true;
+        }
+      }
+      if (repairedIgWrites.length > 0) {
+        const savedCol = await tryMongoCollection("saved_leads");
+        if (savedCol) {
+          void savedCol.bulkWrite(
+            repairedIgWrites.map((item) => ({
+              updateOne: {
+                filter: { _id: `${uid}:${item.id}` } as never,
+                update: { $set: item.set },
+              },
+            })),
+            { ordered: false },
+          ).catch(() => undefined);
+        }
+      }
+    }
+  }
+
+  // Check MongoDB whatsapp_send_jobs first before touching Firestore for unresolved jobs
+  const jobIdsToCheck = [...new Set(
+    records
+      .filter((record) => record.contactJobId && !record.contactedAt && record.contactStatus !== "sent")
+      .map((record) => String(record.contactJobId)),
+  )];
+  const staleContactCutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+  const unresolvedWaJobIds: string[] = [];
+  if (jobIdsToCheck.length > 0 && isMongoConfigured()) {
+    const waJobsCol = await tryMongoCollection<StoreRecord>("whatsapp_send_jobs");
+    if (waJobsCol) {
+      const waJobs = await waJobsCol
+        .find({ _id: { $in: jobIdsToCheck.slice(0, 100) } as never, userId: uid })
+        .toArray()
+        .catch(() => []);
+      const waById = new Map<string, StoreRecord>();
+      for (const job of waJobs) {
+        waById.set(String(job._id || job.id || ""), job);
+      }
+      for (const record of records) {
+        if (!record.contactJobId) continue;
+        const job = waById.get(String(record.contactJobId));
+        if (!job) {
+          if (Number(record._sortMs || 0) < staleContactCutoffMs && record.contactInProgress) {
+            record.contactInProgress = false;
+          } else {
+            unresolvedWaJobIds.push(String(record.contactJobId));
+          }
+          continue;
+        }
+        if (job.status === "sent") {
+          record.contactStatus = "sent";
+          record.contactInProgress = false;
+          record.contactedAt = toIsoOrNull(job.sentAt || job.finishedAt) || new Date().toISOString();
+        } else if (job.status === "failed") {
+          record.contactStatus = "failed";
+          record.contactInProgress = false;
+          record.contactJobId = null;
+        } else if (job.status === "uncertain") {
+          record.contactStatus = "uncertain";
+          record.contactInProgress = false;
+        } else if (ACTIVE_CONTACT_STATUSES.has(String(job.status || ""))) {
+          record.contactStatus = job.status;
+          record.contactInProgress = true;
+        }
+      }
+    }
+  } else if (jobIdsToCheck.length > 0) {
+    unresolvedWaJobIds.push(...jobIdsToCheck);
+  }
+
+  if (unresolvedWaJobIds.length > 0 && !isMongoConfigured() && !quotaDegraded && !isFirestoreQuotaOpen()) {
+    const jobRefs = unresolvedWaJobIds.slice(0, 100).map((jobId) => db.collection("whatsapp_send_jobs").doc(jobId));
+    const jobSnapshots = await runFirestoreWithGuard(() => db.getAll(...jobRefs), 2500).catch(() => []);
+    const jobsById = new Map<string, StoreRecord>();
+    for (const snap of jobSnapshots) {
+      if (snap.exists && snap.get("userId") === uid) {
+        jobsById.set(snap.id, snap.data() || {});
+      }
+    }
+    for (const record of records) {
+      if (!record.contactJobId) continue;
+      const job = jobsById.get(String(record.contactJobId));
+      if (!job) continue;
+      if (job.status === "sent") {
+        record.contactStatus = "sent";
+        record.contactInProgress = false;
+        record.contactedAt = toIsoOrNull(job.sentAt || job.finishedAt) || new Date().toISOString();
+      } else if (job.status === "failed") {
+        record.contactStatus = "failed";
+        record.contactInProgress = false;
+        record.contactJobId = null;
+      } else if (job.status === "uncertain") {
+        record.contactStatus = "uncertain";
+        record.contactInProgress = false;
+      } else if (ACTIVE_CONTACT_STATUSES.has(String(job.status || ""))) {
+        record.contactStatus = job.status;
+        record.contactInProgress = true;
+      }
+    }
+  }
+
+  const unresolvedFollowIds = [...new Set(
+    records
+      .filter((record) => record.instagramJobId && !record.instagramFollowedAt && record.instagramStatus !== "followed" && record.instagramStatus !== "requested")
+      .map((record) => String(record.instagramJobId)),
+  )];
+  if (unresolvedFollowIds.length > 0 && !isMongoConfigured() && !quotaDegraded && !isFirestoreQuotaOpen()) {
+    const igJobRefs = unresolvedFollowIds.slice(0, 100).map((jobId) => db.collection("instagram_follow_jobs").doc(jobId));
+    const igJobSnapshots = await runFirestoreWithGuard(() => db.getAll(...igJobRefs), 2500).catch(() => []);
+    const igJobsById = new Map<string, StoreRecord>();
+    for (const snap of igJobSnapshots) {
+      if (snap.exists && snap.get("userId") === uid) {
+        igJobsById.set(snap.id, snap.data() || {});
+      }
+    }
+    for (const record of records) {
+      if (!record.instagramJobId) continue;
+      const igJob = igJobsById.get(String(record.instagramJobId));
+      if (!igJob) continue;
+      if (igJob.status === "complete") {
+        record.instagramStatus = igJob.followState === "requested" ? "requested" : "followed";
+        record.instagramInProgress = false;
+        record.instagramFollowedAt = toIsoOrNull(igJob.followedAt || igJob.finishedAt) || new Date().toISOString();
+        record.instagramError = null;
+      } else if (igJob.status === "failed") {
+        record.instagramStatus = "failed";
+        record.instagramInProgress = false;
+        record.instagramError = igJob.error || null;
+      } else if (ACTIVE_FOLLOW_STATUSES.has(String(igJob.status || ""))) {
+        record.instagramStatus = igJob.status;
+        record.instagramInProgress = true;
+      }
+    }
+  }
+
+  return records;
+}
+
 export async function listSavedLeadsWithFallback(
   db: FirestoreDb,
   uid: string,
-  options: { fresh?: boolean; assignedToUid?: string | null; assignedToEmail?: string | null } = {},
+  options: { fresh?: boolean; assignedToUid?: string | null; assignedToEmail?: string | null; reconcileJobs?: boolean } = {},
 ) {
   if (options.fresh) {
     invalidateCachePrefix(`leads:saved:${uid}`);
@@ -422,7 +691,7 @@ export async function listSavedLeadsWithFallback(
           savedCol.find({ userId: uid }),
           SAVED_LEAD_MONGO_PROJECTION,
         );
-        const docs = await savedCursor.sort({ purchasedAt: -1 }).limit(500).toArray().catch(() => []);
+        const docs = await savedCursor.sort({ purchasedAt: -1 }).limit(2500).toArray().catch(() => []);
         if (docs.length > 0) mongoHasSaved = true;
         for (const doc of docs) {
           const leadId = String(doc.leadId || doc.id || "").trim();
@@ -633,148 +902,6 @@ export async function listSavedLeadsWithFallback(
       void runFirestoreWithGuard(() => backfillBatch!.commit(), 3000).catch(() => undefined);
     }
 
-    // Reconcile pending/unfinalized Google Messages SMS jobs from MongoDB so UI status never stays stuck on queued
-    const smsJobIdsToCheck = [...new Set(
-      records
-        .filter((record) => record.smsJobId && !record.smsSentAt && record.smsStatus !== "sent")
-        .map((record) => String(record.smsJobId)),
-    )];
-    if (smsJobIdsToCheck.length > 0 && isMongoConfigured()) {
-      const gmJobsCol = await tryMongoCollection<StoreRecord>("google_messages_jobs");
-      if (gmJobsCol) {
-        const gmJobs = await gmJobsCol
-          .find({ _id: { $in: smsJobIdsToCheck.slice(0, 150) } as never, userId: uid })
-          .toArray()
-          .catch(() => []);
-        const gmById = new Map<string, StoreRecord>();
-        for (const job of gmJobs) {
-          gmById.set(String(job._id || job.id || ""), job);
-        }
-        const repairedSmsWrites: Array<{ id: string; set: StoreRecord }> = [];
-        for (const record of records) {
-          if (!record.smsJobId) continue;
-          const gmJob = gmById.get(String(record.smsJobId));
-          if (!gmJob) continue;
-          if (gmJob.status === "complete") {
-            const resolvedSmsSentAt =
-              toIsoOrNull(gmJob.sentAt || gmJob.finishedAt) || new Date().toISOString();
-            record.smsStatus = "sent";
-            record.smsInProgress = false;
-            record.smsError = null;
-            record.smsSentAt = resolvedSmsSentAt;
-            record.smsProvider = "google_messages";
-            repairedSmsWrites.push({
-              id: String(record.id),
-              set: {
-                smsStatus: "sent",
-                smsInProgress: false,
-                smsError: null,
-                smsSentAt: new Date(resolvedSmsSentAt),
-                smsProvider: "google_messages",
-                updatedAt: new Date(),
-              },
-            });
-          } else if (gmJob.status === "failed") {
-            record.smsStatus = "failed";
-            record.smsInProgress = false;
-            record.smsError = typeof gmJob.error === "string" ? gmJob.error : null;
-          } else if (gmJob.status === "uncertain") {
-            record.smsStatus = "uncertain";
-            record.smsInProgress = false;
-            record.smsError = typeof gmJob.error === "string" ? gmJob.error : null;
-          } else if (ACTIVE_CONTACT_STATUSES.has(String(gmJob.status || ""))) {
-            record.smsStatus = gmJob.status;
-            record.smsInProgress = true;
-          }
-        }
-        if (repairedSmsWrites.length > 0) {
-          const savedCol = await tryMongoCollection("saved_leads");
-          if (savedCol) {
-            void savedCol.bulkWrite(
-              repairedSmsWrites.map((item) => ({
-                updateOne: {
-                  filter: { _id: `${uid}:${item.id}` } as never,
-                  update: { $set: item.set },
-                },
-              })),
-              { ordered: false },
-            ).catch(() => undefined);
-          }
-        }
-      }
-    }
-
-    // Reconcile pending/unfinalized Instagram follow jobs from MongoDB so followed leads never stay stuck on retry/queued
-    const mongoIgJobIdsToCheck = [...new Set(
-      records
-        .filter(
-          (record) =>
-            record.instagramJobId &&
-            !record.instagramFollowedAt &&
-            !["followed", "requested"].includes(String(record.instagramStatus || "")),
-        )
-        .map((record) => String(record.instagramJobId)),
-    )];
-    if (mongoIgJobIdsToCheck.length > 0 && isMongoConfigured()) {
-      const igJobsCol = await tryMongoCollection<StoreRecord>("instagram_follow_jobs");
-      if (igJobsCol) {
-        const igJobs = await igJobsCol
-          .find({ _id: { $in: mongoIgJobIdsToCheck.slice(0, 150) } as never, userId: uid })
-          .toArray()
-          .catch(() => []);
-        const igById = new Map<string, StoreRecord>();
-        for (const job of igJobs) {
-          igById.set(String(job._id || job.id || ""), job);
-        }
-        const repairedIgWrites: Array<{ id: string; set: StoreRecord }> = [];
-        for (const record of records) {
-          if (!record.instagramJobId) continue;
-          const igJob = igById.get(String(record.instagramJobId));
-          if (!igJob) continue;
-          if (igJob.status === "complete") {
-            const resolvedFollowStatus = igJob.followState === "requested" ? "requested" : "followed";
-            const resolvedFollowedAt =
-              toIsoOrNull(igJob.followedAt || igJob.finishedAt) || new Date().toISOString();
-            record.instagramStatus = resolvedFollowStatus;
-            record.instagramInProgress = false;
-            record.instagramFollowedAt = resolvedFollowedAt;
-            record.instagramError = null;
-            repairedIgWrites.push({
-              id: String(record.id),
-              set: {
-                instagramStatus: resolvedFollowStatus,
-                instagramInProgress: false,
-                instagramFollowedAt: new Date(resolvedFollowedAt),
-                instagramError: null,
-                updatedAt: new Date(),
-              },
-            });
-          } else if (igJob.status === "failed") {
-            record.instagramStatus = "failed";
-            record.instagramInProgress = false;
-            record.instagramError = typeof igJob.error === "string" ? igJob.error : null;
-          } else if (ACTIVE_FOLLOW_STATUSES.has(String(igJob.status || ""))) {
-            record.instagramStatus = igJob.status;
-            record.instagramInProgress = true;
-          }
-        }
-        if (repairedIgWrites.length > 0) {
-          const savedCol = await tryMongoCollection("saved_leads");
-          if (savedCol) {
-            void savedCol.bulkWrite(
-              repairedIgWrites.map((item) => ({
-                updateOne: {
-                  filter: { _id: `${uid}:${item.id}` } as never,
-                  update: { $set: item.set },
-                },
-              })),
-              { ordered: false },
-            ).catch(() => undefined);
-          }
-        }
-      }
-    }
-
     if (mongoSavedBackfill.length > 0 && isMongoConfigured()) {
       const savedCol = await tryMongoCollection("saved_leads");
       if (savedCol) {
@@ -798,120 +925,8 @@ export async function listSavedLeadsWithFallback(
       }
     }
 
-    // Check MongoDB whatsapp_send_jobs first before touching Firestore for unresolved jobs
-    const jobIdsToCheck = [...new Set(
-      records
-        .filter((record) => record.contactJobId && !record.contactedAt && record.contactStatus !== "sent")
-        .map((record) => String(record.contactJobId)),
-    )];
-    const staleContactCutoffMs = Date.now() - 24 * 60 * 60 * 1000;
-    const unresolvedWaJobIds: string[] = [];
-    if (jobIdsToCheck.length > 0 && isMongoConfigured()) {
-      const waJobsCol = await tryMongoCollection<StoreRecord>("whatsapp_send_jobs");
-      if (waJobsCol) {
-        const waJobs = await waJobsCol
-          .find({ _id: { $in: jobIdsToCheck.slice(0, 150) } as never, userId: uid })
-          .toArray()
-          .catch(() => []);
-        const waById = new Map<string, StoreRecord>();
-        for (const job of waJobs) {
-          waById.set(String(job._id || job.id || ""), job);
-        }
-        for (const record of records) {
-          if (!record.contactJobId) continue;
-          const job = waById.get(String(record.contactJobId));
-          if (!job) {
-            if (Number(record._sortMs || 0) < staleContactCutoffMs && record.contactInProgress) {
-              record.contactInProgress = false;
-            } else {
-              unresolvedWaJobIds.push(String(record.contactJobId));
-            }
-            continue;
-          }
-          if (job.status === "sent") {
-            record.contactStatus = "sent";
-            record.contactInProgress = false;
-            record.contactedAt = toIsoOrNull(job.sentAt || job.finishedAt) || new Date().toISOString();
-          } else if (job.status === "failed") {
-            record.contactStatus = "failed";
-            record.contactInProgress = false;
-            record.contactJobId = null;
-          } else if (job.status === "uncertain") {
-            record.contactStatus = "uncertain";
-            record.contactInProgress = false;
-          } else if (ACTIVE_CONTACT_STATUSES.has(String(job.status || ""))) {
-            record.contactStatus = job.status;
-            record.contactInProgress = true;
-          }
-        }
-      }
-    } else if (jobIdsToCheck.length > 0) {
-      unresolvedWaJobIds.push(...jobIdsToCheck);
-    }
-
-    if (unresolvedWaJobIds.length > 0 && !isMongoConfigured() && !quotaDegraded && !isFirestoreQuotaOpen()) {
-      const jobRefs = unresolvedWaJobIds.slice(0, 100).map((jobId) => db.collection("whatsapp_send_jobs").doc(jobId));
-      const jobSnapshots = await runFirestoreWithGuard(() => db.getAll(...jobRefs), 2500).catch(() => []);
-      const jobsById = new Map<string, StoreRecord>();
-      for (const snap of jobSnapshots) {
-        if (snap.exists && snap.get("userId") === uid) {
-          jobsById.set(snap.id, snap.data() || {});
-        }
-      }
-      for (const record of records) {
-        if (!record.contactJobId) continue;
-        const job = jobsById.get(String(record.contactJobId));
-        if (!job) continue;
-        if (job.status === "sent") {
-          record.contactStatus = "sent";
-          record.contactInProgress = false;
-          record.contactedAt = toIsoOrNull(job.sentAt || job.finishedAt) || new Date().toISOString();
-        } else if (job.status === "failed") {
-          record.contactStatus = "failed";
-          record.contactInProgress = false;
-          record.contactJobId = null;
-        } else if (job.status === "uncertain") {
-          record.contactStatus = "uncertain";
-          record.contactInProgress = false;
-        } else if (ACTIVE_CONTACT_STATUSES.has(String(job.status || ""))) {
-          record.contactStatus = job.status;
-          record.contactInProgress = true;
-        }
-      }
-    }
-
-    const unresolvedFollowIds = [...new Set(
-      records
-        .filter((record) => record.instagramJobId && !record.instagramFollowedAt && record.instagramStatus !== "followed" && record.instagramStatus !== "requested")
-        .map((record) => String(record.instagramJobId)),
-    )];
-    if (unresolvedFollowIds.length > 0 && !isMongoConfigured() && !quotaDegraded && !isFirestoreQuotaOpen()) {
-      const igJobRefs = unresolvedFollowIds.slice(0, 100).map((jobId) => db.collection("instagram_follow_jobs").doc(jobId));
-      const igJobSnapshots = await runFirestoreWithGuard(() => db.getAll(...igJobRefs), 2500).catch(() => []);
-      const igJobsById = new Map<string, StoreRecord>();
-      for (const snap of igJobSnapshots) {
-        if (snap.exists && snap.get("userId") === uid) {
-          igJobsById.set(snap.id, snap.data() || {});
-        }
-      }
-      for (const record of records) {
-        if (!record.instagramJobId) continue;
-        const igJob = igJobsById.get(String(record.instagramJobId));
-        if (!igJob) continue;
-        if (igJob.status === "complete") {
-          record.instagramStatus = igJob.followState === "requested" ? "requested" : "followed";
-          record.instagramInProgress = false;
-          record.instagramFollowedAt = toIsoOrNull(igJob.followedAt || igJob.finishedAt) || new Date().toISOString();
-          record.instagramError = null;
-        } else if (igJob.status === "failed") {
-          record.instagramStatus = "failed";
-          record.instagramInProgress = false;
-          record.instagramError = igJob.error || null;
-        } else if (ACTIVE_FOLLOW_STATUSES.has(String(igJob.status || ""))) {
-          record.instagramStatus = igJob.status;
-          record.instagramInProgress = true;
-        }
-      }
+    if (options.reconcileJobs !== false) {
+      await reconcileSavedLeadPageJobs(db, uid, records, quotaDegraded);
     }
 
     const day = new Date().toISOString().slice(0, 10);

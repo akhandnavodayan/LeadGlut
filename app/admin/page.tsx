@@ -12,6 +12,7 @@ import { BrandMark } from "../../components/BrandGlyphs";
 import { ActionFeedback } from "../../components/ActionFeedback";
 import { ThemeToggleButton } from "../../components/ThemeToggle";
 import { pushAppToast } from "../../components/ToastViewport";
+import { DEFAULT_APP_PRICING, type PlanTierId } from "../../lib/pricing-config-shared";
 import {
   DEFAULT_FEATURE_FLAGS,
   FEATURE_FLAG_LABELS,
@@ -42,6 +43,8 @@ type AdminData = {
   settings: {
     welcomeBonus: number;
     leadPrice: number;
+    minRechargeInr?: number;
+    planPricing?: Record<PlanTierId, { priceInr: number; creditsInr: number }>;
     maintenance?: {
       fullWebsite: boolean;
       blockLogin: boolean;
@@ -167,7 +170,16 @@ type AdminData = {
 };
 
 const emptyData: AdminData = {
-  settings: { welcomeBonus: 10, leadPrice: 1 },
+  settings: {
+    welcomeBonus: 10,
+    leadPrice: 1,
+    minRechargeInr: DEFAULT_APP_PRICING.minRechargeInr,
+    planPricing: {
+      starter: { ...DEFAULT_APP_PRICING.planPricing.starter },
+      pro: { ...DEFAULT_APP_PRICING.planPricing.pro },
+      agency: { ...DEFAULT_APP_PRICING.planPricing.agency },
+    },
+  },
   coupons: [],
   leads: [],
   popups: [],
@@ -195,7 +207,11 @@ export default function AdminPage() {
   const [data, setData] = useState<AdminData>(emptyData);
   const [flagSavingKey, setFlagSavingKey] = useState<string | null>(null);
   const [errorBusyId, setErrorBusyId] = useState<string | null>(null);
+  const [errorBulkBusy, setErrorBulkBusy] = useState<"" | "old_versions" | "all">("");
   const [errorFilter, setErrorFilter] = useState<"open" | "resolved" | "all">("open");
+  const [nudgeCouponCode, setNudgeCouponCode] = useState("");
+  const [nudgeBusy, setNudgeBusy] = useState(false);
+  const [showReadyToNudgeOnly, setShowReadyToNudgeOnly] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
@@ -272,6 +288,7 @@ export default function AdminPage() {
   >("access");
   const loadDataPromiseRef = useRef<Promise<boolean> | null>(null);
   const lastAdminLoadedAtRef = useRef<number>(0);
+  const loadDataRef = useRef<(force?: boolean) => Promise<boolean>>(async () => false);
 
   const request = async (payload?: Record<string, unknown>, showFeedback = true) => {
     const user = auth.currentUser;
@@ -344,6 +361,7 @@ export default function AdminPage() {
     loadDataPromiseRef.current = run;
     return run;
   };
+  loadDataRef.current = loadData;
 
   useEffect(() => {
     const section = new URLSearchParams(window.location.search).get("section");
@@ -377,7 +395,7 @@ export default function AdminPage() {
         setAuthReady(true);
         return;
       }
-      const allowed = await loadData();
+      const allowed = await loadDataRef.current();
       if (!mounted) return;
       window.clearTimeout(safetyTimer);
       if (allowed) {
@@ -506,14 +524,70 @@ export default function AdminPage() {
     try {
       const result = await request({
         action: "updateSettings",
-        ...data.settings,
+        welcomeBonus: data.settings.welcomeBonus,
+        leadPrice: data.settings.leadPrice,
+        minRechargeInr: Number(data.settings.minRechargeInr ?? 1),
+        planPricing: data.settings.planPricing || DEFAULT_APP_PRICING.planPricing,
       });
-      setData((current) => ({ ...current, settings: result.settings! }));
-      setMessage("Settings saved.");
+      setData((current) => ({
+        ...current,
+        settings: {
+          ...current.settings,
+          ...(result.settings || {}),
+        },
+      }));
+      setMessage("Pricing and wallet limits saved live.");
+      pushAppToast({ type: "success", message: "Pricing and minimum recharge limit updated live." });
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : "Settings could not be saved.",
       );
+    }
+  };
+
+  const resolveBulkErrors = async (mode: "old_versions" | "all") => {
+    if (errorBulkBusy) return;
+    setErrorBulkBusy(mode);
+    try {
+      const res = await request({ action: "resolveBulkErrors", mode });
+      if (res.trackedErrors) {
+        setData((prev) => ({ ...prev, trackedErrors: res.trackedErrors }));
+      }
+      pushAppToast({
+        type: "success",
+        message: res.message || "Error tracker updated.",
+      });
+    } catch (error) {
+      pushAppToast({
+        type: "error",
+        message: sanitizeUiError(error, "Could not resolve errors."),
+      });
+    } finally {
+      setErrorBulkBusy("");
+    }
+  };
+
+  const sendFunnelNudge = async () => {
+    if (nudgeBusy) return;
+    setNudgeBusy(true);
+    setMessage("");
+    try {
+      const res = await request({
+        action: "nudgeReadyUsers",
+        couponCode: nudgeCouponCode || undefined,
+      });
+      pushAppToast({
+        type: "success",
+        message: res.message || "Funnel nudge sent.",
+      });
+      setMessage(res.message || "Funnel nudge sent.");
+    } catch (error) {
+      pushAppToast({
+        type: "error",
+        message: sanitizeUiError(error, "Could not send funnel nudge."),
+      });
+    } finally {
+      setNudgeBusy(false);
     }
   };
 
@@ -835,11 +909,14 @@ export default function AdminPage() {
     );
   }
 
-  const visibleUsers = data.users.filter((user) =>
-    `${user.displayName} ${user.email}`
+  const visibleUsers = data.users.filter((user) => {
+    if (showReadyToNudgeOnly && !(user.phoneVerified && Number(user.topupCount || 0) === 0)) {
+      return false;
+    }
+    return `${user.displayName} ${user.email}`
       .toLowerCase()
-      .includes(debouncedUserSearch.toLowerCase()),
-  );
+      .includes(debouncedUserSearch.toLowerCase());
+  });
   const selectedUser = data.users.find((user) => user.uid === selectedUserId);
   const openSection = (section: string) => {
     setActiveSection(section);
@@ -1158,18 +1235,112 @@ export default function AdminPage() {
                 <input
                   type="number"
                   min="1"
+                  max="1"
+                  readOnly
                   value={data.settings.leadPrice}
+                />
+              </label>
+              <label>
+                Minimum wallet recharge (₹)
+                <input
+                  type="number"
+                  min="1"
+                  max="5000"
+                  required
+                  value={data.settings.minRechargeInr ?? 1}
                   onChange={(event) =>
                     setData({
                       ...data,
                       settings: {
                         ...data.settings,
-                        leadPrice: Number(event.target.value),
+                        minRechargeInr: Math.max(1, Math.min(5000, Math.round(Number(event.target.value) || 1))),
                       },
                     })
                   }
                 />
               </label>
+              <p className="admin-help">
+                Enforced live in Razorpay order checkout &amp; Wallet quick-topup presets (₹1 to ₹5,000).
+              </p>
+              <div style={{ display: "grid", gap: 10, marginTop: 8, marginBottom: 12 }}>
+                <strong>Monthly Growth Plan pricing &amp; included credits (₹)</strong>
+                {(
+                  [
+                    { key: "starter" as const, label: "Starter Growth (2 seats)" },
+                    { key: "pro" as const, label: "Agency Pro (5 seats)" },
+                    { key: "agency" as const, label: "Scale Agency (15 seats)" },
+                  ] as const
+                ).map((tier) => {
+                  const currentTier =
+                    data.settings.planPricing?.[tier.key] ||
+                    DEFAULT_APP_PRICING.planPricing[tier.key];
+                  return (
+                    <div
+                      key={tier.key}
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "minmax(0, 1.3fr) repeat(2, minmax(0, 1fr))",
+                        gap: 8,
+                        alignItems: "end",
+                      }}
+                    >
+                      <small style={{ paddingBottom: 10, fontWeight: 600 }}>{tier.label}</small>
+                      <label style={{ margin: 0 }}>
+                        Price (₹/mo)
+                        <input
+                          type="number"
+                          min="1"
+                          max="50000"
+                          required
+                          value={currentTier.priceInr}
+                          onChange={(event) => {
+                            const nextPrice = Math.max(1, Math.min(50000, Math.round(Number(event.target.value) || 1)));
+                            setData({
+                              ...data,
+                              settings: {
+                                ...data.settings,
+                                planPricing: {
+                                  ...(data.settings.planPricing || DEFAULT_APP_PRICING.planPricing),
+                                  [tier.key]: {
+                                    ...currentTier,
+                                    priceInr: nextPrice,
+                                  },
+                                },
+                              },
+                            });
+                          }}
+                        />
+                      </label>
+                      <label style={{ margin: 0 }}>
+                        Credits (₹)
+                        <input
+                          type="number"
+                          min="0"
+                          max="50000"
+                          required
+                          value={currentTier.creditsInr}
+                          onChange={(event) => {
+                            const nextCredits = Math.max(0, Math.min(50000, Math.round(Number(event.target.value) || 0)));
+                            setData({
+                              ...data,
+                              settings: {
+                                ...data.settings,
+                                planPricing: {
+                                  ...(data.settings.planPricing || DEFAULT_APP_PRICING.planPricing),
+                                  [tier.key]: {
+                                    ...currentTier,
+                                    creditsInr: nextCredits,
+                                  },
+                                },
+                              },
+                            });
+                          }}
+                        />
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
               <button className="primary-button">
                 Save settings <span>→</span>
               </button>
@@ -1265,6 +1436,54 @@ export default function AdminPage() {
             View email, balance and recent top-up/transaction history. Actions
             apply immediately.
           </p>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              marginBottom: 12,
+              padding: "10px 12px",
+              borderRadius: 12,
+              border: "1px solid var(--line)",
+            }}
+          >
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+              <strong>Ready to nudge (+91, ₹0): {data.stats.readyToNudgeUsers ?? 0}</strong>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => setShowReadyToNudgeOnly((prev) => !prev)}
+              >
+                {showReadyToNudgeOnly ? "Show all users" : "Filter ready to nudge"}
+              </button>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+              <select
+                aria-label="Optional coupon code for nudge popup"
+                value={nudgeCouponCode}
+                onChange={(event) => setNudgeCouponCode(event.target.value)}
+              >
+                <option value="">No coupon code</option>
+                {data.coupons
+                  .filter((c) => c.active !== false && c.code)
+                  .map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code}
+                    </option>
+                  ))}
+              </select>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={nudgeBusy}
+                onClick={() => void sendFunnelNudge()}
+              >
+                {nudgeBusy ? "Sending…" : "Nudge verified ₹0 users →"}
+              </button>
+            </div>
+          </div>
           <input
             className="admin-user-search"
             placeholder="Search name or email"
@@ -1959,6 +2178,22 @@ export default function AdminPage() {
                   {tab === "open" ? "Open" : tab === "resolved" ? "Resolved" : "All"}
                 </button>
               ))}
+              <button
+                type="button"
+                className="text-button"
+                disabled={Boolean(errorBulkBusy)}
+                onClick={() => void resolveBulkErrors("old_versions")}
+              >
+                {errorBulkBusy === "old_versions" ? "Resolving…" : "Resolve old-build errors"}
+              </button>
+              <button
+                type="button"
+                className="text-button"
+                disabled={Boolean(errorBulkBusy)}
+                onClick={() => void resolveBulkErrors("all")}
+              >
+                {errorBulkBusy === "all" ? "Clearing…" : "Resolve all open"}
+              </button>
             </div>
           </div>
           <div className="admin-errors-list">
