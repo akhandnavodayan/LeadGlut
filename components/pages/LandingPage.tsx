@@ -7,42 +7,10 @@ export function LandingPage({ children }: { children: ReactNode }) {
   const cursorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-visible");
-            observer.unobserve(entry.target);
-          }
-        }
-      },
-      { threshold: 0.01, rootMargin: "120px 0px 120px 0px" },
-    );
-
-    const observeRevealNodes = (root: ParentNode) => {
-      if (root instanceof HTMLElement && root.matches("[data-reveal]")) {
-        observer.observe(root);
-      }
-      root.querySelectorAll<HTMLElement>("[data-reveal]").forEach((item) => {
-        observer.observe(item);
-      });
-    };
-
-    observeRevealNodes(document);
-    const mutationObserver = new MutationObserver((records) => {
-      for (const record of records) {
-        record.addedNodes.forEach((node) => {
-          if (node instanceof HTMLElement) observeRevealNodes(node);
-        });
-      }
-    });
-    mutationObserver.observe(document.body, { childList: true, subtree: true });
     const handleScroll = () => setShowBackToTop(window.scrollY > 560);
     handleScroll();
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
-      mutationObserver.disconnect();
-      observer.disconnect();
       window.removeEventListener("scroll", handleScroll);
     };
   }, []);

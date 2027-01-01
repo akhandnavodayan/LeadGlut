@@ -204,8 +204,12 @@ test("anonymous landing defers auth startup and keeps its resources accessible a
   assert.match(homeSrc, /const hasSessionHint = document\.cookie/);
   assert.match(homeSrc, /if \(hasSessionHint\)\s*\{\s*startAuthListener\(\);/);
   assert.match(homeSrc, /if \(authOpen\) authListenerStarterRef\.current\?\.\(\)/);
+  assert.match(homeSrc, /import\("firebase\/auth"\)/);
+  assert.doesNotMatch(homeSrc, /^import (?!type\b)[^\n]*from ["']firebase\/auth["']/m);
   assert.match(homeSrc, /pendingVerificationRef\.current = false;\s*syncSessionUiHintCookie\(true\);\s*window\.location\.reload\(\)/);
   assert.doesNotMatch(landingSrc, /router\.prefetch|getBoundingClientRect/);
+  assert.doesNotMatch(landingSrc, /IntersectionObserver|MutationObserver/);
+  assert.match(cssSrc, /\.reveal\{opacity:1;transform:none;transition:none\}/);
   assert.doesNotMatch(previewSrc, /framer-motion|sonner|<Toaster/);
   assert.doesNotMatch(showcaseSrc, /setInterval/);
   assert.match(cssSrc, /\.showcase-progress span\{[^}]*transition:transform/);

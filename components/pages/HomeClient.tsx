@@ -2,24 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import {
-  browserLocalPersistence,
-  createUserWithEmailAndPassword,
-  onAuthStateChanged,
-  reload,
-  setPersistence,
-  signInWithCustomToken,
-  signInWithEmailAndPassword,
-  signOut as firebaseSignOut,
-  updateProfile,
-  type AuthProvider,
-} from "firebase/auth";
-import {
-  auth,
-  createFacebookAuthProvider,
-  createGoogleAuthProvider,
-  signInWithSocialPopup,
-} from "../../lib/firebase";
+import type { AuthProvider } from "firebase/auth";
 import { canonicalEmail, isDisposableEmail } from "../../lib/email-identity";
 import { sendCustomAuthEmail } from "../../lib/custom-auth-email";
 import { performPasskeySignIn } from "../../lib/webauthn-client";
@@ -101,6 +84,58 @@ const DEFAULT_MAINTENANCE: DashboardMaintenanceSettings = {
   message: "We are making a few improvements. Please check back soon.",
 };
 
+type HomeAuthRuntime = Pick<
+  typeof import("firebase/auth"),
+  | "browserLocalPersistence"
+  | "createUserWithEmailAndPassword"
+  | "onAuthStateChanged"
+  | "reload"
+  | "setPersistence"
+  | "signInWithCustomToken"
+  | "signInWithEmailAndPassword"
+  | "updateProfile"
+> &
+  Pick<
+    typeof import("../../lib/firebase"),
+    | "auth"
+    | "createFacebookAuthProvider"
+    | "createGoogleAuthProvider"
+    | "signInWithSocialPopup"
+  > & {
+    firebaseSignOut: typeof import("firebase/auth")["signOut"];
+  };
+
+let homeAuthRuntimePromise: Promise<HomeAuthRuntime> | null = null;
+
+function loadHomeAuthRuntime(): Promise<HomeAuthRuntime> {
+  if (!homeAuthRuntimePromise) {
+    homeAuthRuntimePromise = Promise.all([
+      import("firebase/auth"),
+      import("../../lib/firebase"),
+    ])
+      .then(([authSdk, firebase]) => ({
+        browserLocalPersistence: authSdk.browserLocalPersistence,
+        createUserWithEmailAndPassword: authSdk.createUserWithEmailAndPassword,
+        onAuthStateChanged: authSdk.onAuthStateChanged,
+        reload: authSdk.reload,
+        setPersistence: authSdk.setPersistence,
+        signInWithCustomToken: authSdk.signInWithCustomToken,
+        signInWithEmailAndPassword: authSdk.signInWithEmailAndPassword,
+        updateProfile: authSdk.updateProfile,
+        firebaseSignOut: authSdk.signOut,
+        auth: firebase.auth,
+        createFacebookAuthProvider: firebase.createFacebookAuthProvider,
+        createGoogleAuthProvider: firebase.createGoogleAuthProvider,
+        signInWithSocialPopup: firebase.signInWithSocialPopup,
+      }))
+      .catch((error: unknown) => {
+        homeAuthRuntimePromise = null;
+        throw error;
+      });
+  }
+  return homeAuthRuntimePromise;
+}
+
 function syncSessionUiHintCookie(active: boolean) {
   if (typeof document === "undefined") return;
   try {
@@ -127,6 +162,7 @@ export function HomeClient({
 }) {
   const [view, setView] = useState<View>("landing");
   const [authReady, setAuthReady] = useState(false);
+  const [authRuntimeReady, setAuthRuntimeReady] = useState(false);
   const [clientSessionHint, setClientSessionHint] = useState(initialSessionHint);
   const [livePricing, setLivePricing] = useState<AppPricingSettings>(() =>
     normalizeAppPricingSettings(initialPricing || DEFAULT_APP_PRICING),
@@ -146,6 +182,7 @@ export function HomeClient({
     };
   }, [view]);
   const authReadyRef = useRef(false);
+  const authRuntimeRef = useRef<HomeAuthRuntime | null>(null);
   const authListenerStarterRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     authReadyRef.current = authReady;
@@ -277,7 +314,7 @@ export function HomeClient({
 
     const startupSafetyTimer = window.setTimeout(() => {
       if (!mounted || authReadyRef.current) return;
-      const currentUser = auth.currentUser;
+      const currentUser = authRuntimeRef.current?.auth.currentUser;
       if (currentUser) {
         const isPasswordUser = currentUser.providerData.some(
           (provider) => provider.providerId === "password",
@@ -338,10 +375,14 @@ export function HomeClient({
     const startAuthListener = () => {
       if (!mounted || authListenerStarted) return;
       authListenerStarted = true;
-      void setPersistence(auth, browserLocalPersistence)
-        .then(() => {
+      void loadHomeAuthRuntime()
+        .then(async (runtime) => {
           if (!mounted) return;
-          unsubscribe = onAuthStateChanged(auth, async (user) => {
+          authRuntimeRef.current = runtime;
+          setAuthRuntimeReady(true);
+          await runtime.setPersistence(runtime.auth, runtime.browserLocalPersistence);
+          if (!mounted) return;
+          unsubscribe = runtime.onAuthStateChanged(runtime.auth, async (user) => {
             if (!mounted) return;
             if (!user) {
               window.clearTimeout(startupSafetyTimer);
@@ -366,6 +407,7 @@ export function HomeClient({
               window.clearTimeout(startupSafetyTimer);
               syncSessionUiHintCookie(false);
               setAuthUid(null);
+              setUserEmail(user.email || null);
               setView("landing");
               setAuthReady(true);
               setAuthOpen(true);
@@ -433,7 +475,7 @@ export function HomeClient({
                 if (parsedAccount.data.isAdmin) {
                   window.clearTimeout(startupSafetyTimer);
                   syncSessionUiHintCookie(false);
-                  await firebaseSignOut(auth);
+                  await runtime.firebaseSignOut(runtime.auth);
                   setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
                   setAuthError("This admin account can only access the admin panel.");
                   setAuthMode("signin");
@@ -480,7 +522,7 @@ export function HomeClient({
               } else if (parsedAccount.status === 401 || parsedAccount.status === 403) {
                 window.clearTimeout(startupSafetyTimer);
                 syncSessionUiHintCookie(false);
-                await firebaseSignOut(auth);
+                await runtime.firebaseSignOut(runtime.auth);
                 setAuthError(
                   sanitizeUiError(
                     parsedAccount.data.error,
@@ -506,6 +548,7 @@ export function HomeClient({
           });
         })
         .catch(() => {
+          authListenerStarted = false;
           window.clearTimeout(startupSafetyTimer);
           syncSessionUiHintCookie(false);
           setAuthError("Firebase authentication could not be initialized.");
@@ -596,13 +639,16 @@ export function HomeClient({
       }
 
       if (authMode === "verify") {
-        const user = auth.currentUser;
+        const runtime = await loadHomeAuthRuntime();
+        authRuntimeRef.current = runtime;
+        setAuthRuntimeReady(true);
+        const user = runtime.auth.currentUser;
         if (!user) {
           setAuthError("Please sign in again to verify your email.");
           setAuthMode("signin");
           return;
         }
-        await reload(user);
+        await runtime.reload(user);
         if (!user.emailVerified) {
           setAuthError(
             "Your email is not verified yet. Open the link from your inbox, then try again.",
@@ -619,21 +665,24 @@ export function HomeClient({
         throw new Error("Enter a valid email address.");
       }
 
+      const runtime = await loadHomeAuthRuntime();
+      authRuntimeRef.current = runtime;
+      setAuthRuntimeReady(true);
       const credential =
         authMode === "signup"
-          ? await createUserWithEmailAndPassword(
-              auth,
+          ? await runtime.createUserWithEmailAndPassword(
+              runtime.auth,
               authEmail.trim().toLowerCase(),
               authPassword,
             )
-          : await signInWithEmailAndPassword(
-              auth,
+          : await runtime.signInWithEmailAndPassword(
+              runtime.auth,
               authEmail.trim().toLowerCase(),
               authPassword,
             );
 
       if (authMode === "signup" && fullName.trim()) {
-        await updateProfile(credential.user, { displayName: fullName.trim() });
+        await runtime.updateProfile(credential.user, { displayName: fullName.trim() });
       }
 
       if (
@@ -643,6 +692,7 @@ export function HomeClient({
         !credential.user.emailVerified
       ) {
         pendingVerificationRef.current = true;
+        setUserEmail(credential.user.email || authEmail);
         await sendCustomAuthEmail(credential.user.email ?? authEmail, "verify");
         setAuthMode("verify");
         setAuthMessage(
@@ -672,7 +722,7 @@ export function HomeClient({
           code?: string;
         }>(roleResponse);
         if (parsedRole.ok && parsedRole.data.isAdmin) {
-          await firebaseSignOut(auth);
+          await runtime.firebaseSignOut(runtime.auth);
           throw new Error("This admin account can only access the admin panel.");
         }
         if (
@@ -734,11 +784,17 @@ export function HomeClient({
     setAuthLoading(true);
     setAuthError("");
     setAuthMessage("");
+    const runtime = authRuntimeRef.current;
+    if (!runtime) {
+      setAuthLoading(false);
+      setAuthError("Authentication is still initializing. Please try again.");
+      return;
+    }
     try {
       // Trigger popup directly in the click turn so browsers preserve user gesture.
-      const credential = await signInWithSocialPopup(provider);
+      const credential = await runtime.signInWithSocialPopup(provider);
       if (isDisposableEmail(credential.user.email)) {
-        await firebaseSignOut(auth);
+        await runtime.firebaseSignOut(runtime.auth);
         throw new Error("Disposable email addresses are not supported.");
       }
       pendingVerificationRef.current = false;
@@ -777,11 +833,19 @@ export function HomeClient({
     }
   };
 
-  const signInWithGoogle = () =>
-    signInWithSocialProvider(createGoogleAuthProvider(), "Google");
+  const signInWithGoogle = () => {
+    const runtime = authRuntimeRef.current;
+    if (runtime) {
+      return signInWithSocialProvider(runtime.createGoogleAuthProvider(), "Google");
+    }
+  };
 
-  const signInWithFacebook = () =>
-    signInWithSocialProvider(createFacebookAuthProvider(), "Facebook");
+  const signInWithFacebook = () => {
+    const runtime = authRuntimeRef.current;
+    if (runtime) {
+      return signInWithSocialProvider(runtime.createFacebookAuthProvider(), "Facebook");
+    }
+  };
 
   const signInWithPasskey = async () => {
     if (authLoading) return;
@@ -790,9 +854,12 @@ export function HomeClient({
     setAuthMessage("");
     setAuthFieldErrors({});
     try {
-      await setPersistence(auth, browserLocalPersistence);
+      const runtime = await loadHomeAuthRuntime();
+      authRuntimeRef.current = runtime;
+      setAuthRuntimeReady(true);
+      await runtime.setPersistence(runtime.auth, runtime.browserLocalPersistence);
       const customToken = await performPasskeySignIn(authEmail);
-      const credential = await signInWithCustomToken(auth, customToken);
+      const credential = await runtime.signInWithCustomToken(runtime.auth, customToken);
       pendingVerificationRef.current = false;
       syncSessionUiHintCookie(true);
       setAuthUid(credential.user.uid);
@@ -808,16 +875,19 @@ export function HomeClient({
   };
 
   const resendVerificationEmail = async () => {
-    const user = auth.currentUser;
-    if (!user) {
-      setAuthError("Please sign in again to resend the verification email.");
-      setAuthMode("signin");
-      return;
-    }
     setAuthLoading(true);
     setAuthError("");
     setAuthMessage("");
     try {
+      const runtime = await loadHomeAuthRuntime();
+      authRuntimeRef.current = runtime;
+      setAuthRuntimeReady(true);
+      const user = runtime.auth.currentUser;
+      if (!user) {
+        setAuthError("Please sign in again to resend the verification email.");
+        setAuthMode("signin");
+        return;
+      }
       await sendCustomAuthEmail(user.email ?? authEmail, "verify");
       setAuthMessage(
         `A new verification link was sent to ${user.email ?? authEmail}.`,
@@ -840,7 +910,8 @@ export function HomeClient({
     pendingVerificationRef.current = false;
     syncSessionUiHintCookie(false);
     await fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => undefined);
-    await firebaseSignOut(auth);
+    const runtime = await loadHomeAuthRuntime();
+    await runtime.firebaseSignOut(runtime.auth);
     setAuthUid(null);
     setBlockedAccount(null);
     setTwoFactorRequired(false);
@@ -1651,7 +1722,7 @@ export function HomeClient({
                 )}
                 {authMode === "verify" && (
                   <div className="verification-note">
-                    <strong>{authEmail || auth.currentUser?.email}</strong>
+                    <strong>{authEmail || userEmail}</strong>
                     {authMessage && <span>{authMessage}</span>}
                   </div>
                 )}
@@ -1663,7 +1734,7 @@ export function HomeClient({
                   <>
                     <button
                       type="submit"
-                      disabled={authLoading}
+                      disabled={authLoading || !authRuntimeReady}
                       className="primary-button full"
                     >
                       {authLoading
@@ -1673,7 +1744,7 @@ export function HomeClient({
                     </button>
                     <button
                       type="button"
-                      disabled={authLoading}
+                      disabled={authLoading || !authRuntimeReady}
                       className="text-button verification-resend"
                       onClick={resendVerificationEmail}
                     >
@@ -1699,7 +1770,7 @@ export function HomeClient({
                   <>
                     <button
                       type="submit"
-                      disabled={authLoading}
+                      disabled={authLoading || !authRuntimeReady}
                       className="primary-button full"
                     >
                       {authLoading
@@ -1719,7 +1790,7 @@ export function HomeClient({
                         <div className="auth-provider-stack">
                           <button
                             type="button"
-                            disabled={authLoading}
+                            disabled={authLoading || !authRuntimeReady}
                             className="google-button"
                             onClick={signInWithGoogle}
                           >
@@ -1728,7 +1799,7 @@ export function HomeClient({
                           </button>
                           <button
                             type="button"
-                            disabled={authLoading}
+                            disabled={authLoading || !authRuntimeReady}
                             className="facebook-button"
                             onClick={signInWithFacebook}
                           >
@@ -1738,7 +1809,7 @@ export function HomeClient({
                           {authMode === "signin" && (
                             <button
                               type="button"
-                              disabled={authLoading}
+                              disabled={authLoading || !authRuntimeReady}
                               className="google-button passkey-button"
                               onClick={() => void signInWithPasskey()}
                             >

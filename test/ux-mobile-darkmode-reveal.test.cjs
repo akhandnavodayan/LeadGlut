@@ -7,16 +7,18 @@ const test = require("node:test");
 
 const SITE_ROOT = path.resolve(__dirname, "..");
 
-test("LandingPage intersection observer handles already-visible & tall [data-reveal] sections", () => {
+test("LandingPage keeps reveal sections visible without observer-driven startup work", () => {
   const landingSrc = fs.readFileSync(
     path.join(SITE_ROOT, "components/pages/LandingPage.tsx"),
     "utf8",
   );
-  assert.match(landingSrc, /MutationObserver/);
-  assert.match(landingSrc, /record\.addedNodes/);
-  assert.doesNotMatch(landingSrc, /getBoundingClientRect|revealVisibleInViewport/);
-  assert.match(landingSrc, /threshold:\s*0\.01/);
-  assert.match(landingSrc, /rootMargin:\s*"120px 0px 120px 0px"/);
+  assert.doesNotMatch(landingSrc, /IntersectionObserver|MutationObserver/);
+
+  const cssSrc = fs.readFileSync(
+    path.join(SITE_ROOT, "app/globals.css"),
+    "utf8",
+  );
+  assert.match(cssSrc, /\.reveal\{opacity:1;transform:none;transition:none\}/);
 
   const autoShowcaseSrc = fs.readFileSync(
     path.join(SITE_ROOT, "components/pages/AutoShowcase.tsx"),
