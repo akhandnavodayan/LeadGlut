@@ -1,47 +1,16 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { shouldPrefetchOnConnection } from "../../lib/smart-prefetch";
 
 export function LandingPage({ children }: { children: ReactNode }) {
-  const router = useRouter();
   const [showBackToTop, setShowBackToTop] = useState(false);
   const cursorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!shouldPrefetchOnConnection()) return;
-    const timer = window.setTimeout(() => {
-      router.prefetch("/our-story");
-      router.prefetch("/contact");
-      router.prefetch("/tools");
-      router.prefetch("/leads");
-    }, 1200);
-    return () => window.clearTimeout(timer);
-  }, [router]);
-
-  useEffect(() => {
-    const observed = new WeakSet<HTMLElement>();
-    const revealVisibleInViewport = () => {
-      const revealItems = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
-      const thresholdY = window.innerHeight + 160;
-      for (const item of revealItems) {
-        if (!item.classList.contains("is-visible")) {
-          const rect = item.getBoundingClientRect();
-          if (rect.top <= thresholdY) {
-            item.classList.add("is-visible");
-          }
-        }
-        if (!observed.has(item)) {
-          observed.add(item);
-          observer.observe(item);
-        }
-      }
-    };
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight + 160) {
+          if (entry.isIntersecting) {
             entry.target.classList.add("is-visible");
             observer.unobserve(entry.target);
           }
@@ -49,18 +18,29 @@ export function LandingPage({ children }: { children: ReactNode }) {
       },
       { threshold: 0.01, rootMargin: "120px 0px 120px 0px" },
     );
-    revealVisibleInViewport();
-    const mutationObserver = new MutationObserver(() => revealVisibleInViewport());
-    mutationObserver.observe(document.body, { childList: true, subtree: true });
-    const fallbackTimer = window.setTimeout(revealVisibleInViewport, 450);
-    const handleScroll = () => {
-      setShowBackToTop(window.scrollY > 560);
-      revealVisibleInViewport();
+
+    const observeRevealNodes = (root: ParentNode) => {
+      if (root instanceof HTMLElement && root.matches("[data-reveal]")) {
+        observer.observe(root);
+      }
+      root.querySelectorAll<HTMLElement>("[data-reveal]").forEach((item) => {
+        observer.observe(item);
+      });
     };
+
+    observeRevealNodes(document);
+    const mutationObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (node instanceof HTMLElement) observeRevealNodes(node);
+        });
+      }
+    });
+    mutationObserver.observe(document.body, { childList: true, subtree: true });
+    const handleScroll = () => setShowBackToTop(window.scrollY > 560);
     handleScroll();
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
-      window.clearTimeout(fallbackTimer);
       mutationObserver.disconnect();
       observer.disconnect();
       window.removeEventListener("scroll", handleScroll);

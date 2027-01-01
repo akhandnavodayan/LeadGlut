@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 const slides = [
   {
@@ -28,13 +28,6 @@ const slides = [
 
 export function AutoShowcase() {
   const [activeSlide, setActiveSlide] = useState(0);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setActiveSlide((current) => (current + 1) % slides.length);
-    }, 4200);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const slide = slides[activeSlide];
 
@@ -66,7 +59,9 @@ export function AutoShowcase() {
           <div className="showcase-ring"><strong>{slide.metric}</strong><small>{slide.metricLabel}</small></div>
           <div><h3>{slide.title}</h3><p>{slide.text}</p></div>
         </div>
-        <div className="showcase-progress"><span style={{ width: `${((activeSlide + 1) / slides.length) * 100}%` }}></span></div>
+        <div className="showcase-progress">
+          <span style={{ transform: `scaleX(${(activeSlide + 1) / slides.length})` }}></span>
+        </div>
       </div>
     </section>
   );

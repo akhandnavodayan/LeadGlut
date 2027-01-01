@@ -183,7 +183,37 @@ test("#19 CDN assetPrefix, private no-store headers, and lazy bundle splitting a
   assert.match(nextCfg, /source:\s*"\/api\/:path\*"/);
   assert.match(nextCfg, /source:\s*"\/admin\/:path\*"/);
   assert.match(nextCfg, /private, no-store, max-age=0/);
-  assert.match(pageSrc, /const LandingHeroVisual = dynamic\(/);
+  assert.match(pageSrc, /import \{ LandingHeroVisual \} from/);
+  const heroSrc = fs.readFileSync(path.join(SITE_DIR, "components/pages/LandingHeroVisual.tsx"), "utf8");
+  assert.doesNotMatch(heroSrc, /framer-motion|SageOrbCanvas|getBoundingClientRect/);
   assert.match(dashSrc, /const TeamManagementCard = dynamic\(/);
   assert.match(dashSrc, /const BillingGstinCard = dynamic\(/);
+});
+
+test("anonymous landing defers auth startup and keeps its resources accessible and lightweight", () => {
+  const cssSrc = fs.readFileSync(path.join(SITE_DIR, "app/globals.css"), "utf8");
+  const homeSrc = fs.readFileSync(path.join(SITE_DIR, "components/pages/HomeClient.tsx"), "utf8");
+  const landingSrc = fs.readFileSync(path.join(SITE_DIR, "components/pages/LandingPage.tsx"), "utf8");
+  const previewSrc = fs.readFileSync(path.join(SITE_DIR, "components/pages/LiveLeadPreview.tsx"), "utf8");
+  const showcaseSrc = fs.readFileSync(path.join(SITE_DIR, "components/pages/AutoShowcase.tsx"), "utf8");
+  const shareSrc = fs.readFileSync(path.join(SITE_DIR, "components/seo/ShareActions.tsx"), "utf8");
+
+  assert.doesNotMatch(cssSrc, /fonts\.googleapis\.com/);
+  assert.doesNotMatch(cssSrc, /"DM Mono"/);
+  assert.match(cssSrc, /ui-monospace,monospace/);
+  assert.match(homeSrc, /const hasSessionHint = document\.cookie/);
+  assert.match(homeSrc, /if \(hasSessionHint\)\s*\{\s*startAuthListener\(\);/);
+  assert.match(homeSrc, /if \(authOpen\) authListenerStarterRef\.current\?\.\(\)/);
+  assert.match(homeSrc, /pendingVerificationRef\.current = false;\s*syncSessionUiHintCookie\(true\);\s*window\.location\.reload\(\)/);
+  assert.doesNotMatch(landingSrc, /router\.prefetch|getBoundingClientRect/);
+  assert.doesNotMatch(previewSrc, /framer-motion|sonner|<Toaster/);
+  assert.doesNotMatch(showcaseSrc, /setInterval/);
+  assert.match(cssSrc, /\.showcase-progress span\{[^}]*transition:transform/);
+  assert.match(homeSrc, /aria-label=\{`Visit \$\{profile\.label\} profile`\}/);
+  assert.match(shareSrc, /aria-label="Share this page on LinkedIn"/);
+
+  for (const color of ["#48534b", "#3f4a42", "#4b554e"]) {
+    assert.ok(cssSrc.includes(color), `${color} must be applied to light-footer text`);
+    assert.ok(contrastRatio(color, "#ffffff") >= 4.5, `${color} must meet WCAG AA in the light footer`);
+  }
 });

@@ -44,6 +44,7 @@ export function ShareActions({
         target="_blank"
         rel="noopener noreferrer"
         className="share-pill-btn"
+        aria-label="Share this page on LinkedIn"
       >
         LinkedIn
       </a>

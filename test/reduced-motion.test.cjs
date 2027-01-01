@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-test("prefers-reduced-motion is respected across CSS, Framer Motion, Three.js canvas, and JS scroll calls", () => {
+test("prefers-reduced-motion is respected and the landing hero avoids heavy animation bundles", () => {
   const css = fs.readFileSync(path.join(__dirname, "../app/globals.css"), "utf8");
   const hero = fs.readFileSync(path.join(__dirname, "../components/pages/LandingHeroVisual.tsx"), "utf8");
   const orb = fs.readFileSync(path.join(__dirname, "../components/pages/SageOrbCanvas.tsx"), "utf8");
@@ -13,7 +13,8 @@ test("prefers-reduced-motion is respected across CSS, Framer Motion, Three.js ca
   const dashboard = fs.readFileSync(path.join(__dirname, "../components/DashboardClient.tsx"), "utf8");
 
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
-  assert.match(hero, /<MotionConfig reducedMotion="user">/);
+  assert.match(hero, /aria-hidden="true"/);
+  assert.doesNotMatch(hero, /framer-motion|SageOrbCanvas|getBoundingClientRect/);
   assert.match(orb, /prefers-reduced-motion: reduce/);
   assert.match(orb, /if \(reducedMotion \|\| !orb\.current\) return;/);
   assert.match(landing, /prefersReduced \? "auto" : "smooth"/);

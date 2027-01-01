@@ -59,6 +59,7 @@ export function GrowthShell({
                 href={profile.url}
                 target="_blank"
                 rel="noopener noreferrer"
+                aria-label={`Visit ${profile.label} profile`}
               >
                 {profile.label}
               </a>

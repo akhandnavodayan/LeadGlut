@@ -44,6 +44,7 @@ import { ThemeToggleButton } from "../../components/ThemeToggle";
 import { pushAppToast } from "../../components/ToastViewport";
 import { AutoShowcase } from "../../components/pages/AutoShowcase";
 import { LandingPage } from "../../components/pages/LandingPage";
+import { LandingHeroVisual } from "../../components/pages/LandingHeroVisual";
 import { LandingQuickFinder } from "../../components/pages/LandingQuickFinder";
 import { SampleLeadsPreview } from "../../components/pages/SampleLeadsPreview";
 import { DEFAULT_APP_PRICING, normalizeAppPricingSettings, type AppPricingSettings } from "../../lib/pricing-config-shared";
@@ -56,31 +57,6 @@ import type {
   InitialWorkspaceState,
 } from "../../components/DashboardClient";
 import type { PendingTeamInviteView } from "../../components/dashboard/TeamAndBillingPanels";
-
-const LandingHeroVisual = dynamic(
-  () =>
-    import("../../components/pages/LandingHeroVisual").then(
-      (m) => m.LandingHeroVisual,
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="hero-visual landing-orb-visual" aria-hidden="true">
-        <div className="glow"></div>
-        <div className="orb">
-          <span className="orb-inner"></span>
-          <span className="orb-word">
-            find
-            <br />
-            your
-            <br />
-            fit
-          </span>
-        </div>
-      </div>
-    ),
-  },
-);
 
 const LiveLeadPreview = dynamic(
   () => import("../../components/pages/LiveLeadPreview").then((m) => m.LiveLeadPreview),
@@ -170,6 +146,7 @@ export function HomeClient({
     };
   }, [view]);
   const authReadyRef = useRef(false);
+  const authListenerStarterRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     authReadyRef.current = authReady;
   }, [authReady]);
@@ -296,6 +273,7 @@ export function HomeClient({
   useEffect(() => {
     let mounted = true;
     let unsubscribe = () => {};
+    let authListenerStarted = false;
 
     const startupSafetyTimer = window.setTimeout(() => {
       if (!mounted || authReadyRef.current) return;
@@ -353,186 +331,207 @@ export function HomeClient({
     };
 
     const initialMaintenance = fetchMaintenance();
+    const hasSessionHint = document.cookie
+      .split(";")
+      .some((cookie) => cookie.trim() === "leadglut_ui_hint=1");
 
-    void setPersistence(auth, browserLocalPersistence)
-      .then(() => {
-        if (!mounted) return;
-        unsubscribe = onAuthStateChanged(auth, async (user) => {
+    const startAuthListener = () => {
+      if (!mounted || authListenerStarted) return;
+      authListenerStarted = true;
+      void setPersistence(auth, browserLocalPersistence)
+        .then(() => {
           if (!mounted) return;
-          if (!user) {
-            window.clearTimeout(startupSafetyTimer);
-            syncSessionUiHintCookie(false);
-            setAuthUid(null);
-            setUserEmail(null);
-            setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
-            setBlockedAccount(null);
-            setTwoFactorRequired(false);
-            setView("landing");
-            setAuthReady(true);
-            return;
-          }
-
-          const isPasswordUser = user.providerData.some(
-            (provider) => provider.providerId === "password",
-          );
-          if (
-            pendingVerificationRef.current ||
-            (isPasswordUser && !user.emailVerified)
-          ) {
-            window.clearTimeout(startupSafetyTimer);
-            syncSessionUiHintCookie(false);
-            setAuthUid(null);
-            setView("landing");
-            setAuthReady(true);
-            setAuthOpen(true);
-            setAuthMode("verify");
-            if (!authMessageRef.current) {
-              setAuthMessage("Please verify your email before continuing.");
-            }
-            return;
-          }
-
-          const fallbackName =
-            user.displayName || user.email?.split("@")[0] || "there";
-          setUserName(fallbackName);
-          setUserEmail(user.email || null);
-
-          const [maintenanceConfig, accountResponse] = await Promise.all([
-            Promise.race([
-              initialMaintenance,
-              new Promise<DashboardMaintenanceSettings>((resolve) =>
-                window.setTimeout(() => resolve(DEFAULT_MAINTENANCE), 900),
-              ),
-            ]),
-            Promise.race([
-              user
-                .getIdToken()
-                .then((token) =>
-                  fetchWithTimeout(
-                    "/api/account/status",
-                    {
-                      headers: { Authorization: `Bearer ${token}` },
-                      cache: "no-store",
-                    },
-                    4200,
-                  ),
-                )
-                .catch(() => null),
-              new Promise<Response | null>((resolve) =>
-                window.setTimeout(() => resolve(null), 3200),
-              ),
-            ]),
-          ]);
-
-          if (!mounted) return;
-          if (maintenanceConfig.fullWebsite || maintenanceConfig.blockDashboard) {
-            window.clearTimeout(startupSafetyTimer);
-            setView("landing");
-            setAuthReady(true);
-            setMaintenanceNoticeOpen(true);
-            return;
-          }
-
-          if (accountResponse) {
-            const parsedAccount = await readApiJson<{
-              blocked?: boolean;
-              permanentlyBlocked?: boolean;
-              blockedUntil?: string | null;
-              isAdmin?: boolean;
-              twoFactorRequired?: boolean;
-              code?: string;
-              workspace?: InitialWorkspaceState;
-              pendingInvites?: PendingTeamInviteView[];
-            }>(accountResponse);
+          unsubscribe = onAuthStateChanged(auth, async (user) => {
             if (!mounted) return;
-            if (parsedAccount.ok) {
-              if (parsedAccount.data.isAdmin) {
+            if (!user) {
+              window.clearTimeout(startupSafetyTimer);
+              syncSessionUiHintCookie(false);
+              setAuthUid(null);
+              setUserEmail(null);
+              setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
+              setBlockedAccount(null);
+              setTwoFactorRequired(false);
+              setView("landing");
+              setAuthReady(true);
+              return;
+            }
+
+            const isPasswordUser = user.providerData.some(
+              (provider) => provider.providerId === "password",
+            );
+            if (
+              pendingVerificationRef.current ||
+              (isPasswordUser && !user.emailVerified)
+            ) {
+              window.clearTimeout(startupSafetyTimer);
+              syncSessionUiHintCookie(false);
+              setAuthUid(null);
+              setView("landing");
+              setAuthReady(true);
+              setAuthOpen(true);
+              setAuthMode("verify");
+              if (!authMessageRef.current) {
+                setAuthMessage("Please verify your email before continuing.");
+              }
+              return;
+            }
+
+            const fallbackName =
+              user.displayName || user.email?.split("@")[0] || "there";
+            setUserName(fallbackName);
+            setUserEmail(user.email || null);
+
+            const [maintenanceConfig, accountResponse] = await Promise.all([
+              Promise.race([
+                initialMaintenance,
+                new Promise<DashboardMaintenanceSettings>((resolve) =>
+                  window.setTimeout(() => resolve(DEFAULT_MAINTENANCE), 900),
+                ),
+              ]),
+              Promise.race([
+                user
+                  .getIdToken()
+                  .then((token) =>
+                    fetchWithTimeout(
+                      "/api/account/status",
+                      {
+                        headers: { Authorization: `Bearer ${token}` },
+                        cache: "no-store",
+                      },
+                      4200,
+                    ),
+                  )
+                  .catch(() => null),
+                new Promise<Response | null>((resolve) =>
+                  window.setTimeout(() => resolve(null), 3200),
+                ),
+              ]),
+            ]);
+
+            if (!mounted) return;
+            if (maintenanceConfig.fullWebsite || maintenanceConfig.blockDashboard) {
+              window.clearTimeout(startupSafetyTimer);
+              setView("landing");
+              setAuthReady(true);
+              setMaintenanceNoticeOpen(true);
+              return;
+            }
+
+            if (accountResponse) {
+              const parsedAccount = await readApiJson<{
+                blocked?: boolean;
+                permanentlyBlocked?: boolean;
+                blockedUntil?: string | null;
+                isAdmin?: boolean;
+                twoFactorRequired?: boolean;
+                code?: string;
+                workspace?: InitialWorkspaceState;
+                pendingInvites?: PendingTeamInviteView[];
+              }>(accountResponse);
+              if (!mounted) return;
+              if (parsedAccount.ok) {
+                if (parsedAccount.data.isAdmin) {
+                  window.clearTimeout(startupSafetyTimer);
+                  syncSessionUiHintCookie(false);
+                  await firebaseSignOut(auth);
+                  setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
+                  setAuthError("This admin account can only access the admin panel.");
+                  setAuthMode("signin");
+                  setAuthOpen(true);
+                  setView("landing");
+                  setAuthReady(true);
+                  return;
+                }
+                if (parsedAccount.data.blocked) {
+                  window.clearTimeout(startupSafetyTimer);
+                  setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
+                  setBlockedAccount({
+                    permanent: Boolean(parsedAccount.data.permanentlyBlocked),
+                    until: parsedAccount.data.blockedUntil || null,
+                  });
+                  setAuthUid(user.uid);
+                  setView("landing");
+                  setAuthReady(true);
+                  return;
+                }
+                if (parsedAccount.data.workspace) {
+                  setWorkspaceHydration({
+                    resolved: true,
+                    workspace: parsedAccount.data.workspace,
+                    pendingInvites: Array.isArray(parsedAccount.data.pendingInvites)
+                      ? parsedAccount.data.pendingInvites
+                      : [],
+                  });
+                }
+                setTwoFactorRequired(false);
+                setBlockedAccount(null);
+              } else if (
+                parsedAccount.status === 403 &&
+                (parsedAccount.data.twoFactorRequired ||
+                  parsedAccount.data.code === "TWO_FACTOR_REQUIRED")
+              ) {
+                window.clearTimeout(startupSafetyTimer);
+                setAuthUid(user.uid);
+                setTwoFactorRequired(true);
+                setAuthOpen(false);
+                setView("landing");
+                setAuthReady(true);
+                return;
+              } else if (parsedAccount.status === 401 || parsedAccount.status === 403) {
                 window.clearTimeout(startupSafetyTimer);
                 syncSessionUiHintCookie(false);
                 await firebaseSignOut(auth);
-                setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
-                setAuthError("This admin account can only access the admin panel.");
+                setAuthError(
+                  sanitizeUiError(
+                    parsedAccount.data.error,
+                    "Your session could not be verified. Please sign in again.",
+                  ),
+                );
                 setAuthMode("signin");
                 setAuthOpen(true);
                 setView("landing");
                 setAuthReady(true);
                 return;
               }
-              if (parsedAccount.data.blocked) {
-                window.clearTimeout(startupSafetyTimer);
-                setWorkspaceHydration({ resolved: false, workspace: null, pendingInvites: [] });
-                setBlockedAccount({
-                  permanent: Boolean(parsedAccount.data.permanentlyBlocked),
-                  until: parsedAccount.data.blockedUntil || null,
-                });
-                setAuthUid(user.uid);
-                setView("landing");
-                setAuthReady(true);
-                return;
-              }
-              if (parsedAccount.data.workspace) {
-                setWorkspaceHydration({
-                  resolved: true,
-                  workspace: parsedAccount.data.workspace,
-                  pendingInvites: Array.isArray(parsedAccount.data.pendingInvites)
-                    ? parsedAccount.data.pendingInvites
-                    : [],
-                });
-              }
-              setTwoFactorRequired(false);
-              setBlockedAccount(null);
-            } else if (
-              parsedAccount.status === 403 &&
-              (parsedAccount.data.twoFactorRequired ||
-                parsedAccount.data.code === "TWO_FACTOR_REQUIRED")
-            ) {
-              window.clearTimeout(startupSafetyTimer);
-              setAuthUid(user.uid);
-              setTwoFactorRequired(true);
-              setAuthOpen(false);
-              setView("landing");
-              setAuthReady(true);
-              return;
-            } else if (parsedAccount.status === 401 || parsedAccount.status === 403) {
-              window.clearTimeout(startupSafetyTimer);
-              syncSessionUiHintCookie(false);
-              await firebaseSignOut(auth);
-              setAuthError(
-                sanitizeUiError(
-                  parsedAccount.data.error,
-                  "Your session could not be verified. Please sign in again.",
-                ),
-              );
-              setAuthMode("signin");
-              setAuthOpen(true);
-              setView("landing");
-              setAuthReady(true);
-              return;
             }
-          }
 
+            window.clearTimeout(startupSafetyTimer);
+            syncSessionUiHintCookie(true);
+            setAuthUid(user.uid);
+            setBlockedAccount(null);
+            setTwoFactorRequired(false);
+            setView("dashboard");
+            setAuthOpen(false);
+            setAuthReady(true);
+          });
+        })
+        .catch(() => {
           window.clearTimeout(startupSafetyTimer);
-          syncSessionUiHintCookie(true);
-          setAuthUid(user.uid);
-          setBlockedAccount(null);
-          setTwoFactorRequired(false);
-          setView("dashboard");
+          syncSessionUiHintCookie(false);
+          setAuthError("Firebase authentication could not be initialized.");
           setAuthReady(true);
         });
-      })
-      .catch(() => {
-        window.clearTimeout(startupSafetyTimer);
-        syncSessionUiHintCookie(false);
-        setAuthError("Firebase authentication could not be initialized.");
-        setAuthReady(true);
-      });
+    };
+
+    authListenerStarterRef.current = startAuthListener;
+    if (hasSessionHint) {
+      startAuthListener();
+    } else {
+      window.clearTimeout(startupSafetyTimer);
+      setAuthReady(true);
+    }
 
     return () => {
       mounted = false;
+      authListenerStarterRef.current = null;
       window.clearTimeout(startupSafetyTimer);
       unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (authOpen) authListenerStarterRef.current?.();
+  }, [authOpen]);
 
   const openAuth = (mode: "signin" | "signup") => {
     if (
@@ -611,6 +610,7 @@ export function HomeClient({
           return;
         }
         pendingVerificationRef.current = false;
+        syncSessionUiHintCookie(true);
         window.location.reload();
         return;
       }
@@ -1491,6 +1491,7 @@ export function HomeClient({
                     href={profile.url}
                     target="_blank"
                     rel="noopener noreferrer"
+                    aria-label={`Visit ${profile.label} profile`}
                   >
                     {profile.label}
                   </a>

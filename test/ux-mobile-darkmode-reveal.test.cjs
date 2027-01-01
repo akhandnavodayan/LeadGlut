@@ -12,8 +12,9 @@ test("LandingPage intersection observer handles already-visible & tall [data-rev
     path.join(SITE_ROOT, "components/pages/LandingPage.tsx"),
     "utf8",
   );
-  assert.match(landingSrc, /revealVisibleInViewport/);
   assert.match(landingSrc, /MutationObserver/);
+  assert.match(landingSrc, /record\.addedNodes/);
+  assert.doesNotMatch(landingSrc, /getBoundingClientRect|revealVisibleInViewport/);
   assert.match(landingSrc, /threshold:\s*0\.01/);
   assert.match(landingSrc, /rootMargin:\s*"120px 0px 120px 0px"/);
 

@@ -420,7 +420,7 @@ test("admin resolveBulkErrors and nudgeReadyUsers actions work safely and return
   }
 });
 
-test("homepage replaces fake testimonials with interactive sample preview and prefetches core conversion routes", () => {
+test("homepage replaces fake testimonials with interactive sample preview without startup route prefetch", () => {
   const homeSrc = fs.readFileSync(path.join(PROJECT_ROOT, "components/pages/HomeClient.tsx"), "utf8");
   assert.doesNotMatch(homeSrc, /Riya Mehta|Arjun Kapoor|Neha Sharma/);
   assert.match(homeSrc, /SampleLeadsPreview/);
@@ -436,8 +436,7 @@ test("homepage replaces fake testimonials with interactive sample preview and pr
   }
 
   const landingSrc = fs.readFileSync(path.join(PROJECT_ROOT, "components/pages/LandingPage.tsx"), "utf8");
-  assert.match(landingSrc, /router\.prefetch\("\/tools"\)/);
-  assert.match(landingSrc, /router\.prefetch\("\/leads"\)/);
+  assert.doesNotMatch(landingSrc, /router\.prefetch/);
 });
 
 test("GET /api/leads?saved=1 runs job reconciliation only on paginated slice rather than full 500-lead list", async () => {

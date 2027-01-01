@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
   ArrowUpRight,
   BadgeCheck,
@@ -12,32 +11,23 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useState } from "react";
-import { Toaster, toast } from "sonner";
 
 export function LiveLeadPreview() {
   const [unlocked, setUnlocked] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
 
   const unlockPreview = () => {
     setUnlocked(true);
-    toast.success("Sample lead unlocked", {
-      description: "Preview only — no wallet credits were used.",
-    });
+    setAnnouncement("Sample lead unlocked. Preview only — no wallet credits were used.");
   };
 
   return (
-    <>
-      <Toaster position="top-center" />
       <section
         className="live-preview-section"
         aria-labelledby="live-preview-title"
       >
-        <motion.div
-          className="live-preview-heading"
-          initial={{ opacity: 0, y: 18 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.35 }}
-          transition={{ duration: 0.55 }}
-        >
+        <p className="sr-only" aria-live="polite">{announcement}</p>
+        <div className="live-preview-heading">
           <span className="panel-kicker">
             <span className="preview-live-dot" /> A clearer way to find customers
           </span>
@@ -50,17 +40,10 @@ export function LiveLeadPreview() {
             Explore a sample match and see exactly what one credit gets you.
             No surprises, just a useful lead for ₹1.
           </p>
-        </motion.div>
+        </div>
 
         <div className="live-preview-bento">
-          <motion.article
-            className="preview-lead-card"
-            initial={{ opacity: 0, y: 24 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            whileHover={{ y: -4 }}
-            viewport={{ once: true, amount: 0.25 }}
-            transition={{ duration: 0.5 }}
-          >
+          <article className="preview-lead-card">
             <div className="preview-window-bar" aria-hidden="true">
               <span className="preview-window-controls">
                 <i />
@@ -135,15 +118,9 @@ export function LiveLeadPreview() {
             <small className="preview-disclaimer">
               Illustrative sample · No real contact details
             </small>
-          </motion.article>
+          </article>
 
-          <motion.aside
-            className="preview-credit-card"
-            initial={{ opacity: 0, x: 18 }}
-            whileInView={{ opacity: 1, x: 0 }}
-            viewport={{ once: true, amount: 0.3 }}
-            transition={{ duration: 0.55, delay: 0.12 }}
-          >
+          <aside className="preview-credit-card">
             <span className="preview-credit-icon">
               <Sparkles size={18} />
             </span>
@@ -161,15 +138,9 @@ export function LiveLeadPreview() {
               <span>Hidden fees</span>
               <span className="font-semibold">None</span>
             </div>
-          </motion.aside>
+          </aside>
 
-          <motion.div
-            className="preview-signal-card"
-            initial={{ opacity: 0, y: 14 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.3 }}
-            transition={{ duration: 0.5, delay: 0.2 }}
-          >
+          <div className="preview-signal-card">
             <span className="signal-activity">
               <span />
             </span>
@@ -180,9 +151,8 @@ export function LiveLeadPreview() {
             <span className="signal-check">
               <Check size={14} />
             </span>
-          </motion.div>
+          </div>
         </div>
       </section>
-    </>
   );
 }
