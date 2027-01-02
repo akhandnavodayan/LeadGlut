@@ -6,7 +6,7 @@ import {
   reauthenticateWithCredential,
   signInWithEmailAndPassword,
 } from "firebase/auth";
-import { Copy, Eye, EyeOff, Fingerprint, KeyRound, Laptop, Lock, LogOut, Mail, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react";
+import { CheckCircle2, Copy, Eye, EyeOff, Fingerprint, KeyRound, Laptop, Lock, LogOut, Mail, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react";
 
 type ActiveDeviceSession = {
   sessionId: string;
@@ -1178,7 +1178,11 @@ export function AccountCredentialsCard({
                 onClick={() => void reverifyGoogle()}
               >
                 {googleVerifiedAt && Date.now() - googleVerifiedAt < 4 * 60 * 1000
-                  ? "Google identity verified ✓"
+                  ? (
+                    <span className="inline-icon-text">
+                      <CheckCircle2 size={13} aria-hidden="true" /> Google identity verified
+                    </span>
+                  )
                   : "Re-verify with Google first →"}
               </button>
               {errors.reauth && <span className="field-error-text">{errors.reauth}</span>}

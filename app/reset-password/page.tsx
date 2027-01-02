@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { Check } from "lucide-react";
 import { confirmPasswordReset } from "firebase/auth";
 import { PasswordInput } from "../../components/PasswordInput";
 import { BrandMark } from "../../components/BrandGlyphs";
@@ -75,7 +76,9 @@ function ResetPasswordForm() {
 
         {complete ? (
           <div className={styles.content}>
-            <div className={styles.successIcon} aria-hidden="true">✓</div>
+            <div className={styles.successIcon} aria-hidden="true">
+              <Check size={22} strokeWidth={2.4} />
+            </div>
             <p className={styles.eyebrow}>Password updated</p>
             <h1 id="reset-title">You’re all set.</h1>
             <p className={styles.description}>{message}</p>

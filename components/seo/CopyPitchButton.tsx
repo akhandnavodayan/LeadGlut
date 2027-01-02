@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Check } from "lucide-react";
 
 export function CopyPitchButton({
   text,
@@ -27,7 +28,13 @@ export function CopyPitchButton({
       className="share-pill-btn"
       onClick={() => void handleCopy()}
     >
-      {copied ? "Copied ✓" : label}
+      {copied ? (
+        <span className="inline-icon-text">
+          <Check size={13} aria-hidden="true" /> Copied
+        </span>
+      ) : (
+        label
+      )}
     </button>
   );
 }

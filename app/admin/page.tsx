@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   BarChart3,
   Bell,
+  Check,
   CreditCard,
   Database,
   Flag,
@@ -14,6 +15,7 @@ import {
   Megaphone,
   QrCode,
   Smartphone,
+  Sparkles,
   Tag,
   TrendingUp,
   Users,
@@ -1968,12 +1970,14 @@ export default function AdminPage() {
                         <strong>{item.maskedSender}</strong>
                         {item.isAdminSession && <small style={{ marginLeft: 8 }}>(Your Admin Session)</small>}
                         <div className="admin-help" style={{ margin: "2px 0 0" }}>
-                          {item.linked ? "Linked ✓" : "Not currently linked"}
+                          {item.linked ? "Linked" : "Not currently linked"}
                           {item.phoneLabel ? ` · ${item.phoneLabel}` : ""}
                         </div>
                       </div>
                       {item.isActive ? (
-                        <span className="manual-upi-status-pill approved">Active Sender ✓</span>
+                        <span className="manual-upi-status-pill approved">
+                          <Check size={12} aria-hidden="true" /> Active Sender
+                        </span>
                       ) : (
                         <button
                           type="button"
@@ -2634,7 +2638,9 @@ export default function AdminPage() {
                     onSubmit={sendUserPopup}
                   >
                     <div className="personal-popup-intro">
-                      <span className="personal-popup-icon">✦</span>
+                      <span className="personal-popup-icon" aria-hidden="true">
+                        <Sparkles size={15} />
+                      </span>
                       <div>
                         <strong>Message this user directly</strong>
                         <small>

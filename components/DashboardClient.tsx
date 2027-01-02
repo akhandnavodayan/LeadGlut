@@ -6,6 +6,7 @@ import Script from "next/script";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
+  AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   BadgeCheck,
@@ -13,6 +14,7 @@ import {
   Bookmark,
   Calendar,
   Check,
+  CheckCircle2,
   Copy,
   CreditCard,
   Crown,
@@ -7545,17 +7547,17 @@ export default function DashboardClient({
             <div className="sidebar-bottom">
               {workspaceResolved && !isTelecallerSeat && (
                 <div className="sidebar-upgrade-card">
-                  <div className="sidebar-upgrade-top">
-                    <span className="sidebar-upgrade-icon" aria-hidden="true">
-                      <Crown size={17} strokeWidth={1.9} />
-                    </span>
-                  </div>
                   <strong className="sidebar-upgrade-title">
-                    {activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
-                      ? activeWorkspacePlan.planId === "starter"
-                        ? "Growth Plan"
-                        : "Scale Plan"
-                      : "Upgrade plan"}
+                    <span className="sidebar-upgrade-icon" aria-hidden="true">
+                      <Crown size={15} strokeWidth={2} />
+                    </span>
+                    <span>
+                      {activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
+                        ? activeWorkspacePlan.planId === "starter"
+                          ? "Growth Plan"
+                          : "Scale Plan"
+                        : "Upgrade plan"}
+                    </span>
                   </strong>
                   <p className="sidebar-upgrade-copy">
                     {activeNav === "Find leads"
@@ -7735,6 +7737,34 @@ export default function DashboardClient({
                     <kbd className="header-search-kbd">⌘K</kbd>
                   </button>
 
+                  {!workspaceCaps.isTelecaller && (
+                    <button
+                      type="button"
+                      className={`icon-button macos-control header-util-btn header-clean-icon-btn header-wa-icon-btn has-tooltip${whatsappConnected ? " is-connected" : ""}`}
+                      aria-label={whatsappConnected ? "WhatsApp Connected" : "Connect WhatsApp Web"}
+                      data-tooltip={
+                        whatsappConnected
+                          ? "WhatsApp Connected — Manage"
+                          : !whatsappStatusReady
+                            ? "Checking WhatsApp…"
+                            : "Connect WhatsApp Web"
+                      }
+                      onClick={() => {
+                        setHeaderNotifOpen(false);
+                        setHeaderHelpOpen(false);
+                        setHeaderAccountOpen(false);
+                        if (!whatsappConnected) connectWhatsApp();
+                        else openSettingsIntegrations("whatsapp");
+                      }}
+                    >
+                      <WhatsAppGlyph size={17} />
+                      <span
+                        className={`header-wa-dot ${whatsappConnected ? "is-online" : "is-offline"}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
+
                   {(() => {
                     const readSet = new Set(readAlertIds);
                     const unreadCount = workspaceAlerts.filter((a) => !readSet.has(a.id)).length;
@@ -7871,7 +7901,7 @@ export default function DashboardClient({
                         }}
                       >
                         <WhatsAppGlyph size={14} />{" "}
-                        {whatsappConnected ? "WhatsApp Connected ✓" : !whatsappStatusReady ? "Checking WhatsApp…" : "Connect WhatsApp Web"}
+                        {whatsappConnected ? "WhatsApp Connected" : !whatsappStatusReady ? "Checking WhatsApp…" : "Connect WhatsApp Web"}
                       </button>
                       <button
                         type="button"
@@ -8684,10 +8714,14 @@ export default function DashboardClient({
                                   <td>
                                     <div className="table-badge-group">
                                       {lead.phone && (
-                                        <span className="saas-soft-pill is-emerald">WhatsApp ✓</span>
+                                        <span className="saas-soft-pill is-emerald">
+                                          <Check size={11} aria-hidden="true" /> WhatsApp
+                                        </span>
                                       )}
                                       {lead.email && (
-                                        <span className="saas-soft-pill is-neutral">Email ✓</span>
+                                        <span className="saas-soft-pill is-neutral">
+                                          <Check size={11} aria-hidden="true" /> Email
+                                        </span>
                                       )}
                                       {!lead.phone && !lead.email && (
                                         <span className="saas-soft-pill is-neutral">Listing</span>
@@ -8699,7 +8733,7 @@ export default function DashboardClient({
                                       className="saas-soft-pill is-emerald"
                                       title={`Prospect intent score: ${prospectScore.score}/100`}
                                     >
-                                      ✓ Verified
+                                      <Check size={11} aria-hidden="true" /> Verified
                                     </span>
                                   </td>
                                   <td className="tabular-nums">₹1 / lead</td>
@@ -9078,7 +9112,7 @@ export default function DashboardClient({
                                   <span className="saved-template-hint">
                                     {savedTemplateTab === "whatsapp"
                                       ? activeWorkspacePlan.removeWhatsappBranding
-                                        ? "White-Label Active ✓ · 'Powered by LeadGlut' footer removed."
+                                        ? "White-Label Active · 'Powered by LeadGlut' footer removed."
                                         : "Footer: 'Powered by LeadGlut' added (Remove with any Growth Plan)."
                                       : savedTemplateTab === "sms"
                                         ? `${smsLen} chars · ~${smsSegments} SMS segment${smsSegments === 1 ? "" : "s"}`
@@ -9567,7 +9601,7 @@ export default function DashboardClient({
                                               }}
                                             >
                                               <Mail size={13} />{" "}
-                                              {isLeadEmailSent(lead) ? "Emailed ✓ (Send again)" : isRowEmailBusy ? "Sending…" : "Send Email"}
+                                              {isLeadEmailSent(lead) ? "Emailed (Send again)" : isRowEmailBusy ? "Sending…" : "Send Email"}
                                             </button>
                                             {lead.instagram && (
                                               <button
@@ -9580,7 +9614,7 @@ export default function DashboardClient({
                                                 }}
                                               >
                                                 <InstagramGlyph size={13} />{" "}
-                                                {isLeadFollowed(lead) ? "Followed ✓" : "Follow on Instagram"}
+                                                {isLeadFollowed(lead) ? "Followed" : "Follow on Instagram"}
                                               </button>
                                             )}
                                             <div className="lead-menu-divider" role="separator" />
@@ -10080,7 +10114,11 @@ export default function DashboardClient({
                             <h3>Have a Coupon?</h3>
                             <small className="recharge-subtitle">Enter promo code to claim offers</small>
                           </div>
-                          {couponApplied && <span className="recharge-live-pill">Applied ✓</span>}
+                          {couponApplied && (
+                            <span className="recharge-live-pill">
+                              <Check size={12} aria-hidden="true" /> Applied
+                            </span>
+                          )}
                         </div>
                         <div className="coupon-input-row">
                           <input
@@ -10117,7 +10155,7 @@ export default function DashboardClient({
                             <small>
                               {phoneVerified
                                 ? firstRechargeBonusClaimed
-                                  ? `Mobile verified (${formatPhoneForDisplay(phoneE164)}) · ₹10 first-recharge bonus credited ✓`
+                                  ? `Mobile verified (${formatPhoneForDisplay(phoneE164)}) · ₹10 first-recharge bonus credited`
                                   : `Mobile verified (${formatPhoneForDisplay(phoneE164)}) · +₹10 bonus pending on first ₹100+ recharge`
                                 : "Phone verification is optional · +₹10 bonus pending on first ₹100+ recharge"}
                             </small>
@@ -10461,6 +10499,8 @@ export default function DashboardClient({
                               ref={profileFileInputRef}
                               type="file"
                               accept="image/png,image/jpeg,image/webp,image/gif"
+                              className="sr-only"
+                              style={{ display: "none" }}
                               hidden
                               onChange={(event) => void handleProfilePhotoUpload(event)}
                             />
@@ -10656,19 +10696,7 @@ export default function DashboardClient({
                     </>
                   )}
                   {settingsTab === "billing" && (
-                    <div className="settings-grid">
-                      {workspaceCaps.canManageBilling && (
-                        <SectionErrorBoundary sectionName="GST Billing">
-                          <BillingGstinCard
-                            key={`${billingCompany}-${billingGstin}`}
-                            billingCompany={billingCompany}
-                            gstin={billingGstin}
-                            billingAddress={billingAddress}
-                            saving={billingSaving}
-                            onSave={saveBillingGstinDetails}
-                          />
-                        </SectionErrorBoundary>
-                      )}
+                    <div className="settings-team-stack">
                       <SectionErrorBoundary sectionName="Team Seats">
                         <TeamManagementCard
                           members={teamMembers}
@@ -10681,6 +10709,18 @@ export default function DashboardClient({
                           onRemove={revokeTeamMember}
                         />
                       </SectionErrorBoundary>
+                      {workspaceCaps.canManageBilling && (
+                        <SectionErrorBoundary sectionName="GST Billing">
+                          <BillingGstinCard
+                            key={`${billingCompany}-${billingGstin}`}
+                            billingCompany={billingCompany}
+                            gstin={billingGstin}
+                            billingAddress={billingAddress}
+                            saving={billingSaving}
+                            onSave={saveBillingGstinDetails}
+                          />
+                        </SectionErrorBoundary>
+                      )}
                     </div>
                   )}
                   {workspaceCaps.canManageTemplates && settingsTab === "outreach" && (() => {
@@ -10752,9 +10792,13 @@ export default function DashboardClient({
                                     : "Default Footer"}
                                 </span>
                                 <strong>
-                                  {activeWorkspacePlan.removeWhatsappBranding
-                                    ? "✓ No 'Powered by LeadGlut' footer"
-                                    : "Powered by LeadGlut"}
+                                  {activeWorkspacePlan.removeWhatsappBranding ? (
+                                    <span className="inline-icon-text">
+                                      <CheckCircle2 size={14} aria-hidden="true" /> {"No 'Powered by LeadGlut' footer"}
+                                    </span>
+                                  ) : (
+                                    "Powered by LeadGlut"
+                                  )}
                                 </strong>
                                 <small>
                                   {activeWorkspacePlan.removeWhatsappBranding
@@ -12005,9 +12049,12 @@ export default function DashboardClient({
                     </div>
                   )}
                   <div className="auto-wallet-note">
-                    ⚠ Auto leads will only be found while your wallet has enough
-                    balance. Keep money in your wallet to continue finding
-                    leads.
+                    <AlertTriangle size={15} className="inline-alert-icon" aria-hidden="true" />
+                    <span>
+                      Auto leads will only be found while your wallet has enough
+                      balance. Keep money in your wallet to continue finding
+                      leads.
+                    </span>
                   </div>
                   {autoLeadError && (
                     <p className="auth-error">{autoLeadError}</p>
@@ -12091,7 +12138,7 @@ export default function DashboardClient({
                   </button>
                   {whatsappLead ? (
                     <>
-                      <div className="connected-mark">✓</div>
+                      <div className="connected-mark"><Check size={28} strokeWidth={2.5} /></div>
                       <span className="modal-kicker">WhatsApp connected</span>
                       <h2>Ready to contact {whatsappLead}</h2>
                       <p>

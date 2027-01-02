@@ -30,7 +30,7 @@ import {
   sanitizeUiError,
 } from "../../lib/safe-fetch";
 import { ActionFeedback } from "../../components/ActionFeedback";
-import { Compass, Sparkles, Wrench } from "lucide-react";
+import { ArrowUpRight, Check, Compass, Play, Sparkles, Wrench } from "lucide-react";
 import { BrandMark, Logo } from "../../components/BrandGlyphs";
 import { GlassSurface } from "../../components/GlassSurface";
 import { LiquidGlassPillBar } from "../../components/LiquidGlassPillBar";
@@ -1394,7 +1394,10 @@ export function HomeClient({
                       ?.scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth" });
                   }}
                 >
-                  <span>▶</span> See how it works
+                  <span className="inline-icon-text" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <Play size={11} fill="currentColor" aria-hidden="true" />
+                  </span>{" "}
+                  See how it works
                 </button>
               </div>
               <div className="trusted">
@@ -1529,7 +1532,7 @@ export function HomeClient({
                 </p>
               </article>
               <article>
-                <span className="feature-icon">↗</span>
+                <span className="feature-icon" aria-hidden="true"><ArrowUpRight size={15} /></span>
                 <h3>WhatsApp, SMS &amp; Email CRM</h3>
                 <p>
                   Save, assign to team telecallers, and launch compliant outreach from one
@@ -1693,7 +1696,7 @@ export function HomeClient({
                 <span className="font-bold">02</span>
               </div>
               <div>
-                <span className="why-point-icon">↗</span>
+                <span className="why-point-icon" aria-hidden="true"><ArrowUpRight size={16} /></span>
                 <span>
                   <strong>Made for action</strong>
                   <small>
@@ -1754,9 +1757,15 @@ export function HomeClient({
                 (Starter ₹{livePricing.planPricing.starter.priceInr.toLocaleString("en-IN")}/mo · Pro ₹{livePricing.planPricing.pro.priceInr.toLocaleString("en-IN")}/mo · Scale ₹{livePricing.planPricing.agency.priceInr.toLocaleString("en-IN")}/mo) to remove WhatsApp branding and add team seats.
               </p>
               <div className="pricing-points">
-                <span>✓ Free workspace · ₹{livePricing.leadPrice}/lead Pay-As-You-Go · Min recharge ₹{livePricing.minRechargeInr.toLocaleString("en-IN")}</span>
-                <span>✓ ₹{livePricing.welcomeBonus} bonus after +91 phone verification and ₹100+ recharge</span>
-                <span>✓ Optional ₹{livePricing.planPricing.starter.priceInr.toLocaleString("en-IN")}–₹{livePricing.planPricing.agency.priceInr.toLocaleString("en-IN")}/mo Growth Plans remove WhatsApp footer</span>
+                <span className="inline-icon-text">
+                  <Check size={14} aria-hidden="true" /> Free workspace · ₹{livePricing.leadPrice}/lead Pay-As-You-Go · Min recharge ₹{livePricing.minRechargeInr.toLocaleString("en-IN")}
+                </span>
+                <span className="inline-icon-text">
+                  <Check size={14} aria-hidden="true" /> ₹{livePricing.welcomeBonus} bonus after +91 phone verification and ₹100+ recharge
+                </span>
+                <span className="inline-icon-text">
+                  <Check size={14} aria-hidden="true" /> Optional ₹{livePricing.planPricing.starter.priceInr.toLocaleString("en-IN")}–₹{livePricing.planPricing.agency.priceInr.toLocaleString("en-IN")}/mo Growth Plans remove WhatsApp footer
+                </span>
               </div>
             </div>
             <div className="price-card">

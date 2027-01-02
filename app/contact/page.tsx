@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { HelpCircle, Mail } from "lucide-react";
 import { BrandMark } from "../../components/BrandGlyphs";
 import { InfoPage } from "../../components/pages/InfoPage";
 import { ContactPage as ContactForm } from "../../components/pages/ContactPage";
@@ -54,13 +55,17 @@ export default function ContactPage() {
         </section>
         <section className="contact-grid">
           <div className="contact-card">
-            <span className="contact-icon" aria-hidden="true">✉</span>
+            <span className="contact-icon" aria-hidden="true">
+              <Mail size={20} strokeWidth={1.9} />
+            </span>
             <h2>Email us</h2>
             <p>For product questions, agency onboarding, and general enquiries.</p>
             <a href="mailto:hello@leadglut.com">hello@leadglut.com</a>
           </div>
           <div className="contact-card">
-            <span className="contact-icon" aria-hidden="true">?</span>
+            <span className="contact-icon" aria-hidden="true">
+              <HelpCircle size={20} strokeWidth={1.9} />
+            </span>
             <h2>Need help?</h2>
             <p>Questions about Razorpay top-ups, WhatsApp Web linking, or team seats?</p>
             <a href="mailto:support@leadglut.com">support@leadglut.com</a>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, Gift, Receipt, Repeat, Send, Sparkles, Trash2, UserPlus, Webhook } from "lucide-react";
+import { Check, Copy, Gift, Lightbulb, Receipt, Repeat, Send, ShieldCheck, Sparkles, Trash2, UserPlus, Users, Webhook } from "lucide-react";
 import { HoldToConfirmButton } from "../HoldToConfirmButton";
 import { MomentumCardDeck } from "../MomentumCardDeck";
 import { RollingNumber } from "../RollingNumber";
@@ -91,17 +91,35 @@ export function TeamManagementCard({
     );
   }
 
+  const activeCount = members.filter((m) => m.status === "active").length;
+  const pendingCount = members.filter((m) => m.status === "pending").length;
+
   return (
-    <div className="settings-card macos-card settings-wide-card">
-      <span className="panel-kicker">Team Seats</span>
-      <h3>Telecaller & Manager Access</h3>
-      <p>
-        Invite your sales reps by email. Seats remain <strong>Pending Consent</strong> until the
-        invitee explicitly accepts by email or inside their dashboard. Telecallers only see leads
-        explicitly assigned to their seat.
-      </p>
+    <div className="settings-card macos-card settings-wide-card team-management-card">
+      <div className="team-card-header-row">
+        <div>
+          <span className="panel-kicker">Team Seats</span>
+          <h3>Telecaller &amp; Manager Access</h3>
+          <p>
+            Invite your sales reps by email. Seats remain <strong>Pending Consent</strong> until the
+            invitee explicitly accepts by email or inside their dashboard. Telecallers only see leads
+            explicitly assigned to their seat.
+          </p>
+        </div>
+        <div className="team-seat-summary-pills">
+          <span className="saas-soft-pill is-emerald">
+            <Users size={12} aria-hidden="true" /> {activeCount} Active
+          </span>
+          {pendingCount > 0 && (
+            <span className="saas-soft-pill is-amber">
+              {pendingCount} Pending
+            </span>
+          )}
+        </div>
+      </div>
+
       <form
-        className="team-invite-form"
+        className="team-invite-form team-invite-grid"
         onSubmit={(e) => {
           e.preventDefault();
           if (!email.trim()) return;
@@ -111,35 +129,53 @@ export function TeamManagementCard({
           });
         }}
       >
-        <input
-          type="email"
-          className="macos-input"
-          placeholder="telecaller@youragency.com"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <input
-          type="text"
-          className="macos-input"
-          placeholder="Name (optional)"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <select
-          className="macos-input"
-          value={role}
-          onChange={(e) => setRole(e.target.value as "telecaller" | "manager")}
-        >
-          <option value="telecaller">Telecaller</option>
-          <option value="manager">Manager</option>
-        </select>
-        <button type="submit" className="primary-button macos-control" disabled={loading}>
-          <UserPlus size={14} /> {loading ? "Sending…" : "Send Invite"}
+        <label className="team-invite-field">
+          <span>Work Email</span>
+          <input
+            type="email"
+            className="macos-input"
+            placeholder="telecaller@youragency.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </label>
+        <label className="team-invite-field">
+          <span>Full Name</span>
+          <input
+            type="text"
+            className="macos-input"
+            placeholder="Name (optional)"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <label className="team-invite-field">
+          <span>Workspace Role</span>
+          <select
+            className="macos-input"
+            value={role}
+            onChange={(e) => setRole(e.target.value as "telecaller" | "manager")}
+          >
+            <option value="telecaller">Telecaller</option>
+            <option value="manager">Manager</option>
+          </select>
+        </label>
+        <button type="submit" className="primary-button macos-control team-invite-submit" disabled={loading}>
+          <UserPlus size={14} aria-hidden="true" />
+          <span>{loading ? "Sending…" : "Send Invite"}</span>
         </button>
       </form>
 
-      {members.length > 0 && (
+      {members.length === 0 ? (
+        <div className="team-empty-box">
+          <Users size={18} aria-hidden="true" />
+          <div>
+            <strong>No team seats invited yet</strong>
+            <small>Add a telecaller or manager above to delegate lead calling and follow-ups.</small>
+          </div>
+        </div>
+      ) : (
         <div className="team-member-list">
           {members.map((member) => {
             const statusText =
@@ -152,37 +188,46 @@ export function TeamManagementCard({
                   : member.status === "declined"
                     ? "Declined"
                     : "Revoked";
+            const initials = (member.name || member.memberEmail || "T")
+              .trim()
+              .slice(0, 2)
+              .toUpperCase();
             return (
               <div className="team-member-row" key={member.id}>
-                <div className="team-member-meta">
-                  <div className="team-member-title-line">
-                    <strong>{member.name || member.memberEmail}</strong>
-                    <span className={`team-status-badge status-${member.status}`}>
-                      {statusText}
-                    </span>
+                <div className="team-member-identity">
+                  <span className="team-member-avatar" aria-hidden="true">{initials}</span>
+                  <div className="team-member-meta">
+                    <div className="team-member-title-line">
+                      <strong>{member.name || member.memberEmail}</strong>
+                      <span className="team-role-pill">{member.role}</span>
+                      <span className={`team-status-badge status-${member.status}`}>
+                        {statusText}
+                      </span>
+                    </div>
+                    <small>
+                      {member.memberEmail}
+                      {member.status === "pending" && member.expiresAt
+                        ? ` · Expires ${new Date(member.expiresAt).toLocaleDateString("en-IN")}`
+                        : ""}
+                    </small>
                   </div>
-                  <small>
-                    {member.memberEmail} · {member.role.toUpperCase()}
-                    {member.status === "pending" && member.expiresAt
-                      ? ` · Expires ${new Date(member.expiresAt).toLocaleDateString("en-IN")}`
-                      : ""}
-                  </small>
                 </div>
                 <div className="team-member-actions">
                   {member.status === "pending" && onResend && (
                     <button
                       type="button"
-                      className="text-button macos-control"
+                      className="text-button macos-control team-action-btn"
                       disabled={loading}
                       onClick={() => void onResend(member.id)}
                     >
-                      <Send size={13} /> Resend
+                      <Send size={13} aria-hidden="true" />
+                      <span>Resend</span>
                     </button>
                   )}
                   {(member.status === "declined" || member.status === "revoked") && (
                     <button
                       type="button"
-                      className="text-button macos-control"
+                      className="text-button macos-control team-action-btn"
                       disabled={loading}
                       onClick={() =>
                         void onInvite({
@@ -192,16 +237,18 @@ export function TeamManagementCard({
                         })
                       }
                     >
-                      <UserPlus size={13} /> Re-invite
+                      <UserPlus size={13} aria-hidden="true" />
+                      <span>Re-invite</span>
                     </button>
                   )}
                   {(member.status === "active" || member.status === "pending") && (
                     <HoldToConfirmButton
-                      className="text-button macos-control profile-remove-button"
+                      className="text-button macos-control profile-remove-button team-action-btn"
                       disabled={loading}
                       idleLabel={
                         <>
-                          <Trash2 size={13} /> Revoke
+                          <Trash2 size={13} aria-hidden="true" />
+                          <span>Revoke</span>
                         </>
                       }
                       holdingLabel="Hold to revoke…"
@@ -242,57 +289,69 @@ export function BillingGstinCard({
   const [addressInput, setAddressInput] = useState(billingAddress);
 
   return (
-    <div className="settings-card macos-card">
-      <span className="panel-kicker">Tax & GST Invoices</span>
-      <h3>Billing Details</h3>
-      <p>
-        Printed automatically on downloadable GST Tax Invoices in your Wallet transaction history.
-      </p>
-      <label>
-        Billing Company / Legal Name
-        <input
-          className="macos-input"
-          placeholder="e.g. Webglut Technologies Pvt Ltd"
-          value={companyInput}
-          maxLength={120}
-          onChange={(e) => setCompanyInput(e.target.value)}
-        />
-      </label>
-      <label>
-        GSTIN (Optional)
-        <input
-          className="macos-input"
-          placeholder="09AABCU9603R1ZM"
-          value={gstinInput}
-          maxLength={15}
-          onChange={(e) => setGstinInput(e.target.value.toUpperCase())}
-        />
-      </label>
-      <label>
-        Billing Address
-        <textarea
-          className="macos-input"
-          rows={2}
-          placeholder="City, State, PIN Code"
-          value={addressInput}
-          maxLength={250}
-          onChange={(e) => setAddressInput(e.target.value)}
-        />
-      </label>
-      <button
-        type="button"
-        className="primary-button macos-control"
-        disabled={saving}
-        onClick={() =>
-          void onSave({
-            billingCompany: companyInput,
-            gstin: gstinInput,
-            billingAddress: addressInput,
-          })
-        }
-      >
-        <Receipt size={14} /> {saving ? "Saving…" : "Save Billing Details"}
-      </button>
+    <div className="settings-card macos-card settings-wide-card billing-gstin-card">
+      <div className="billing-card-head">
+        <div>
+          <span className="panel-kicker">Tax &amp; GST Invoices</span>
+          <h3>Billing Details</h3>
+          <p>
+            Printed automatically on downloadable GST Tax Invoices in your Wallet transaction history.
+          </p>
+        </div>
+        <span className="saas-soft-pill is-neutral">
+          <ShieldCheck size={12} aria-hidden="true" /> Auto-applied to Invoices
+        </span>
+      </div>
+      <div className="billing-form-grid">
+        <label>
+          Billing Company / Legal Name
+          <input
+            className="macos-input"
+            placeholder="e.g. Webglut Technologies Pvt Ltd"
+            value={companyInput}
+            maxLength={120}
+            onChange={(e) => setCompanyInput(e.target.value)}
+          />
+        </label>
+        <label>
+          GSTIN (Optional)
+          <input
+            className="macos-input"
+            placeholder="09AABCU9603R1ZM"
+            value={gstinInput}
+            maxLength={15}
+            onChange={(e) => setGstinInput(e.target.value.toUpperCase())}
+          />
+        </label>
+        <label className="billing-address-wide">
+          Billing Address
+          <textarea
+            className="macos-input"
+            rows={2}
+            placeholder="City, State, PIN Code"
+            value={addressInput}
+            maxLength={250}
+            onChange={(e) => setAddressInput(e.target.value)}
+          />
+        </label>
+      </div>
+      <div className="billing-save-row">
+        <button
+          type="button"
+          className="primary-button macos-control billing-save-btn"
+          disabled={saving}
+          onClick={() =>
+            void onSave({
+              billingCompany: companyInput,
+              gstin: gstinInput,
+              billingAddress: addressInput,
+            })
+          }
+        >
+          <Receipt size={14} aria-hidden="true" />
+          <span>{saving ? "Saving…" : "Save Billing Details"}</span>
+        </button>
+      </div>
     </div>
   );
 }
@@ -484,7 +543,13 @@ export function ReferralWalletCard({
                     <td>Joined {new Date(row.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</td>
                     <td>
                       <span className={`referral-status-pill ${row.status === "credited" ? "is-credited" : "is-pending"}`}>
-                        {row.status === "credited" ? `✓ Credited ₹${row.rewardRupees}` : "Pending Top-up"}
+                        {row.status === "credited" ? (
+                          <span className="inline-icon-text">
+                            <Check size={12} aria-hidden="true" /> Credited ₹{row.rewardRupees}
+                          </span>
+                        ) : (
+                          "Pending Top-up"
+                        )}
                       </span>
                     </td>
                   </tr>
@@ -992,7 +1057,9 @@ export function WorkspacePlansCard({
       {manualUpiEnabled ? (
         <div className="subscription-manual-upi-strip macos-card" role="status">
           <div className="subscription-strip-copy">
-            <span className="subscription-bulb" aria-hidden="true">💡</span>
+            <span className="subscription-bulb" aria-hidden="true">
+              <Lightbulb size={16} strokeWidth={2} />
+            </span>
             <span>
               <strong>Manual UPI Recharge Active</strong> • Autopay is temporarily paused — recharge your wallet via PhonePe/UPI to continue.
             </span>
@@ -1011,9 +1078,13 @@ export function WorkspacePlansCard({
         <div className="subscription-manual-upi-strip macos-card">
           <div className="subscription-strip-copy">
             <span className={removeBranding ? "plan-whitelabel-pill active" : "plan-whitelabel-pill"}>
-              {removeBranding
-                ? "White-Label WhatsApp ✓ · No 'Powered by LeadGlut' footer"
-                : "Growth plans remove 'Powered by LeadGlut' WhatsApp footer"}
+              {removeBranding ? (
+                <span className="inline-icon-text">
+                  <Check size={12} aria-hidden="true" /> {"White-Label WhatsApp · No 'Powered by LeadGlut' footer"}
+                </span>
+              ) : (
+                "Growth plans remove 'Powered by LeadGlut' WhatsApp footer"
+              )}
             </span>
           </div>
           <div className="plans-alert-control">

@@ -19483,3 +19483,395 @@ body {
   -webkit-backdrop-filter: blur(12px) !important;
   border-bottom: 1px solid rgba(226, 232, 255, 0.12) !important;
 }
+
+/* === V6 POLISH: HIDE DUPLICATE FILE INPUT, INLINE UPGRADE CROWN, HEADER WHATSAPP ICON, SETTINGS SPACING & TEAM REDESIGN === */
+
+/* 1. Never show native [hidden] file input alongside custom Choose file button */
+[hidden],
+input[type="file"][hidden],
+.dashboard-page input[type="file"].sr-only {
+  display: none !important;
+}
+
+/* 2. Inline helper for Lucide icons next to labels */
+.inline-icon-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.auto-wallet-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.auto-wallet-note .inline-alert-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #d97706;
+}
+
+/* 3. Upgrade plan Crown inline at the start of the heading */
+.sidebar-upgrade-title {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 7px;
+  line-height: 1.25;
+}
+
+.sidebar-upgrade-icon {
+  margin-bottom: 0 !important;
+  flex-shrink: 0;
+}
+
+/* 4. Top Header WhatsApp Icon Button */
+.dashboard-page .top-saas-actions .header-wa-icon-btn {
+  color: #16a34a !important;
+  background: rgba(22, 163, 74, 0.08) !important;
+  border-color: rgba(22, 163, 74, 0.2) !important;
+}
+
+.dashboard-page .top-saas-actions .header-wa-icon-btn:hover {
+  background: rgba(22, 163, 74, 0.16) !important;
+  color: #15803d !important;
+}
+
+.dashboard-page .top-saas-actions .header-wa-icon-btn:not(.is-connected) {
+  color: #64748b !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+.dashboard-page .top-saas-actions .header-wa-icon-btn:not(.is-connected):hover {
+  background: #f3f1ff !important;
+  color: #5b4cf5 !important;
+}
+
+.header-wa-dot.is-online {
+  background: #10b981;
+}
+
+.header-wa-dot.is-offline {
+  background: #f59e0b;
+}
+
+[data-theme="dark"] .dashboard-page .top-saas-actions .header-wa-icon-btn.is-connected {
+  color: #4ade80 !important;
+  background: rgba(34, 197, 94, 0.14) !important;
+  border-color: rgba(34, 197, 94, 0.28) !important;
+}
+
+[data-theme="dark"] .dashboard-page .top-saas-actions .header-wa-icon-btn:not(.is-connected) {
+  color: #cbd5e1 !important;
+}
+
+/* 5. Settings Word & Field Spacing (Fallback Channel, Business Name, Save Buttons, Toggles) */
+.dashboard-page .settings-card > h3 {
+  margin: 4px 0 10px !important;
+}
+
+.dashboard-page .settings-card > p {
+  margin: 0 0 18px !important;
+  line-height: 1.55 !important;
+}
+
+.dashboard-page .settings-card label:not(.toggle-row) {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  margin-bottom: 16px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: #374151;
+}
+
+.dashboard-page .settings-card label:not(.toggle-row) input:not([type="checkbox"]):not([type="file"]),
+.dashboard-page .settings-card label:not(.toggle-row) select,
+.dashboard-page .settings-card label:not(.toggle-row) textarea {
+  margin-top: 0 !important;
+}
+
+.dashboard-page .automation-subfields {
+  margin-top: 12px !important;
+  padding-top: 14px !important;
+}
+
+.dashboard-page .automation-subfields label {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  margin-bottom: 0 !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+}
+
+.dashboard-page .automation-subfields select.macos-input {
+  max-width: 320px;
+}
+
+.dashboard-page .business-name-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dashboard-page .business-name-field .macos-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dashboard-page .settings-card .primary-button,
+.dashboard-page .library-header-row .primary-button,
+.dashboard-page .billing-save-btn,
+.dashboard-page .team-invite-submit {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  white-space: nowrap;
+}
+
+.dashboard-page .toggle-row {
+  gap: 18px !important;
+  padding: 15px 0 !important;
+}
+
+.dashboard-page .toggle-row small {
+  margin-top: 5px !important;
+  line-height: 1.45 !important;
+}
+
+.dashboard-page .settings-security-head {
+  margin-bottom: 2px;
+}
+
+/* 6. Redesigned Settings > Team & Security (TeamManagementCard + BillingGstinCard) */
+.settings-team-stack {
+  display: grid;
+  gap: 18px;
+}
+
+.team-management-card,
+.billing-gstin-card {
+  padding: 24px 26px !important;
+}
+
+.team-card-header-row,
+.billing-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.team-card-header-row h3,
+.billing-card-head h3 {
+  margin: 4px 0 6px !important;
+  font-size: 18px !important;
+}
+
+.team-card-header-row p,
+.billing-card-head p {
+  margin: 0 !important;
+  max-width: 680px;
+  font-size: 13px !important;
+  line-height: 1.55 !important;
+  color: #64748b;
+}
+
+.team-seat-summary-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.team-invite-form.team-invite-grid {
+  display: grid !important;
+  grid-template-columns: minmax(210px, 1.4fr) minmax(160px, 1fr) minmax(135px, 0.8fr) auto !important;
+  gap: 12px !important;
+  align-items: end !important;
+  padding: 16px;
+  border-radius: 12px;
+  background: #f8f8fc;
+  border: 1px solid #ececf3;
+  margin-top: 0 !important;
+  margin-bottom: 16px;
+}
+
+.dashboard-page .settings-card label.team-invite-field {
+  margin-bottom: 0 !important;
+  gap: 6px !important;
+}
+
+.team-invite-field span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.team-invite-submit {
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 18px !important;
+  border-radius: 10px !important;
+}
+
+.team-empty-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px dashed #d5dae6;
+  background: #fafafe;
+  color: #64748b;
+}
+
+.team-empty-box strong {
+  display: block;
+  font-size: 13.5px;
+  color: #111827;
+}
+
+.team-empty-box small {
+  font-size: 12px;
+}
+
+.team-member-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 0 !important;
+}
+
+.team-member-row {
+  padding: 13px 16px !important;
+  border-radius: 12px !important;
+  background: #f8f8fc !important;
+  border: 1px solid #ececf3 !important;
+}
+
+.team-member-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.team-member-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #e9e5ff;
+  color: #4f40e8;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.team-member-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.team-role-pill {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #eef2ff;
+  color: #4f40e8;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.team-member-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.team-action-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  padding: 6px 11px !important;
+  border-radius: 8px !important;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.billing-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+
+.billing-form-grid .billing-address-wide {
+  grid-column: 1 / -1;
+}
+
+.billing-save-row {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 4px;
+}
+
+.billing-save-btn {
+  min-height: 40px !important;
+  height: 40px !important;
+  padding: 0 18px !important;
+  border-radius: 10px !important;
+}
+
+@media (max-width: 900px) {
+  .team-invite-form.team-invite-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .billing-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+[data-theme="dark"] .team-invite-form.team-invite-grid,
+[data-theme="dark"] .team-member-row,
+[data-theme="dark"] .team-empty-box {
+  background: #1b1e2e !important;
+  border-color: rgba(226, 232, 255, 0.14) !important;
+}
+
+[data-theme="dark"] .team-empty-box strong,
+[data-theme="dark"] .team-card-header-row h3,
+[data-theme="dark"] .billing-card-head h3 {
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .team-invite-field span,
+[data-theme="dark"] .team-card-header-row p,
+[data-theme="dark"] .billing-card-head p,
+[data-theme="dark"] .team-empty-box small {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .team-action-btn {
+  background: #151724 !important;
+  border-color: rgba(226, 232, 255, 0.18) !important;
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] .team-role-pill,
+[data-theme="dark"] .team-member-avatar {
+  background: rgba(124, 110, 255, 0.2) !important;
+  color: #c4b5fd !important;
+}

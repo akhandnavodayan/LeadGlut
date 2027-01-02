@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Check, X } from "lucide-react";
 import { BrandMark } from "../../../components/BrandGlyphs";
 import { adminServices } from "../../../lib/firebase-admin";
 import { getLeadAuditByToken } from "../../../lib/lead-audit";
@@ -91,8 +92,9 @@ export default async function PublicLeadAuditPage({
                   gap: 12,
                 }}
               >
-                <span style={{ fontWeight: 600, fontSize: 14 }}>
-                  {item.passed ? "✓" : "✕"} {item.label}
+                <span style={{ fontWeight: 600, fontSize: 14, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  {item.passed ? <Check size={14} aria-hidden="true" /> : <X size={14} aria-hidden="true" />}
+                  <span>{item.label}</span>
                 </span>
                 <span style={{ fontSize: 13, color: item.passed ? "#4f40e8" : "#b45309", fontWeight: 600 }}>
                   {item.detail}

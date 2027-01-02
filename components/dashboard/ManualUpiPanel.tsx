@@ -563,13 +563,19 @@ export function ManualUpiRequestsHistoryCard({
                   <code>UTR {req.utr}</code>
                   <span className={`manual-upi-status-pill ${req.status}`}>
                     {req.status === "approved"
-                      ? "Approved · Credited ✓"
+                      ? (
+                        <span className="inline-icon-text">
+                          <Check size={12} aria-hidden="true" /> Approved · Credited
+                        </span>
+                      )
                       : req.status === "rejected"
                         ? "Rejected"
                         : "Pending Review"}
                   </span>
                   {req.firstRechargeBonusGranted && (
-                    <span className="manual-upi-bonus-pill">+₹10 Bonus ✓</span>
+                    <span className="manual-upi-bonus-pill">
+                      <Check size={11} aria-hidden="true" /> +₹10 Bonus
+                    </span>
                   )}
                 </div>
                 <small>

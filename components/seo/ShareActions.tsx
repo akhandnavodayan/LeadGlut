@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Check } from "lucide-react";
 
 export function ShareActions({
   url,
@@ -57,7 +58,13 @@ export function ShareActions({
         X
       </a>
       <button type="button" className="share-pill-btn" onClick={() => void handleCopy()}>
-        {copied ? "Link copied ✓" : "Copy link"}
+        {copied ? (
+          <span className="inline-icon-text">
+            <Check size={13} aria-hidden="true" /> Link copied
+          </span>
+        ) : (
+          "Copy link"
+        )}
       </button>
     </div>
   );
