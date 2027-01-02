@@ -315,7 +315,8 @@ export function ReferralWalletCard({
     typeof window !== "undefined" && window.location?.origin
       ? window.location.origin
       : (process.env.NEXT_PUBLIC_SITE_URL || "https://leadglut.in").replace(/\/+$/, "");
-  const shareUrl = `${shareOrigin}/?ref=${encodeURIComponent(referral.myCode)}`;
+  const shareUrl = `${shareOrigin}/r/${encodeURIComponent(referral.myCode)}`;
+  const inviteQueryUrl = `${shareOrigin}/?ref=${encodeURIComponent(referral.myCode)}`;
   const waShareUrl = buildGrowthShareUrl(shareOrigin, referral.myCode, "whatsapp");
   const xShareUrl = buildGrowthShareUrl(shareOrigin, referral.myCode, "x");
 
@@ -331,7 +332,7 @@ export function ReferralWalletCard({
             <RollingNumber value={referral.invitedCount} />
           </strong>
           <span className="stat-meta kpi-delta-row">
-            <span>Friends signed up via link</span>
+            <span className="kpi-delta-text is-up">↑ {referral.invitedCount} this month</span>
           </span>
         </article>
         <article className="stat-card macos-card kpi-saas-card">
@@ -343,7 +344,7 @@ export function ReferralWalletCard({
             <RollingNumber value={referral.creditedCount} />
           </strong>
           <span className="stat-meta kpi-delta-row">
-            <span className="kpi-delta-text is-indigo">₹100+ top-up verified</span>
+            <span className="kpi-delta-text is-up">↑ ₹100+ verified</span>
           </span>
         </article>
         <article className="stat-card macos-card kpi-saas-card">
@@ -360,109 +361,109 @@ export function ReferralWalletCard({
         </article>
       </div>
 
-      <div className="wallet-card macos-card referral-card">
-        <div className="referral-card-left">
-          <div className="referral-title-row">
-            <span className="phone-card-icon" aria-hidden="true">
-              <Gift size={16} />
-            </span>
-            <div>
-              <div className="referral-heading-line">
-                <h3>Your Unique Referral Link</h3>
-                <span className="referral-earned-chip">
-                  Earned ₹{referral.totalEarnedRupees} · {referral.creditedCount}/{referral.invitedCount} joined
-                </span>
-              </div>
-              <p>
-                Share your invite link — both you and your friend receive ₹{referral.rewardRupees} bonus
-                credit once they complete their first ₹100+ wallet recharge.
-              </p>
-            </div>
-          </div>
-          <div className="referral-code-row">
-            <code>{referral.myCode}</code>
-            <span className="referral-share-url-preview" title={shareUrl}>{shareUrl}</span>
+      <div className="wallet-card macos-card referral-card referral-link-card-v2">
+        <div className="referral-link-v2-head">
+          <h3>Your Unique Referral Link</h3>
+          <p>
+            Share this link with your network to earn rewards on their first ₹100+ wallet recharge.
+          </p>
+        </div>
+
+        <div className="referral-share-bar">
+          <div className="referral-link-box">
+            <span title={inviteQueryUrl}>{shareUrl}</span>
             <button
               type="button"
-              className="primary-button macos-control referral-copy-main-btn"
-              onClick={() => void onCopyCode(shareUrl, "Referral link")}
+              className="referral-inline-copy-btn"
+              aria-label="Copy referral link"
+              onClick={() => void onCopyCode(inviteQueryUrl, "Referral link")}
             >
-              <Copy size={13} /> Copy Link
+              <Copy size={14} />
             </button>
-            <button
-              type="button"
-              className="referral-pill-btn macos-control"
-              onClick={() => void onCopyCode(referral.myCode, "Referral code")}
-            >
-              Copy Code
-            </button>
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(`Find verified Indian local business leads from ₹1/lead + automate WhatsApp & CRM on LeadGlut. Sign up & get ₹${referral.rewardRupees} referral credit: ${waShareUrl}`)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="referral-pill-btn macos-control"
-            >
-              WhatsApp ↗
-            </a>
-            <a
-              href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Using LeadGlut to discover Google Maps business leads in India at ₹1/lead + automate WhatsApp outreach. Join via my invite for ₹${referral.rewardRupees} credit:`)}&url=${encodeURIComponent(xShareUrl)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="referral-pill-btn macos-control"
-            >
-              Share X ↗
-            </a>
           </div>
-          <div className="referral-steps-strip" aria-label="How referrals work">
-            <span><strong>1.</strong> Share your link or code</span>
-            <span><strong>2.</strong> Friend tops up ₹100+</span>
-            <span><strong>3.</strong> Both receive ₹{referral.rewardRupees} credit</span>
+          <button
+            type="button"
+            className="primary-button macos-control referral-copy-main-btn"
+            onClick={() => void onCopyCode(inviteQueryUrl, "Referral link")}
+          >
+            Copy Link
+          </button>
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(`Find verified Indian local business leads from ₹1/lead + automate WhatsApp & CRM on LeadGlut. Sign up & get ₹${referral.rewardRupees} referral credit: ${waShareUrl}`)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="referral-pill-btn macos-control"
+          >
+            Share on WhatsApp
+          </a>
+          <a
+            href={`mailto:?subject=${encodeURIComponent("Try LeadGlut for B2B leads")}&body=${encodeURIComponent(`Join LeadGlut using my referral link and earn ₹${referral.rewardRupees} bonus after your first ₹100+ recharge: ${inviteQueryUrl}`)}`}
+            className="referral-pill-btn macos-control"
+          >
+            Share via Email
+          </a>
+          <a
+            href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Using LeadGlut to discover Google Maps business leads in India at ₹1/lead + automate WhatsApp outreach. Join via my invite for ₹${referral.rewardRupees} credit:`)}&url=${encodeURIComponent(xShareUrl)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="referral-pill-btn macos-control"
+          >
+            Twitter / X
+          </a>
+        </div>
+
+        <div className="referral-steps-row-v2" aria-label="How referrals work">
+          <div className="referral-step-pill">
+            <UserPlus size={14} /> <span>1. Send Invite</span>
+          </div>
+          <span className="referral-step-arrow" aria-hidden="true">→</span>
+          <div className="referral-step-pill">
+            <Receipt size={14} /> <span>2. Friend tops up ₹100+</span>
+          </div>
+          <span className="referral-step-arrow" aria-hidden="true">→</span>
+          <div className="referral-step-pill">
+            <UsersIconStep /> <span>3. Both get ₹{referral.rewardRupees}</span>
           </div>
         </div>
 
-        <div className="referral-card-right">
-          {referral.referredByCode ? (
-            <div className="referral-applied-pill">
-              Referral linked: <strong>{referral.referredByCode}</strong>
-            </div>
-          ) : (
-            <form
-              className="referral-apply-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!friendCode.trim()) return;
-                void onApplyCode(friendCode.trim()).then(() => setFriendCode(""));
-              }}
+        {referral.referredByCode ? (
+          <div className="referral-applied-pill">
+            Referral linked: <strong>{referral.referredByCode}</strong> · Code: <code>{referral.myCode}</code>
+          </div>
+        ) : (
+          <form
+            className="referral-apply-inline"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!friendCode.trim()) return;
+              void onApplyCode(friendCode.trim()).then(() => setFriendCode(""));
+            }}
+          >
+            <label htmlFor="friend-referral-input">Have a friend&apos;s code?</label>
+            <input
+              id="friend-referral-input"
+              className="macos-input"
+              placeholder="Enter code (e.g. LGXXXXXX)"
+              value={friendCode}
+              onChange={(e) => setFriendCode(e.target.value.toUpperCase())}
+            />
+            <button
+              type="submit"
+              className="referral-pill-btn macos-control"
+              disabled={applying || !friendCode.trim()}
             >
-              <label htmlFor="friend-referral-input">Have a friend&apos;s referral code?</label>
-              <div className="referral-apply-controls">
-                <input
-                  id="friend-referral-input"
-                  className="macos-input"
-                  placeholder="Enter code (e.g. LGXXXXXX)"
-                  value={friendCode}
-                  onChange={(e) => setFriendCode(e.target.value.toUpperCase())}
-                />
-                <button
-                  type="submit"
-                  className="referral-apply-btn macos-control"
-                  disabled={applying || !friendCode.trim()}
-                >
-                  {applying ? "Checking…" : "Apply"}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
+              {applying ? "Checking…" : "Apply"}
+            </button>
+          </form>
+        )}
       </div>
 
       <div className="wallet-card macos-card referral-history-card">
         <div className="referral-history-head">
           <div>
             <h3>Referral History</h3>
-            <small>Rewards credit automatically after a qualified ₹100+ first recharge</small>
+            <small>Track your invited friends and reward status</small>
           </div>
-          <span className="audit-pill">{referral.referrals.length} invite{referral.referrals.length === 1 ? "" : "s"}</span>
         </div>
         {referral.referrals.length === 0 ? (
           <p className="history-empty">No referral signups yet — share your invite link above to earn ₹{referral.rewardRupees} per friend.</p>
@@ -472,22 +473,20 @@ export function ReferralWalletCard({
               <thead>
                 <tr>
                   <th>Invited Account</th>
-                  <th>Date</th>
+                  <th>Joined Date</th>
                   <th>Status</th>
-                  <th>Bonus</th>
                 </tr>
               </thead>
               <tbody>
                 {referral.referrals.map((row) => (
                   <tr key={row.id}>
-                    <td>{row.maskedEmail}</td>
-                    <td>{new Date(row.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</td>
+                    <td><strong>{row.maskedEmail}</strong></td>
+                    <td>Joined {new Date(row.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</td>
                     <td>
                       <span className={`referral-status-pill ${row.status === "credited" ? "is-credited" : "is-pending"}`}>
-                        {row.status === "credited" ? "Credited" : row.status}
+                        {row.status === "credited" ? `✓ Credited ₹${row.rewardRupees}` : "Pending Top-up"}
                       </span>
                     </td>
-                    <td>₹{row.rewardRupees}</td>
                   </tr>
                 ))}
               </tbody>
@@ -497,6 +496,10 @@ export function ReferralWalletCard({
       </div>
     </div>
   );
+}
+
+function UsersIconStep() {
+  return <UserPlus size={14} />;
 }
 
 type PlanViewItem = {
@@ -544,6 +547,7 @@ export function WorkspacePlansCard({
   const [removeBranding, setRemoveBranding] = useState(false);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [billingMode, setBillingMode] = useState<"autopay" | "one_time">("autopay");
+  const [billingInterval, setBillingInterval] = useState<"monthly" | "yearly">("monthly");
   const [autopayEnabled, setAutopayEnabled] = useState(false);
   const [autopayStatus, setAutopayStatus] = useState<string | null>(null);
   const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
@@ -766,48 +770,41 @@ export function WorkspacePlansCard({
   };
 
   return (
-    <div className="wallet-card macos-card workspace-plans-card">
-      <div className="plans-header-row">
-        <div className="plans-header-copy">
-          <div className="plans-kicker-line">
-            <span className="panel-kicker">Monthly Growth Plans &amp; Balance Guard</span>
-            <span className={removeBranding ? "plan-whitelabel-pill active" : "plan-whitelabel-pill"}>
-              {removeBranding
-                ? "White-Label WhatsApp ✓ · No 'Powered by LeadGlut' footer"
-                : "Any Growth Plan removes 'Powered by LeadGlut' WhatsApp footer"}
-            </span>
-          </div>
-          <h3>Workspace Plans ({activePlanId.toUpperCase()})</h3>
-          <p>
-            Unlock bonus wallet credits, remove the &ldquo;Powered by LeadGlut&rdquo; WhatsApp footer, and add extra seats &amp; webhooks.
+    <div className="subscription-plans-wrap workspace-plans-card">
+      <div className="subscription-page-head">
+        <div>
+          <h1>Subscription &amp; Plans</h1>
+          <p className="eyebrow dashboard-header-subtitle">
+            Choose the plan that fits your agency growth.
             {expiresAt ? ` Active until ${new Date(expiresAt).toLocaleDateString("en-IN")}.` : ""}
           </p>
         </div>
-        <div className="plans-alert-control">
-          <label htmlFor="low-balance-threshold-input">
-            Low-balance alert at ₹
-            <input
-              id="low-balance-threshold-input"
-              className="macos-input"
-              type="number"
-              min={0}
-              max={5000}
-              value={alertRupees}
-              onChange={(e) => setAlertRupees(e.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className="text-button macos-control plans-alert-save-btn"
-            disabled={busyId !== null}
-            onClick={() => void saveAlertThreshold()}
-          >
-            {busyId === "alert" ? "Saving…" : "Save Alert"}
-          </button>
+        <div className="subscription-interval-bar">
+          <div className="subscription-interval-pill" role="tablist" aria-label="Billing interval">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={billingInterval === "monthly"}
+              className={billingInterval === "monthly" ? "active" : ""}
+              onClick={() => setBillingInterval("monthly")}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={billingInterval === "yearly"}
+              className={billingInterval === "yearly" ? "active" : ""}
+              onClick={() => setBillingInterval("yearly")}
+            >
+              Yearly - Save 20%
+            </button>
+          </div>
         </div>
       </div>
+
       {!manualUpiEnabled && (
-        <div className="plans-mode-bar">
+        <div className="plans-mode-bar macos-card">
           <div className="plans-mode-toggle" role="group" aria-label="Subscription billing mode">
             <button
               type="button"
@@ -839,6 +836,7 @@ export function WorkspacePlansCard({
           </span>
         </div>
       )}
+
       {(autopayEnabled || autopayStatus === "cancel_scheduled" || autopayStatus === "halted" || autopayStatus === "pending") && (
         <div className="plans-autopay-banner">
           <div>
@@ -871,6 +869,7 @@ export function WorkspacePlansCard({
           )}
         </div>
       )}
+
       {planError && (
         <div className="auth-error" role="alert" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
           <span>{planError}</span>
@@ -889,58 +888,72 @@ export function WorkspacePlansCard({
           )}
         </div>
       )}
-      {manualUpiEnabled && (
-        <div className="plans-autopay-banner" role="status">
-          <div>
-            <strong>Autopay is temporarily paused</strong>
-            <small>
-              Autopay is temporarily paused — recharge your wallet via PhonePe/UPI to continue.
-            </small>
-          </div>
-          {onJumpToManualUpi && (
-            <button
-              type="button"
-              className="primary-button macos-control"
-              onClick={onJumpToManualUpi}
-            >
-              Recharge via UPI →
-            </button>
-          )}
-        </div>
-      )}
+
       {plans.length > 0 && (
         <MomentumCardDeck className="plans-tier-grid" ariaLabel="Monthly growth plans">
-          {plans.map((plan) => {
+          {plans.slice(0, 3).map((plan, idx) => {
             const isCurrent = activePlanId === plan.id;
-            const isFeatured = /popular/i.test(plan.badge || "") || plan.id === "growth";
+            const isFeatured = /popular/i.test(plan.badge || "") || plan.id === "starter" || plan.id === "growth" || idx === 1;
+            const isTopTier = idx === 2 || plan.id === "scale" || plan.id === "agency";
             const canSwitchToAutopay = isCurrent && billingMode === "autopay" && !autopayEnabled && plan.priceInr > 0;
             return (
               <div
                 key={plan.id}
-                className={`plan-tier-card${isCurrent ? " active" : ""}${isFeatured ? " is-featured" : ""}`}
+                className={`plan-tier-card macos-card${isCurrent ? " active" : ""}${isFeatured ? " is-featured" : ""}`}
               >
                 <div className="plan-tier-head">
-                  <strong>{plan.name}</strong>
-                  <span className={isCurrent ? "audit-pill plan-active-badge" : "audit-pill"}>
-                    {isCurrent ? (autopayEnabled ? "Active · Autopay" : "Active") : plan.badge}
-                  </span>
+                  <div>
+                    <strong>{plan.name}</strong>
+                    <span className="plan-tier-sub">
+                      {isCurrent
+                        ? "Current Plan"
+                        : isFeatured
+                          ? "For active agencies & outreach teams"
+                          : isTopTier
+                            ? "For high-volume agencies & enterprises"
+                            : "Perfect for getting started."}
+                    </span>
+                  </div>
+                  {(isCurrent || isFeatured) && (
+                    <span className={isFeatured ? "plan-popular-pill" : "plan-current-pill"}>
+                      {isCurrent ? "Current Plan" : "Popular"}
+                    </span>
+                  )}
                 </div>
                 <div className="plan-tier-price">
-                  {plan.priceInr === 0 ? "Free" : <RollingNumber prefix="₹" value={plan.priceInr} />}
-                  {plan.priceInr > 0 && <small>/month</small>}
+                  {plan.priceInr === 0 ? (
+                    <>₹0 <small>/ mo</small></>
+                  ) : (
+                    <>
+                      <RollingNumber prefix="₹" value={plan.priceInr} />
+                      <small>/ mo{billingInterval === "yearly" ? " · 20% off billed yearly" : ""}</small>
+                    </>
+                  )}
                 </div>
+                <p className="plan-tier-desc">
+                  {plan.priceInr === 0
+                    ? "Pay per lead unlocked. Perfect for getting started."
+                    : isFeatured
+                      ? "Scale your outbound pipeline with bonus credits & white-label outreach."
+                      : "Maximum pipeline volume and dedicated team features."}
+                </p>
+                <div className="plan-tier-divider" />
                 <ul className="plan-tier-features">
                   {plan.features.map((f, i) => (
-                    <li key={i}>{f}</li>
+                    <li key={i}>
+                      <Check size={14} strokeWidth={2.3} className="plan-check-icon" aria-hidden="true" />
+                      <span>{f}</span>
+                    </li>
                   ))}
                 </ul>
-                {(!manualUpiEnabled || isCurrent || plan.priceInr === 0) && (
                 <button
                   type="button"
                   className={
                     isCurrent && !canSwitchToAutopay
-                      ? "text-button macos-control plan-tier-cta"
-                      : "primary-button macos-control plan-tier-cta"
+                      ? "plan-tier-cta is-muted macos-control"
+                      : isFeatured
+                        ? "primary-button macos-control plan-tier-cta"
+                        : "plan-tier-cta is-outline macos-control"
                   }
                   disabled={
                     busyId !== null ||
@@ -949,13 +962,13 @@ export function WorkspacePlansCard({
                   onClick={() => void handlePlanSelect(plan)}
                 >
                   {isCurrent && (!canSwitchToAutopay || manualUpiEnabled) ? (
-                    <>
-                      <Check size={14} /> {autopayEnabled ? "Active · Autopay" : "Current Plan"}
-                    </>
+                    "Current Plan"
                   ) : busyId === plan.id ? (
                     "Preparing…"
                   ) : plan.priceInr === 0 ? (
                     "Switch to PayG"
+                  ) : manualUpiEnabled ? (
+                    isFeatured ? `Activate ${plan.name}` : `Get ${plan.name}`
                   ) : canSwitchToAutopay ? (
                     <>
                       <Repeat size={14} /> Enable Autopay
@@ -966,15 +979,66 @@ export function WorkspacePlansCard({
                     </>
                   ) : (
                     <>
-                      <Sparkles size={14} /> Activate Plan
+                      <Sparkles size={14} /> Activate {plan.name}
                     </>
                   )}
                 </button>
-                )}
               </div>
             );
           })}
         </MomentumCardDeck>
+      )}
+
+      {manualUpiEnabled ? (
+        <div className="subscription-manual-upi-strip macos-card" role="status">
+          <div className="subscription-strip-copy">
+            <span className="subscription-bulb" aria-hidden="true">💡</span>
+            <span>
+              <strong>Manual UPI Recharge Active</strong> • Autopay is temporarily paused — recharge your wallet via PhonePe/UPI to continue.
+            </span>
+          </div>
+          {onJumpToManualUpi && (
+            <button
+              type="button"
+              className="subscription-wallet-link"
+              onClick={onJumpToManualUpi}
+            >
+              Go to Wallet →
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="subscription-manual-upi-strip macos-card">
+          <div className="subscription-strip-copy">
+            <span className={removeBranding ? "plan-whitelabel-pill active" : "plan-whitelabel-pill"}>
+              {removeBranding
+                ? "White-Label WhatsApp ✓ · No 'Powered by LeadGlut' footer"
+                : "Growth plans remove 'Powered by LeadGlut' WhatsApp footer"}
+            </span>
+          </div>
+          <div className="plans-alert-control">
+            <label htmlFor="low-balance-threshold-input">
+              Low-balance alert ₹
+              <input
+                id="low-balance-threshold-input"
+                className="macos-input"
+                type="number"
+                min={0}
+                max={5000}
+                value={alertRupees}
+                onChange={(e) => setAlertRupees(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="text-button macos-control plans-alert-save-btn"
+              disabled={busyId !== null}
+              onClick={() => void saveAlertThreshold()}
+            >
+              {busyId === "alert" ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

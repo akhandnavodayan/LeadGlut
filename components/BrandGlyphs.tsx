@@ -121,6 +121,40 @@ export function BrandMark({ size = 28, className }: CustomIconProps) {
   );
 }
 
+export function SidebarLogo() {
+  return (
+    <div className="logo sidebar-brand-logo" aria-label="LeadGlut home">
+      <svg
+        className="sidebar-brand-cube"
+        width={28}
+        height={28}
+        viewBox="0 0 32 32"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M16 2.5L27.5 9.2v13.6L16 29.5L4.5 22.8V9.2L16 2.5z"
+          fill="#6d5dfc"
+        />
+        <path
+          d="M16 2.5L27.5 9.2L16 15.8L4.5 9.2L16 2.5z"
+          fill="#8b7dff"
+        />
+        <path
+          d="M16 15.8L27.5 9.2v13.6L16 29.5V15.8z"
+          fill="#5b4cf5"
+        />
+        <path
+          d="M11 11.4l5 2.9 5-2.9v5.8l-5 2.9-5-2.9v-5.8z"
+          fill="#ffffff"
+          fillOpacity="0.92"
+        />
+      </svg>
+      <span>LeadGlut</span>
+    </div>
+  );
+}
+
 export function Logo() {
   return (
     <div className="logo" aria-label="LeadGlut home">

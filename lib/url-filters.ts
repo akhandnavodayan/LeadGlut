@@ -12,6 +12,8 @@ const VALID_TABS = new Set([
   "Saved leads",
   "Outreach",
   "Wallet",
+  "Refer & Earn",
+  "Subscription",
   "Settings",
 ]);
 
@@ -23,6 +25,7 @@ const VALID_SAVED_FILTERS = new Set([
   "ig_active",
   "replied",
   "followup",
+  "won",
   "no_website",
 ]);
 

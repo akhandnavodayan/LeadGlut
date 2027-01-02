@@ -6,27 +6,32 @@ import Script from "next/script";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
-  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  BookmarkCheck,
+  BadgeCheck,
+  Bell,
+  Bookmark,
   Calendar,
   Check,
-  Compass,
   Copy,
   CreditCard,
   Crown,
   Download,
   FileText,
   Globe,
+  HelpCircle,
   Home,
+  IndianRupee,
+  Lock,
   Mail,
+  MapPin,
   MessageCircle,
   MessageSquare,
   MoreHorizontal,
   Phone,
   Search as SearchIcon,
   Settings as SettingsCog,
+  ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -42,7 +47,6 @@ import type { PitchTone } from "../lib/pitch-personalizer";
 import { SEARCH_DEBOUNCE_MS, createDebouncedAbortSearch } from "../lib/debounced-search";
 import { compressImageToWebp } from "../lib/image-compression";
 import {
-  CRM_STAGES,
   auditLeadWebsite,
   buildTelHref,
   isFollowUpDue,
@@ -131,10 +135,9 @@ import {
   SKELETON_HANDOFF_DELAY_MS,
   WORKSPACE_SECTION_ORDER,
   computeDirectionalSlide,
-  resolveCardStaggerDelay,
 } from "../lib/motion-feel";
 import { PasswordInput } from "../components/PasswordInput";
-import { ThemeModeSelector, ThemeToggleButton } from "../components/ThemeToggle";
+import { ThemeModeSelector } from "../components/ThemeToggle";
 import { getLastErrorToastAt, pushAppToast } from "../components/ToastViewport";
 import { InlineRetryAlert } from "../components/InlineRetryAlert";
 import { SectionErrorBoundary } from "../components/SectionErrorBoundary";
@@ -160,14 +163,11 @@ import { scheduleIdleTask } from "../lib/idle-tasks";
 import {
   ContactGlyph,
   InstagramGlyph,
-  Logo,
-  NotificationGlyph,
+  SidebarLogo,
   ProfileGlyph,
   SearchGlyph,
   SettingsGlyph,
-  WalletGlyph,
   WhatsAppGlyph,
-  getTimeGreeting,
 } from "../components/BrandGlyphs";
 import { registerPushNotifications } from "../lib/push-notifications";
 import { sendEmailVerificationOtp } from "../lib/custom-auth-email";
@@ -233,10 +233,6 @@ const ManualUpiRechargeCard = dynamic(
   () => import("../components/dashboard/ManualUpiPanel").then((m) => m.ManualUpiRechargeCard),
   { ssr: false },
 );
-const ManualUpiRequestsHistoryCard = dynamic(
-  () => import("../components/dashboard/ManualUpiPanel").then((m) => m.ManualUpiRequestsHistoryCard),
-  { ssr: false },
-);
 import type { ManualUpiConfigView } from "../components/dashboard/ManualUpiPanel";
 import type { ManualUpiRequestDto } from "../lib/manual-upi-store";
 import { startUploadWithProgress } from "../lib/upload-with-progress";
@@ -258,7 +254,6 @@ import {
 } from "../lib/safe-fetch";
 import { safeHttpUrl } from "../lib/html-escape";
 import {
-  buildGrowthShareUrl,
   clearPendingReferralCode,
   readPendingReferralCode,
   readStoredGrowthAttribution,
@@ -550,12 +545,68 @@ declare global {
   }
 }
 
-const navItems = [
-  { label: "Overview", icon: Home },
-  { label: "Find leads", icon: Compass },
-  { label: "Saved leads", icon: BookmarkCheck },
-  { label: "Wallet", icon: CreditCard },
+const navItems: Array<{ label: string; title: string; icon: typeof Home }> = [
+  { label: "Overview", title: "Overview", icon: Home },
+  { label: "Find leads", title: "Find Leads", icon: SearchIcon },
+  { label: "Saved leads", title: "Saved Leads", icon: Bookmark },
+  { label: "Wallet", title: "Wallet", icon: WalletIcon },
+  { label: "Refer & Earn", title: "Refer & Earn", icon: Users },
+  { label: "Subscription", title: "Subscription", icon: CreditCard },
 ];
+
+function formatRelativeLeadTime(lead: {
+  repliedAt?: unknown;
+  contactedAt?: unknown;
+  smsSentAt?: unknown;
+  emailedAt?: unknown;
+  instagramFollowedAt?: unknown;
+  updatedAt?: unknown;
+  createdAt?: unknown;
+}) {
+  const candidates = [
+    lead.repliedAt,
+    lead.contactedAt,
+    lead.smsSentAt,
+    lead.emailedAt,
+    lead.instagramFollowedAt,
+    lead.updatedAt,
+    lead.createdAt,
+  ];
+  let latestMs: number | null = null;
+  for (const raw of candidates) {
+    if (!raw) continue;
+    let ms: number | null = null;
+    if (typeof raw === "number" && Number.isFinite(raw)) {
+      ms = raw < 1e12 ? raw * 1000 : raw;
+    } else if (typeof raw === "string") {
+      const parsed = Date.parse(raw);
+      ms = Number.isFinite(parsed) ? parsed : null;
+    } else if (typeof raw === "object") {
+      const rec = raw as { seconds?: number; _seconds?: number; toDate?: () => Date };
+      if (typeof rec.toDate === "function") {
+        try {
+          ms = rec.toDate().getTime();
+        } catch {
+          ms = null;
+        }
+      } else {
+        const secs = typeof rec.seconds === "number" ? rec.seconds : rec._seconds;
+        if (typeof secs === "number" && Number.isFinite(secs)) ms = secs * 1000;
+      }
+    }
+    if (ms !== null && (latestMs === null || ms > latestMs)) latestMs = ms;
+  }
+  if (latestMs === null) return "Recently added";
+  const diffSec = Math.max(0, Math.floor((Date.now() - latestMs) / 1000));
+  if (diffSec < 60) return "Just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return String(diffMin) + "m ago";
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return String(diffHr) + (diffHr === 1 ? " hour ago" : " hours ago");
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays < 30) return String(diffDays) + (diffDays === 1 ? " day ago" : " days ago");
+  return new Date(latestMs).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
 
 type WalletHistoryItem = {
   id?: string;
@@ -691,7 +742,6 @@ export default function DashboardClient({
     [],
   );
   const [featureFlags, setFeatureFlags] = useState<FeatureFlagsMap>(DEFAULT_FEATURE_FLAGS);
-  const [leadCount, setLeadCount] = useState(25);
   const [balance, setBalance] = useState(0);
   const [walletReady, setWalletReady] = useState(false);
   const [firstRechargeBonusClaimed, setFirstRechargeBonusClaimed] = useState(false);
@@ -741,7 +791,6 @@ export default function DashboardClient({
   const [phonePopupLoginOtpSentTo, setPhonePopupLoginOtpSentTo] = useState("");
   const [phonePopupLoginCooldown, setPhonePopupLoginCooldown] = useState(0);
   const [phonePopupLoginChallengePhone, setPhonePopupLoginChallengePhone] = useState("");
-  const [generated, setGenerated] = useState(false);
   const [userName, setUserName] = useState(initialUserName || "there");
   const [profileNameInput, setProfileNameInput] = useState(initialUserName || "there");
   const [profileEmail, setProfileEmail] = useState(auth.currentUser?.email || "");
@@ -776,9 +825,17 @@ export default function DashboardClient({
   });
   const [manualUpiRequests, setManualUpiRequests] = useState<ManualUpiRequestDto[]>([]);
   const [manualUpiLoading, setManualUpiLoading] = useState(false);
-  const [walletSectionTab, setWalletSectionTab] = useState<
-    "recharge" | "plans" | "referral" | "activity"
-  >("recharge");
+  const [headerNotifOpen, setHeaderNotifOpen] = useState(false);
+  const [headerNotifAnchor, setHeaderNotifAnchor] = useState<HTMLElement | null>(null);
+  const [headerHelpOpen, setHeaderHelpOpen] = useState(false);
+  const [headerHelpAnchor, setHeaderHelpAnchor] = useState<HTMLElement | null>(null);
+  const [headerAccountOpen, setHeaderAccountOpen] = useState(false);
+  const [headerAccountAnchor, setHeaderAccountAnchor] = useState<HTMLElement | null>(null);
+  const [savedMessageMenuLeadId, setSavedMessageMenuLeadId] = useState<string | null>(null);
+  const [savedMessageMenuAnchor, setSavedMessageMenuAnchor] = useState<HTMLElement | null>(null);
+  const [settingsShowSecurityPanel, setSettingsShowSecurityPanel] = useState(false);
+  const [walletPhoneVerifyExpanded, setWalletPhoneVerifyExpanded] = useState(false);
+  const [finderPoolSearchOpen, setFinderPoolSearchOpen] = useState(false);
   const [topUpError, setTopUpError] = useState("");
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [paymentError, setPaymentError] = useState("");
@@ -900,7 +957,7 @@ export default function DashboardClient({
   const [savedLeadSearch, setSavedLeadSearch] = useState("");
   const [debouncedSavedSearch, setDebouncedSavedSearch] = useState("");
   const [savedLeadFilter, setSavedLeadFilter] = useState<
-    "all" | "ready" | "starred" | "whatsapp_sent" | "ig_active" | "replied" | "followup" | "no_website"
+    "all" | "ready" | "starred" | "whatsapp_sent" | "ig_active" | "replied" | "followup" | "won" | "no_website"
   >("all");
   const [savedLeadCategory, setSavedLeadCategory] = useState("all");
   const [savedLeadStageFilter, setSavedLeadStageFilter] = useState("all");
@@ -2514,8 +2571,8 @@ export default function DashboardClient({
     }
     if (
       wsCaps.canViewWallet &&
-      ["Overview", "Wallet", "Find leads"].includes(section) &&
-      (lastWalletSyncRef.current === 0 || section === "Wallet" || (!isQuotaPaused() && now - lastWalletSyncRef.current >= 30_000))
+      ["Overview", "Wallet", "Refer & Earn", "Subscription", "Find leads"].includes(section) &&
+      (lastWalletSyncRef.current === 0 || section === "Wallet" || section === "Subscription" || (!isQuotaPaused() && now - lastWalletSyncRef.current >= 30_000))
     ) {
       if (lastWalletSyncRef.current === 0 || now - lastWalletSyncRef.current >= 15_000) {
         void refreshWallet();
@@ -6909,7 +6966,6 @@ export default function DashboardClient({
       setTopUpError("");
       setPaymentError("");
       setActiveNav("Wallet");
-      setWalletSectionTab("recharge");
       return;
     }
     if (!Number.isInteger(topUpAmount) || topUpAmount < minRechargeInr || topUpAmount > 10000) {
@@ -7147,7 +7203,7 @@ export default function DashboardClient({
       const currentStage = lead.crmStage || (lead.whatsappReplied ? "replied" : (isLeadConnected(lead) || isLeadSmsSent(lead) || isLeadEmailSent(lead) ? "contacted" : "new"));
       if (currentStage !== savedLeadStageFilter) return false;
     }
-    if (savedLeadFilter === "whatsapp_sent") return isLeadConnected(lead);
+    if (savedLeadFilter === "whatsapp_sent") return isLeadConnected(lead) || isLeadSmsSent(lead) || isLeadEmailSent(lead);
     if (savedLeadFilter === "ig_active") {
       return (
         isLeadFollowed(lead) ||
@@ -7167,6 +7223,9 @@ export default function DashboardClient({
     if (savedLeadFilter === "followup") {
       const due = isFollowUpDue(lead.followUpAt);
       return due === "overdue" || due === "today" || lead.crmStage === "followup";
+    }
+    if (savedLeadFilter === "won") {
+      return lead.crmStage === "won";
     }
     if (savedLeadFilter === "no_website") {
       const audit = auditLeadWebsite(lead.website, lead.instagram);
@@ -7416,7 +7475,7 @@ export default function DashboardClient({
       <main id="main-content" tabIndex={-1} className="dashboard-page macos-window">
         <aside className="sidebar macos-sidebar">
           <div className="sidebar-brand-wrap">
-            <Logo />
+            <SidebarLogo />
           </div>
           <nav className="side-nav" aria-label="Dashboard navigation">
               {!workspaceResolved ? (
@@ -7432,7 +7491,7 @@ export default function DashboardClient({
                 <>
                   {navItems
                     .filter(({ label }) => allowedNavTabs.includes(label))
-                    .map(({ label, icon: Icon }) => (
+                    .map(({ label, title, icon: Icon }) => (
                       <button
                         className={
                           activeNav === label
@@ -7453,7 +7512,10 @@ export default function DashboardClient({
                         <span className="nav-icon">
                           <Icon size={17} strokeWidth={1.8} />
                         </span>
-                        <span className="nav-item-label">{label}</span>
+                        <span className="nav-item-label">{title}</span>
+                        {label === "Wallet" && walletReady && (
+                          <span className="nav-wallet-hint">₹{Math.round(balance).toLocaleString("en-IN")}</span>
+                        )}
                       </button>
                     ))}
                   <button
@@ -7485,31 +7547,36 @@ export default function DashboardClient({
                 <div className="sidebar-upgrade-card">
                   <div className="sidebar-upgrade-top">
                     <span className="sidebar-upgrade-icon" aria-hidden="true">
-                      <Crown size={16} strokeWidth={1.9} />
+                      <Crown size={17} strokeWidth={1.9} />
                     </span>
-                    <strong className="sidebar-upgrade-title">
-                      {activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
-                        ? activeWorkspacePlan.planId === "starter"
-                          ? "Starter Growth"
-                          : activeWorkspacePlan.planId === "agency"
-                            ? "Agency Pro"
-                            : activeWorkspacePlan.planId === "scale"
-                              ? "Scale Agency"
-                              : "Active Plan"
-                        : "Upgrade plan"}
-                    </strong>
                   </div>
-                  <p className="sidebar-upgrade-copy">
+                  <strong className="sidebar-upgrade-title">
                     {activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
-                      ? `₹${Math.round(balance).toLocaleString("en-IN")} wallet balance ready for outreach.`
-                      : "Unlock all features and take your outreach to the next level."}
+                      ? activeWorkspacePlan.planId === "starter"
+                        ? "Growth Plan"
+                        : "Scale Plan"
+                      : "Upgrade plan"}
+                  </strong>
+                  <p className="sidebar-upgrade-copy">
+                    {activeNav === "Find leads"
+                      ? "Unlock unlimited leads & bulk export."
+                      : activeNav === "Saved leads"
+                        ? "Unlock all features and take your productivity to the next level."
+                        : activeNav === "Refer & Earn"
+                          ? "Unlock premium leads & automation."
+                          : activeNav === "Subscription"
+                            ? "Unlock all features and take your agency to the next level."
+                            : "Unlock all features and take your leads to the next level."}
                   </p>
                   <button
                     type="button"
                     className="primary-button sidebar-upgrade-cta macos-control"
                     onClick={() => {
-                      setWalletSectionTab(activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg" ? "recharge" : "plans");
-                      changeSection("Wallet");
+                      changeSection(
+                        activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
+                          ? "Wallet"
+                          : "Subscription",
+                      );
                     }}
                   >
                     {activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
@@ -7518,36 +7585,13 @@ export default function DashboardClient({
                   </button>
                 </div>
               )}
-              <button className="user-row sidebar-user-card" onClick={requestSignOut}>
-                <span className="avatar dark">
-                  {profilePhotoUrl ? (
-                    <img
-                      className="profile-avatar-image"
-                      src={profilePhotoUrl}
-                      alt={`${workspaceTitle} picture`}
-                      width={36}
-                      height={36}
-                      decoding="async"
-                    />
-                  ) : (
-                    workspaceInitials
-                  )}
-                </span>
-                <span>
-                  <strong>{userName}</strong>
-                  <small className="sidebar-signout-label">
-                    {businessName ? `${businessName} · ` : isTelecallerSeat ? "Telecaller · " : workspaceCaps.isManager ? "Manager · " : ""}Sign out
-                  </small>
-                </span>
-                <ArrowUpRight size={14} strokeWidth={1.7} aria-hidden="true" />
-              </button>
             </div>
           </aside>
           <section className="dashboard-content macos-content">
             {workspaceResolved && (
               <nav className="mobile-dashboard-nav" aria-label="Mobile navigation">
                 <div className="mobile-nav-brand">
-                  <Logo />
+                  <SidebarLogo />
                   <button
                     type="button"
                     className="mobile-nav-pill mobile-nav-signout"
@@ -7578,9 +7622,9 @@ export default function DashboardClient({
                   quickItems={[
                     ...navItems
                       .filter(({ label }) => allowedNavTabs.includes(label))
-                      .map(({ label }) => ({
+                      .map(({ label, title }) => ({
                         id: `mob-q-${label}`,
-                        label: `Go to ${label}`,
+                        label: `Go to ${title}`,
                         hint: "Tab",
                         onSelect: () => changeSection(label),
                       })),
@@ -7617,9 +7661,9 @@ export default function DashboardClient({
                     items={[
                       ...navItems
                         .filter(({ label }) => allowedNavTabs.includes(label))
-                        .map(({ label, icon: Icon }) => ({
+                        .map(({ label, title, icon: Icon }) => ({
                           id: label,
-                          label,
+                          label: title,
                           icon: <Icon size={14} />,
                         })),
                       {
@@ -7636,157 +7680,334 @@ export default function DashboardClient({
               <ProgressiveBlurBackdrop direction="top" maxBlurPx={20} layers={5} />
               <GlassSurface
                 as="header"
-                blur={10}
-                tint={0.62}
-                edge={0.9}
-                bend={12}
-                borderRadius={18}
-                specularTracking
-                className="dashboard-header macos-header lg-header-glass"
+                blur={6}
+                tint={0.96}
+                edge={0.4}
+                bend={0}
+                borderRadius={0}
+                className="dashboard-header macos-header lg-header-glass top-saas-bar"
               >
-                <div className="dashboard-header-intro">
-                  <h1>
-                    {!workspaceResolved ? (
-                      <span
-                        className="skeleton-block skeleton-kpi-value"
-                        style={{ width: 220, height: 28, display: "inline-block" }}
-                      />
-                    ) : (
-                      activeNav
-                    )}
-                  </h1>
-                  <p className="eyebrow dashboard-header-subtitle">
-                    {workspaceResolved
-                      ? activeNav === "Overview"
-                        ? `Welcome back, ${userName}!`
-                        : `${getTimeGreeting()}, ${userName} · ${
-                            activeWorkspacePlan?.planId === "starter"
-                              ? "Starter Growth"
-                              : activeWorkspacePlan?.planId === "agency"
-                                ? "Agency Pro"
-                                : activeWorkspacePlan?.planId === "scale"
-                                  ? "Scale Agency"
-                                  : "Pay-As-You-Go"
-                          }`
-                      : "Loading workspace…"}
-                  </p>
+                <div className="dashboard-header-breadcrumb">
+                  {!workspaceResolved ? (
+                    <span
+                      className="skeleton-block skeleton-kpi-value"
+                      style={{ width: 140, height: 18, display: "inline-block" }}
+                    />
+                  ) : activeNav === "Find leads" ? (
+                    <span className="saas-breadcrumb">
+                      <span className="crumb-muted">Find Leads</span>
+                      <span className="crumb-sep">/</span>
+                      <strong>Search</strong>
+                    </span>
+                  ) : activeNav === "Refer & Earn" ? (
+                    <span className="saas-breadcrumb">
+                      <span className="crumb-muted">Workspace</span>
+                      <span className="crumb-sep">/</span>
+                      <strong>Refer &amp; Earn</strong>
+                    </span>
+                  ) : (
+                    <span className="sr-only">{activeNav}</span>
+                  )}
                 </div>
-                <div className="header-actions">
+                <div className="header-actions top-saas-actions">
+                  <button
+                    type="button"
+                    className="macos-control header-util-btn header-search-cmd-btn has-tooltip"
+                    aria-label="Open command menu (Cmd+K or Ctrl+K)"
+                    data-tooltip="Quick actions (⌘K / Ctrl+K)"
+                    onClick={() => setCommandPaletteOpen(true)}
+                  >
+                    <SearchIcon size={14} aria-hidden="true" />
+                    <span className="sr-only">Search…</span>
+                    <span className="header-search-placeholder">
+                      {activeNav === "Overview"
+                        ? "Search leads, contacts, campaigns..."
+                        : activeNav === "Find leads"
+                          ? "Search leads, keywords, or cities..."
+                          : activeNav === "Saved leads"
+                            ? "Search leads, businesses..."
+                            : activeNav === "Refer & Earn"
+                              ? "Search leads, links..."
+                              : activeNav === "Subscription"
+                                ? "Search leads, queries..."
+                                : "Search..."}
+                    </span>
+                    <kbd className="header-search-kbd">⌘K</kbd>
+                  </button>
 
-                    <button
-                      className={
-                        whatsappConnected
-                          ? "whatsapp-connected macos-control"
-                          : "whatsapp-connect macos-control"
-                      }
-                      disabled={
-                        whatsappConnected ||
-                        whatsappConnecting ||
-                        !whatsappStatusReady ||
-                        whatsappState === "starting" ||
-                        whatsappState === "queued" ||
-                        whatsappState === "reconnecting" ||
-                        whatsappState === "authenticated"
-                      }
-                      onClick={connectWhatsApp}
-                    >
-                      {whatsappConnected && (
-                        <span className="whatsapp-status-dot" aria-hidden="true" />
-                      )}
-                      <WhatsAppGlyph size={16} />
-                      <span>
-                        {whatsappConnected
-                          ? "WhatsApp connected"
-                          : whatsappConnecting
-                            ? "Connecting…"
-                            : whatsappState === "queued"
-                              ? "WhatsApp queued…"
-                              : whatsappState === "reconnecting"
-                                ? "WhatsApp reconnecting…"
-                                : !whatsappStatusReady ||
-                                    whatsappState === "starting" ||
-                                    whatsappState === "authenticated"
-                                  ? "WhatsApp loading…"
-                                  : "Connect WhatsApp"}
-                      </span>
-                    </button>
-                    <button
-                      className={
-                        instagramIntegration.connected
-                          ? "instagram-connect instagram-connected macos-control"
-                          : "instagram-connect macos-control"
-                      }
-                      onClick={connectInstagram}
-                      aria-label="Connect Instagram"
-                    >
-                      <InstagramGlyph size={16} />
-                      <span>
-                        {instagramIntegration.connected
-                          ? instagramIntegration.displayHandle
-                          : "Connect Instagram"}
-                      </span>
-                      <span className="instagram-button-arrow" aria-hidden="true">
-                        →
-                      </span>
-                    </button>
+                  {(() => {
+                    const readSet = new Set(readAlertIds);
+                    const unreadCount = workspaceAlerts.filter((a) => !readSet.has(a.id)).length;
+                    return (
+                      <div className="header-popover-wrap">
+                        <button
+                          type="button"
+                          className="icon-button macos-control header-util-btn header-clean-icon-btn has-tooltip"
+                          aria-label="Workspace notifications"
+                          aria-expanded={headerNotifOpen}
+                          data-tooltip={unreadCount > 0 ? `${unreadCount} unread alert${unreadCount === 1 ? "" : "s"}` : "Notifications"}
+                          onClick={(e) => {
+                            const trigger = e.currentTarget;
+                            setHeaderHelpOpen(false);
+                            setHeaderAccountOpen(false);
+                            setHeaderNotifOpen((prev) => {
+                              setHeaderNotifAnchor(!prev ? trigger : null);
+                              return !prev;
+                            });
+                          }}
+                        >
+                          <Bell size={17} strokeWidth={1.8} />
+                          {unreadCount > 0 && <span className="header-notif-dot" aria-hidden="true" />}
+                        </button>
+                        <OriginMenuPopover
+                          open={headerNotifOpen}
+                          anchorEl={headerNotifAnchor}
+                          ariaLabel="Workspace notifications"
+                          onClose={() => {
+                            setHeaderNotifOpen(false);
+                            setHeaderNotifAnchor(null);
+                          }}
+                        >
+                          <div className="header-popover-head">
+                            <strong>Notifications ({unreadCount} unread)</strong>
+                            <div style={{ display: "flex", gap: 6 }}>
+                              {unreadCount > 0 && (
+                                <button
+                                  type="button"
+                                  className="text-button"
+                                  onClick={() => {
+                                    const next = saveReadAlertIds(
+                                      auth.currentUser?.uid,
+                                      [...readAlertIds, ...workspaceAlerts.map((a) => a.id)],
+                                    );
+                                    setReadAlertIds(next);
+                                  }}
+                                >
+                                  Mark all read
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => {
+                                  setHeaderNotifOpen(false);
+                                  void enablePushNotifications();
+                                }}
+                              >
+                                Push ON
+                              </button>
+                            </div>
+                          </div>
+                          {workspaceAlerts.length === 0 ? (
+                            <p className="header-popover-empty">All caught up — no active alerts.</p>
+                          ) : (
+                            workspaceAlerts.map((alert) => (
+                              <button
+                                key={alert.id}
+                                type="button"
+                                role="menuitem"
+                                className="header-popover-alert-item"
+                                onClick={() => {
+                                  const next = saveReadAlertIds(auth.currentUser?.uid, [...readAlertIds, alert.id]);
+                                  setReadAlertIds(next);
+                                  setHeaderNotifOpen(false);
+                                  if (alert.actionTarget === "wallet") changeSection("Wallet");
+                                  else if (alert.actionTarget === "integrations") openSettingsIntegrations();
+                                  else if (alert.actionTarget === "saved_replied") {
+                                    setSavedLeadFilter("replied");
+                                    changeSection("Saved leads");
+                                  } else if (alert.actionTarget === "saved_followup") {
+                                    setSavedLeadFilter("followup");
+                                    changeSection("Saved leads");
+                                  }
+                                }}
+                              >
+                                <strong>{alert.title}</strong>
+                                <small>{alert.description}</small>
+                              </button>
+                            ))
+                          )}
+                        </OriginMenuPopover>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="header-popover-wrap">
                     <button
                       type="button"
-                      className="macos-control queue-pill-btn header-util-btn"
-                      aria-label="Open Outreach Queue Monitor"
-                      title="Monitor & pause queued WhatsApp / SMS / Instagram tasks"
-                      onClick={() => {
-                        setQueueModalOpen(true);
-                        void refreshQueueSummary();
+                      className="icon-button macos-control header-util-btn header-clean-icon-btn has-tooltip"
+                      aria-label="Channel status, queue, and help"
+                      aria-expanded={headerHelpOpen}
+                      data-tooltip="Channels & Support"
+                      onClick={(e) => {
+                        const trigger = e.currentTarget;
+                        setHeaderNotifOpen(false);
+                        setHeaderAccountOpen(false);
+                        setHeaderHelpOpen((prev) => {
+                          setHeaderHelpAnchor(!prev ? trigger : null);
+                          return !prev;
+                        });
                       }}
                     >
-                      <Activity size={14} />
-                      <span>
-                        {queueSummary?.paused
-                          ? "Queue Paused"
-                          : queueSummary?.totalQueued
-                            ? `Queue (${queueSummary.totalQueued})`
-                            : "Queue"}
-                      </span>
+                      <HelpCircle size={17} strokeWidth={1.8} />
+                      {whatsappConnected && <span className="header-wa-dot" aria-hidden="true" />}
                     </button>
+                    <OriginMenuPopover
+                      open={headerHelpOpen}
+                      anchorEl={headerHelpAnchor}
+                      ariaLabel="Channels and support menu"
+                      onClose={() => {
+                        setHeaderHelpOpen(false);
+                        setHeaderHelpAnchor(null);
+                      }}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setHeaderHelpOpen(false);
+                          if (!whatsappConnected) connectWhatsApp();
+                          else openSettingsIntegrations("whatsapp");
+                        }}
+                      >
+                        <WhatsAppGlyph size={14} />{" "}
+                        {whatsappConnected ? "WhatsApp Connected ✓" : !whatsappStatusReady ? "Checking WhatsApp…" : "Connect WhatsApp Web"}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setHeaderHelpOpen(false);
+                          if (!instagramIntegration.connected) connectInstagram();
+                          else openSettingsIntegrations("instagram");
+                        }}
+                      >
+                        <InstagramGlyph size={14} />{" "}
+                        {instagramIntegration.connected ? `Instagram (${instagramIntegration.displayHandle})` : "Connect Instagram"}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setHeaderHelpOpen(false);
+                          setQueueModalOpen(true);
+                          void refreshQueueSummary();
+                        }}
+                      >
+                        <Activity size={14} />{" "}
+                        {queueSummary?.totalQueued ? `Outreach Queue (${queueSummary.totalQueued})` : "Outreach Queue Monitor"}
+                      </button>
+                      {workspaceCaps.canManageAutomation && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setHeaderHelpOpen(false);
+                            setAutoLeadModalOpen(true);
+                          }}
+                        >
+                          <Sparkles size={14} />{" "}
+                          {autoLeadSettings.enabled ? "Auto Lead Finder (ON)" : "Auto Lead Finder Settings"}
+                        </button>
+                      )}
+                      <div className="lead-menu-divider" role="separator" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setHeaderHelpOpen(false);
+                          openHelp();
+                        }}
+                      >
+                        <ContactGlyph size={14} /> Contact Support
+                      </button>
+                    </OriginMenuPopover>
+                  </div>
+
+                  <div className="header-popover-wrap">
                     <button
                       type="button"
-                      className="macos-control queue-pill-btn header-util-btn header-search-cmd-btn has-tooltip"
-                      aria-label="Open command menu (Cmd+K or Ctrl+K)"
-                      data-tooltip="Quick actions (⌘K / Ctrl+K)"
-                      onClick={() => setCommandPaletteOpen(true)}
+                      className="avatar macos-control profile-avatar-button header-avatar-pill has-tooltip"
+                      aria-label="Open account menu"
+                      aria-expanded={headerAccountOpen}
+                      data-tooltip={`${userName} · Account`}
+                      onClick={(e) => {
+                        const trigger = e.currentTarget;
+                        setHeaderNotifOpen(false);
+                        setHeaderHelpOpen(false);
+                        setHeaderAccountOpen((prev) => {
+                          setHeaderAccountAnchor(!prev ? trigger : null);
+                          return !prev;
+                        });
+                      }}
                     >
-                      <SearchIcon size={14} aria-hidden="true" />
-                      <span>Search…</span>
-                      <kbd className="header-search-kbd">⌘K</kbd>
+                      <span className="header-avatar-frame">
+                        {profilePhotoUrl ? (
+                          <img
+                            className="profile-avatar-image"
+                            src={profilePhotoUrl}
+                            alt={`${workspaceTitle} picture`}
+                            width={36}
+                            height={36}
+                            decoding="async"
+                          />
+                        ) : (
+                          <span className="header-avatar-initials">{workspaceInitials}</span>
+                        )}
+                        <span className="header-online-dot" aria-hidden="true" />
+                      </span>
+                      {activeNav === "Find leads" && (
+                        <span className="header-avatar-name">{userName.split(" ")[0]}</span>
+                      )}
                     </button>
-                    <ThemeToggleButton className="icon-button macos-control header-util-btn has-tooltip" />
-                    <button
-                      className="icon-button macos-control header-util-btn has-tooltip"
-                      aria-label="Contact and support"
-                      data-tooltip="Support"
-                      title="Contact and support"
-                      onClick={openHelp}
+                    <OriginMenuPopover
+                      open={headerAccountOpen}
+                      anchorEl={headerAccountAnchor}
+                      ariaLabel="Account actions"
+                      onClose={() => {
+                        setHeaderAccountOpen(false);
+                        setHeaderAccountAnchor(null);
+                      }}
                     >
-                      <ContactGlyph size={15} />
-                    </button>
-                    <button
-                      className="icon-button macos-control header-util-btn has-tooltip"
-                      aria-label="Enable notifications"
-                      data-tooltip="Notifications"
-                      title="Enable notifications"
-                      onClick={enablePushNotifications}
-                    >
-                      <NotificationGlyph size={15} />
-                    </button>
-                  <button
-                    className="avatar macos-control profile-avatar-button header-util-btn has-tooltip"
-                    aria-label="Open profile settings"
-                    data-tooltip="Profile & security"
-                    title="Open profile settings"
-                    onClick={openProfile}
-                  >
-                    {renderProfileAvatar(18)}
-                  </button>
+                      <div className="header-popover-account-head">
+                        <strong>{userName}</strong>
+                        <small>{businessName || profileEmail || "Personal workspace"}</small>
+                      </div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setHeaderAccountOpen(false);
+                          openProfile();
+                        }}
+                      >
+                        <SettingsCog size={14} /> Profile &amp; Settings
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setHeaderAccountOpen(false);
+                          setSettingsTab("general");
+                          changeSection("Settings");
+                        }}
+                      >
+                        <ShieldCheck size={14} /> 2FA &amp; Security
+                      </button>
+                      <div className="lead-menu-divider" role="separator" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="lead-menu-danger"
+                        onClick={() => {
+                          setHeaderAccountOpen(false);
+                          requestSignOut();
+                        }}
+                      >
+                        <ArrowUpRight size={14} /> Sign out
+                      </button>
+                    </OriginMenuPopover>
+                  </div>
                 </div>
               </GlassSurface>
             </div>
@@ -7862,7 +8083,13 @@ export default function DashboardClient({
             {activeNav === "Overview" && (
             <OverviewPage>
               <div className="dashboard-overview">
-                {!onboardingDismissed && (
+                <div className="page-canvas-head">
+                  <h1>Overview</h1>
+                  <p className="eyebrow dashboard-header-subtitle">
+                    Welcome back, {userName.split(" ")[0]}!
+                  </p>
+                </div>
+                {!onboardingDismissed && savedLeads.length === 0 && balance === 0 && (
                   <section className="onboarding-quickcard" aria-label="Getting started guide">
                     <div className="onboarding-quickcard-head">
                       <div>
@@ -7886,113 +8113,19 @@ export default function DashboardClient({
                         Skip onboarding
                       </button>
                     </div>
-                    <div className="onboarding-steps-row">
-                      {workspaceCaps.canViewWallet && (
-                        <button
-                          type="button"
-                          className={phoneVerified || balance > 0 ? "onboarding-step-btn done" : "onboarding-step-btn"}
-                          onClick={() => changeSection("Wallet")}
-                        >
-                          <span>{phoneVerified || balance > 0 ? "✓" : "1."}</span>
-                          <span>Verify mobile / add wallet credit</span>
-                        </button>
-                      )}
-                      {workspaceCaps.canViewDiscoveryPool && (
-                        <button
-                          type="button"
-                          className={leads.length > 0 || savedLeads.length > 0 ? "onboarding-step-btn done" : "onboarding-step-btn"}
-                          onClick={() => changeSection("Find leads")}
-                        >
-                          <span>{leads.length > 0 || savedLeads.length > 0 ? "✓" : "2."}</span>
-                          <span>Discover leads by category & city</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className={
-                          savedLeads.some((l) => Boolean(l.contactedAt || l.emailedAt || l.smsSentAt))
-                            ? "onboarding-step-btn done"
-                            : "onboarding-step-btn"
-                        }
-                        onClick={() => changeSection("Saved leads")}
-                      >
-                        <span>
-                          {savedLeads.some((l) => Boolean(l.contactedAt || l.emailedAt || l.smsSentAt))
-                            ? "✓"
-                            : workspaceCaps.canViewWallet
-                              ? "3."
-                              : "1."}
-                        </span>
-                        <span>Send WhatsApp / SMS / Email outreach</span>
-                      </button>
-                    </div>
                   </section>
                 )}
                 <div className="stats-grid stats-grid-4">
-                  {workspaceCaps.canViewWallet && (
                   <article className="stat-card macos-card kpi-saas-card">
                     <span className="kpi-circle-badge is-indigo" aria-hidden="true">
-                      <WalletIcon size={16} strokeWidth={1.9} />
+                      <FileText size={16} strokeWidth={1.9} />
                     </span>
-                    <span className="stat-label">Wallet Balance</span>
+                    <span className="stat-label">Total Leads</span>
                     <strong>
-                      {walletReady ? (
-                        <RollingNumber prefix="₹" value={balance} />
+                      {walletReady || savedLeads.length > 0 || availableLeads.length > 0 ? (
+                        <RollingNumber value={savedLeads.length + availableLeads.length} />
                       ) : (
-                        <span className="skeleton-block skeleton-kpi-value" aria-label="Loading balance" />
-                      )}
-                    </strong>
-                    <span className="stat-meta kpi-delta-row">
-                      {!walletReady ? (
-                        <span className="skeleton-block skeleton-meta" />
-                      ) : walletHistory.length ? (
-                        <>
-                          <span className="kpi-delta-text is-up">↑ {walletHistory.length} txns</span>
-                          <span>recent ledger</span>
-                        </>
-                      ) : (
-                        <span>Ready to top up</span>
-                      )}
-                    </span>
-                  </article>
-                  )}
-                  {workspaceCaps.canViewDiscoveryPool && (
-                  <article className="stat-card macos-card kpi-saas-card">
-                    <span className="kpi-circle-badge is-indigo" aria-hidden="true">
-                      <Users size={16} strokeWidth={1.9} />
-                    </span>
-                    <span className="stat-label">Available Pool</span>
-                    <strong>
-                      {walletReady || availableLeads.length > 0 ? (
-                        <RollingNumber value={availableLeads.length} />
-                      ) : (
-                        <span className="skeleton-block skeleton-kpi-value" aria-label="Loading available leads" />
-                      )}
-                    </strong>
-                    <span className="stat-meta kpi-delta-row">
-                      {!walletReady && availableLeads.length === 0 ? (
-                        <span className="skeleton-block skeleton-meta" />
-                      ) : availableLeads.length ? (
-                        <>
-                          <span className="kpi-delta-text is-up">↑ Ready</span>
-                          <span>verified pool</span>
-                        </>
-                      ) : (
-                        <span>Run Finder for more</span>
-                      )}
-                    </span>
-                  </article>
-                  )}
-                  <article className="stat-card macos-card kpi-saas-card">
-                    <span className="kpi-circle-badge is-indigo" aria-hidden="true">
-                      <Sparkles size={16} strokeWidth={1.9} />
-                    </span>
-                    <span className="stat-label">Saved Leads</span>
-                    <strong>
-                      {walletReady || savedLeads.length > 0 ? (
-                        <RollingNumber value={savedLeads.length} />
-                      ) : (
-                        <span className="skeleton-block skeleton-kpi-value" aria-label="Loading saved leads" />
+                        <span className="skeleton-block skeleton-kpi-value" aria-label="Loading total leads" />
                       )}
                     </strong>
                     <span className="stat-meta kpi-delta-row">
@@ -8000,15 +8133,76 @@ export default function DashboardClient({
                         <span className="skeleton-block skeleton-meta" />
                       ) : (
                         <>
-                          <span className="kpi-delta-text is-up">↑ {repliedLeadCount} replied</span>
-                          <span>{followupDueCount} due today</span>
+                          <span className="kpi-delta-pill is-up">↑ {availableLeads.length}</span>
+                          <span>pool + saved</span>
                         </>
                       )}
                     </span>
                   </article>
                   <article className="stat-card macos-card kpi-saas-card">
                     <span className="kpi-circle-badge is-indigo" aria-hidden="true">
-                      <TrendingUp size={16} strokeWidth={1.9} />
+                      <BadgeCheck size={16} strokeWidth={1.9} />
+                    </span>
+                    <span className="stat-label">Qualified Leads</span>
+                    <strong>
+                      {walletReady || savedLeads.length > 0 ? (
+                        <RollingNumber value={savedLeads.length} />
+                      ) : (
+                        <span className="skeleton-block skeleton-kpi-value" aria-label="Loading qualified leads" />
+                      )}
+                    </strong>
+                    <span className="stat-meta kpi-delta-row">
+                      {!walletReady && savedLeads.length === 0 ? (
+                        <span className="skeleton-block skeleton-meta" />
+                      ) : (
+                        <>
+                          <span className="kpi-delta-pill is-up">↑ {savedLeads.filter((l) => isLeadConnected(l) || isLeadSmsSent(l) || isLeadEmailSent(l)).length}</span>
+                          <span>contacted</span>
+                        </>
+                      )}
+                    </span>
+                  </article>
+                  {workspaceCaps.canViewWallet ? (
+                    <article className="stat-card macos-card kpi-saas-card">
+                      <span className="kpi-circle-badge is-indigo" aria-hidden="true">
+                        <IndianRupee size={16} strokeWidth={1.9} />
+                      </span>
+                      <span className="stat-label">Wallet Balance</span>
+                      <strong>
+                        {walletReady ? (
+                          <RollingNumber prefix="₹" value={balance} />
+                        ) : (
+                          <span className="skeleton-block skeleton-kpi-value" aria-label="Loading balance" />
+                        )}
+                      </strong>
+                      <span className="stat-meta kpi-delta-row">
+                        {!walletReady ? (
+                          <span className="skeleton-block skeleton-meta" />
+                        ) : (
+                          <>
+                            <span className="kpi-delta-pill is-up">↑ {walletHistory.length} txns</span>
+                            <span>recent ledger</span>
+                          </>
+                        )}
+                      </span>
+                    </article>
+                  ) : (
+                    <article className="stat-card macos-card kpi-saas-card">
+                      <span className="kpi-circle-badge is-indigo" aria-hidden="true">
+                        <Calendar size={16} strokeWidth={1.9} />
+                      </span>
+                      <span className="stat-label">Follow-ups Due</span>
+                      <strong>
+                        <RollingNumber value={followupDueCount} />
+                      </strong>
+                      <span className="stat-meta kpi-delta-row">
+                        <span>due today &amp; overdue</span>
+                      </span>
+                    </article>
+                  )}
+                  <article className="stat-card macos-card kpi-saas-card">
+                    <span className="kpi-circle-badge is-indigo" aria-hidden="true">
+                      <MessageSquare size={16} strokeWidth={1.9} />
                     </span>
                     <span className="stat-label">Reply Rate</span>
                     <strong>
@@ -8023,13 +8217,13 @@ export default function DashboardClient({
                         <span className="skeleton-block skeleton-meta" />
                       ) : followupDueCount > 0 ? (
                         <>
-                          <span className="kpi-delta-text is-down">↓ {followupDueCount} due</span>
+                          <span className="kpi-delta-pill is-down">↓ {followupDueCount} due</span>
                           <span>follow-ups active</span>
                         </>
                       ) : (
                         <>
-                          <span className="kpi-delta-text is-up">↑ {overviewAnalytics?.funnel?.wonCount ?? 0} won</span>
-                          <span>in pipeline</span>
+                          <span className="kpi-delta-pill is-up">↑ {repliedLeadCount}</span>
+                          <span>replies logged</span>
                         </>
                       )}
                     </span>
@@ -8076,309 +8270,6 @@ export default function DashboardClient({
                     }}
                   />
                 </SectionErrorBoundary>
-                {workspaceCaps.canManageAutomation && (
-                <div
-                  className={
-                    autoLeadSettings.enabled
-                      ? "auto-leads-card panel macos-card is-on"
-                      : "auto-leads-card panel macos-card"
-                  }
-                >
-                  <div className="auto-leads-copy">
-                    <div className="auto-leads-heading">
-                      <span className="panel-kicker">Automation</span>
-                      <span
-                        className={
-                          autoLeadSettings.enabled
-                            ? "auto-status-badge on"
-                            : "auto-status-badge off"
-                        }
-                      >
-                        <i></i>
-                        {autoLeadSettings.enabled ? "AUTO ON" : "AUTO OFF"}
-                      </span>
-                    </div>
-                    <h2>Auto lead messages</h2>
-                    <p>
-                      {autoLeadSettings.enabled
-                        ? `${autoLeadSettings.dailyLimit} leads daily${autoLeadSettings.autoContact ? " · Auto contact ON" : " · Auto contact OFF"}`
-                        : "Automatically find leads every day."}
-                    </p>
-                    <div className="auto-progress">
-                      <span>
-                        Leads found:{" "}
-                        <strong>
-                          {autoLeadDailyFound}/{autoLeadSettings.dailyLimit}
-                        </strong>
-                      </span>
-                      <span>
-                        Connected: <strong>{autoContactDailyCount}/20</strong>
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    className={
-                      autoLeadSettings.enabled
-                        ? "auto-toggle macos-control enabled"
-                        : "auto-toggle macos-control"
-                    }
-                    onClick={() => setAutoLeadModalOpen(true)}
-                  >
-                    {autoLeadSettings.enabled
-                      ? "Manage settings"
-                      : "Turn on auto"}{" "}
-                    <span>→</span>
-                  </button>
-                </div>
-                )}
-                <div className="overview-insights">
-                  <section className="panel activity-panel macos-card">
-                    <div className="panel-heading compact">
-                      <div>
-                        <span className="panel-kicker">Recent activity</span>
-                        <h2>Your workspace activity</h2>
-                      </div>
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => changeSection("Wallet")}
-                      >
-                        View wallet →
-                      </button>
-                    </div>
-                    <div className="activity-list">
-                      {walletHistory.slice(0, 5).map((item, index) => {
-                        if (!item) return null;
-                        const debit = isDebitTransaction(item);
-                        const detail = formatHistoryDetail(item);
-                        return (
-                          <div key={item?.id || `${item.type}-${index}`}>
-                            <span
-                              className={`activity-dot ${debit ? "red" : "green"}`}
-                            >
-                              {debit ? "−" : "✓"}
-                            </span>
-                            <span>
-                              <strong>
-                                {historyLabel(item.type)}
-                                {detail ? ` · ${detail}` : ""}
-                              </strong>
-                              <small>
-                                {formatHistoryTimestamp(item)}
-                                {typeof item.balanceAfter === "number"
-                                  ? ` · Balance ₹${formatHistoryRupees(item.balanceAfter)}`
-                                  : ""}
-                              </small>
-                            </span>
-                            <b className={debit ? "debit" : "credit"}>
-                              {debit ? "−" : "+"} ₹{formatHistoryRupees(item.amount)}
-                            </b>
-                            {!debit && Number(item.amount) > 0 && item.id && (
-                              <button
-                                type="button"
-                                className="text-button macos-control invoice-row-btn"
-                                title="View / Print GST Tax Invoice"
-                                onClick={() => void downloadGstInvoice(item.id || "")}
-                              >
-                                <FileText size={13} /> Invoice
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                      {walletHistory.length === 0 && (
-                        <p className="history-empty">
-                          Your workspace activity will appear here.
-                        </p>
-                      )}
-                    </div>
-                  </section>
-                  <section className="panel insight-panel macos-card">
-                    <span className="panel-kicker">Workspace snapshot</span>
-                    <h2>
-                      {savedLeads.length
-                        ? "Your saved leads are ready."
-                        : "Start building your lead list."}
-                    </h2>
-                    <p>
-                      {availableLeads.length
-                        ? `${availableLeads.length} verified leads are available to review.`
-                        : "New matching leads will appear here when available."}
-                    </p>
-                    <small className="insight-foot">
-                      {savedLeads.length} saved · {availableLeads.length} available
-                    </small>
-                  </section>
-                </div>
-                <div className="content-grid hidden-panel">
-                  <section className="panel generator-panel macos-card">
-                    <div className="panel-heading">
-                      <div>
-                        <span className="panel-kicker">Lead engine</span>
-                        <h2>Find your next customer</h2>
-                        <p>
-                          Tell us what you need. We&apos;ll find the right
-                          people.
-                        </p>
-                      </div>
-                      <span className="sparkle">
-                        <Sparkles size={16} strokeWidth={1.6} aria-hidden="true" />
-                      </span>
-                    </div>
-                    <div className="form-grid">
-                      <label>
-                        Industry
-                        <select defaultValue="SaaS & technology">
-                          <option>SaaS & technology</option>
-                          <option>Real estate</option>
-                          <option>Education</option>
-                          <option>Healthcare</option>
-                        </select>
-                      </label>
-                      <label>
-                        Location
-                        <select defaultValue="India">
-                          <option>India</option>
-                          <option>Delhi NCR</option>
-                          <option>Mumbai</option>
-                          <option>Bengaluru</option>
-                        </select>
-                      </label>
-                      <label>
-                        Monthly budget
-                        <select defaultValue="₹25,000 – ₹50,000">
-                          <option>₹10,000 – ₹25,000</option>
-                          <option>₹25,000 – ₹50,000</option>
-                          <option>₹50,000+</option>
-                        </select>
-                      </label>
-                      <label>
-                        Lead count
-                        <div className="stepper">
-                          <button
-                            onClick={() =>
-                              setLeadCount(Math.max(1, leadCount - 1))
-                            }
-                          >
-                            −
-                          </button>
-                          <span>{leadCount}</span>
-                          <button onClick={() => setLeadCount(leadCount + 1)}>
-                            +
-                          </button>
-                        </div>
-                      </label>
-                    </div>
-                    <label className="wide-label">
-                      Contact intent
-                      <div className="chips">
-                        <button className="chip selected">Ready to buy</button>
-                        <button className="chip">Exploring options</button>
-                        <button className="chip">Need a demo</button>
-                      </div>
-                    </label>
-                    <div className="generator-footer">
-                      <span>
-                        <strong>Estimated cost</strong>
-                        <small>₹1 per qualified lead</small>
-                      </span>
-                      <button
-                        className="primary-button"
-                        onClick={() => {
-                          setBalance(Math.max(0, balance - leadCount));
-                          setGenerated(true);
-                        }}
-                      >
-                        Generate {leadCount} leads <span>→</span>
-                      </button>
-                    </div>
-                    {generated && (
-                      <div className="success-note">
-                        <span className="success-mark">
-                          <Check size={14} strokeWidth={2} aria-hidden="true" />
-                        </span>
-                        Your lead request is queued. We&apos;ll notify you
-                        when they&apos;re ready.
-                      </div>
-                    )}
-                  </section>
-                  <section className="panel activity-panel">
-                    <div className="panel-heading compact">
-                      <div>
-                        <span className="panel-kicker">Recent activity</span>
-                        <h2>Your pulse</h2>
-                      </div>
-                      <button className="text-button">View all →</button>
-                    </div>
-                    <div className="activity-list">
-                      <div>
-                        <span className="activity-dot green">✓</span>
-                        <span>
-                          <strong>₹10 first-recharge bonus</strong>
-                          <small>Optional phone verification + a ₹100+ recharge</small>
-                        </span>
-                        <b className="credit">+ ₹10</b>
-                      </div>
-                      <div>
-                        <span className="activity-dot blue">↗</span>
-                        <span>
-                          <strong>Wallet top-ups</strong>
-                          <small>
-                            {paymentConfig.enabled
-                              ? "PhonePe / UPI verified credits"
-                              : "Razorpay-secured payments"}
-                          </small>
-                        </span>
-                        <b className="credit">INR</b>
-                      </div>
-                      <div>
-                        <span className="activity-dot purple">✓</span>
-                        <span>
-                          <strong>₹1 per qualified lead</strong>
-                          <small>Only pay for your campaigns</small>
-                        </span>
-                        <b>− ₹1</b>
-                      </div>
-                    </div>
-                    <form className="wallet-callout" onSubmit={startTopUp}>
-                      <span className="wallet-icon">
-                        <WalletGlyph size={16} />
-                      </span>
-                      <span>
-                        <strong>Add money to wallet</strong>
-                        <small>
-                          {paymentConfig.enabled
-                            ? `Recharge from ₹${minRechargeInr.toLocaleString("en-IN")} · PhonePe / UPI UTR verification.`
-                            : `Recharge from ₹${minRechargeInr.toLocaleString("en-IN")} · Secure Razorpay checkout.`}
-                        </small>
-                      </span>
-                      <input
-                        aria-label="Top-up amount"
-                        min={minRechargeInr}
-                        max="10000"
-                        step="1"
-                        type="number"
-                        value={topUpAmount}
-                        onChange={(event) =>
-                          setTopUpAmount(Number(event.target.value))
-                        }
-                      />
-                      <button className="text-button" disabled={paymentLoading}>
-                        {paymentConfig.enabled ? "Pay via UPI →" : paymentLoading ? "Loading..." : "Top up"}
-                      </button>
-                    </form>
-                    {paymentError && (
-                      <InlineRetryAlert
-                        message={paymentError}
-                        onRetry={() => {
-                          setPaymentError("");
-                          void refreshWallet();
-                        }}
-                        onDismiss={() => setPaymentError("")}
-                      />
-                    )}
-                  </section>
-                </div>
               </div>
             </OverviewPage>
             )}
@@ -8387,30 +8278,11 @@ export default function DashboardClient({
                 discoveryJob && ["queued", "running", "retrying"].includes(discoveryJob.status),
               );
               const maxTarget = finderMode === "manual" ? 50 : 1000;
+              const minSlider = finderMode === "manual" ? 1 : 25;
               const targetCount =
                 Number.isFinite(discoveryLimit) && discoveryLimit > 0
                   ? Math.min(maxTarget, Math.floor(discoveryLimit))
                   : 1;
-              const balanceShortfall = Math.max(0, targetCount - balance);
-              const targetPresets =
-                finderMode === "manual" ? [10, 20, 35, 50] : [25, 100, 250, 500];
-              const quickNiches = [
-                "Medical Stores",
-                "Dental Clinics",
-                "Coaching Institutes",
-                "Restaurants",
-                "Gyms",
-                "Real Estate",
-                "Salons",
-              ];
-              const quickCities = [
-                "Delhi",
-                "Mumbai",
-                "Lucknow",
-                "Bengaluru",
-                "Pune",
-                "Jaipur",
-              ];
               const hasPoolFilters =
                 Boolean(leadSearch.trim()) ||
                 leadCategory !== "All industries" ||
@@ -8419,274 +8291,150 @@ export default function DashboardClient({
               return (
               <FindLeadsPage>
                 <section className="page-panel finder-workspace">
-                  <div className="saved-header-card macos-card saas-flat-header">
-                    <div className="saved-header-main">
-                      <span className="panel-kicker">Lead discovery</span>
-                      <div className="saved-header-title-row">
-                        <h2>Find leads</h2>
-                        <span className="saved-count-badge">
-                          Balance: ₹{balance.toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                      <div className="saved-inline-metrics">
-                        <span>
-                          Rate: <strong>₹1 / new lead</strong>
-                        </span>
-                        <span>· Auto-saved directly to Saved leads</span>
-                        <span>· Invalid numbers &amp; duplicates refunded</span>
-                      </div>
-                    </div>
-                    <div className="saved-header-actions">
-                      {workspaceCaps.canViewWallet && balance < 50 && (
-                        <button
-                          type="button"
-                          className="saved-header-btn macos-control"
-                          onClick={() => changeSection("Wallet")}
-                        >
-                          Add Balance →
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="saved-header-btn macos-control"
-                        onClick={() => changeSection("Saved leads")}
-                      >
-                        Saved leads ({savedLeads.length}) →
-                      </button>
-                    </div>
+                  <div className="page-canvas-head">
+                    <h1>Find Leads</h1>
+                    <p className="eyebrow dashboard-header-subtitle">
+                      Discover verified local business leads with WhatsApp &amp; email.
+                    </p>
                   </div>
 
-                  <div className="finder-studio-card macos-card">
-                    <div className="finder-studio-head">
-                      <div className="saved-segment-track" role="tablist" aria-label="Discovery mode">
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={finderMode === "manual"}
-                          className={`saved-segment-btn${finderMode === "manual" ? " active" : ""}`}
-                          onClick={() => {
-                            setFinderMode("manual");
-                            setDiscoveryLimit((prev) =>
-                              Number.isFinite(prev) && prev > 0 ? Math.min(50, Math.floor(prev)) : 20,
-                            );
+                  <div className="finder-studio-card finder-bar-card macos-card">
+                    <div className="finder-bar-grid">
+                      <div className="finder-bar-field">
+                        <label htmlFor="finder-category-input">Business Category</label>
+                        <input
+                          id="finder-category-input"
+                          list="finder-category-suggestions"
+                          className={finderFieldErrors.category ? "macos-input input-invalid" : "macos-input"}
+                          disabled={finderMode === "auto"}
+                          value={finderMode === "auto" ? "Auto-Find Pan-India (12 categories)" : discoveryCategory}
+                          onChange={(event) => {
+                            setDiscoveryCategory(event.target.value);
+                            if (finderFieldErrors.category) {
+                              setFinderFieldErrors((prev) => ({ ...prev, category: undefined }));
+                            }
+                            if (discoveryError) setDiscoveryError("");
                           }}
-                        >
-                          Targeted Search
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={finderMode === "auto"}
-                          className={`saved-segment-btn${finderMode === "auto" ? " active" : ""}`}
-                          onClick={() => setFinderMode("auto")}
-                        >
-                          Auto-Find Pan-India
-                        </button>
-                      </div>
-                      <span className="saved-template-caption">
-                        {finderMode === "manual"
-                          ? "Exact niche + city lookup (1–50 leads per run)"
-                          : "Curated multi-city sweep across India (1–1,000 leads per run)"}
-                      </span>
-                    </div>
-
-                    <div className="finder-studio-split">
-                      <div className="finder-inputs-col">
-                        {finderMode === "manual" ? (
-                          <>
-                            <div className="finder-field-group">
-                              <label className="saved-template-field">
-                                Business category
-                                <input
-                                  className={finderFieldErrors.category ? "macos-input input-invalid" : "macos-input"}
-                                  value={discoveryCategory}
-                                  onChange={(event) => {
-                                    setDiscoveryCategory(event.target.value);
-                                    if (finderFieldErrors.category) {
-                                      setFinderFieldErrors((prev) => ({ ...prev, category: undefined }));
-                                    }
-                                    if (discoveryError) setDiscoveryError("");
-                                  }}
-                                  maxLength={80}
-                                  placeholder="e.g. Medical stores, dental clinics, coaching"
-                                />
-                              </label>
-                              {finderFieldErrors.category && (
-                                <p className="field-error-text">{finderFieldErrors.category}</p>
-                              )}
-                              <div className="finder-quick-chips">
-                                {quickNiches.map((niche) => (
-                                  <button
-                                    key={niche}
-                                    type="button"
-                                    className={`finder-chip-btn${discoveryCategory.trim().toLowerCase() === niche.toLowerCase() ? " active" : ""}`}
-                                    onClick={() => {
-                                      setDiscoveryCategory(niche);
-                                      setFinderFieldErrors((prev) => ({ ...prev, category: undefined }));
-                                      if (discoveryError) setDiscoveryError("");
-                                    }}
-                                  >
-                                    {niche}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                            <div className="finder-field-group">
-                              <label className="saved-template-field">
-                                City or location
-                                <input
-                                  className={finderFieldErrors.city ? "macos-input input-invalid" : "macos-input"}
-                                  value={discoveryCity}
-                                  onChange={(event) => {
-                                    setDiscoveryCity(event.target.value);
-                                    if (finderFieldErrors.city) {
-                                      setFinderFieldErrors((prev) => ({ ...prev, city: undefined }));
-                                    }
-                                    if (discoveryError) setDiscoveryError("");
-                                  }}
-                                  maxLength={80}
-                                  placeholder="e.g. Lucknow, Pune, Delhi NCR"
-                                />
-                              </label>
-                              {finderFieldErrors.city && (
-                                <p className="field-error-text">{finderFieldErrors.city}</p>
-                              )}
-                              <div className="finder-quick-chips">
-                                {quickCities.map((city) => (
-                                  <button
-                                    key={city}
-                                    type="button"
-                                    className={`finder-chip-btn${discoveryCity.trim().toLowerCase() === city.toLowerCase() ? " active" : ""}`}
-                                    onClick={() => {
-                                      setDiscoveryCity(city);
-                                      setFinderFieldErrors((prev) => ({ ...prev, city: undefined }));
-                                      if (discoveryError) setDiscoveryError("");
-                                    }}
-                                  >
-                                    {city}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          </>
-                        ) : (
-                          <div className="finder-auto-overview">
-                            <span className="panel-kicker">Pan-India rotation</span>
-                            <strong>12 verified high-intent business categories</strong>
-                            <p>
-                              Automatically cycles through Dental Clinics, Coaching Institutes, Real Estate, Gyms, Salons, Chartered Accountants, Restaurants, Schools &amp; more across top Indian cities.
-                            </p>
-                            <div className="finder-auto-tags">
-                              <span>Delhi · Dental</span>
-                              <span>Mumbai · Coaching</span>
-                              <span>Bengaluru · Real Estate</span>
-                              <span>Pune · Salons</span>
-                              <span>Lucknow · Labs</span>
-                              <span>+7 cities</span>
-                            </div>
-                          </div>
+                          maxLength={80}
+                          placeholder="Digital Marketing Agencies"
+                        />
+                        <datalist id="finder-category-suggestions">
+                          <option value="Digital Marketing Agencies" />
+                          <option value="Medical Stores" />
+                          <option value="Dental Clinics" />
+                          <option value="Coaching Institutes" />
+                          <option value="Restaurants & Cafes" />
+                          <option value="Real Estate" />
+                          <option value="Gyms & Fitness" />
+                          <option value="Salons & Spas" />
+                        </datalist>
+                        {finderFieldErrors.category && finderMode === "manual" && (
+                          <p className="field-error-text">{finderFieldErrors.category}</p>
                         )}
+                      </div>
 
-                        <div className="finder-target-row">
-                          <label className="saved-template-field finder-target-input-wrap">
-                            Lead target (1–{maxTarget.toLocaleString("en-IN")})
-                            <input
-                              className="macos-input"
-                              type="number"
-                              min={1}
-                              max={maxTarget}
-                              value={discoveryLimit}
-                              onChange={(event) => {
-                                const next = Number(event.target.value);
-                                setDiscoveryLimit(Number.isFinite(next) ? next : 1);
-                              }}
-                            />
-                          </label>
-                          <div className="finder-preset-group">
-                            <span>Quick target:</span>
-                            <div className="finder-quick-chips">
-                              {targetPresets.map((preset) => (
-                                <button
-                                  key={preset}
-                                  type="button"
-                                  className={`finder-chip-btn${targetCount === preset ? " active" : ""}`}
-                                  onClick={() => setDiscoveryLimit(preset)}
-                                >
-                                  {preset} leads
-                                </button>
-                              ))}
-                            </div>
-                          </div>
+                      <div className="finder-bar-field">
+                        <label htmlFor="finder-city-input">City / Location</label>
+                        <div className="finder-location-input-wrap">
+                          <MapPin size={15} className="finder-location-pin" aria-hidden="true" />
+                          <input
+                            id="finder-city-input"
+                            className={finderFieldErrors.city ? "macos-input input-invalid" : "macos-input"}
+                            disabled={finderMode === "auto"}
+                            value={finderMode === "auto" ? "Pan-India Top Cities" : discoveryCity}
+                            onChange={(event) => {
+                              setDiscoveryCity(event.target.value);
+                              if (finderFieldErrors.city) {
+                                setFinderFieldErrors((prev) => ({ ...prev, city: undefined }));
+                              }
+                              if (discoveryError) setDiscoveryError("");
+                            }}
+                            maxLength={80}
+                            placeholder="Mumbai, Maharashtra"
+                          />
+                        </div>
+                        {finderFieldErrors.city && finderMode === "manual" && (
+                          <p className="field-error-text">{finderFieldErrors.city}</p>
+                        )}
+                      </div>
+
+                      <div className="finder-bar-field finder-slider-field">
+                        <div className="finder-slider-head">
+                          <label htmlFor="finder-target-slider">Target Lead Count</label>
+                          <strong>{targetCount.toLocaleString("en-IN")} leads</strong>
+                        </div>
+                        <input
+                          id="finder-target-slider"
+                          type="range"
+                          className="finder-range-slider"
+                          min={minSlider}
+                          max={maxTarget}
+                          value={Math.max(minSlider, targetCount)}
+                          onChange={(event) => {
+                            const next = Number(event.target.value);
+                            setDiscoveryLimit(Number.isFinite(next) ? next : minSlider);
+                          }}
+                        />
+                        <div className="finder-slider-ticks" aria-hidden="true">
+                          <span>{minSlider}</span>
+                          <span>{Math.round((minSlider + maxTarget) / 2)}</span>
+                          <span>{maxTarget}</span>
                         </div>
                       </div>
 
-                      <div className="outreach-preview-box finder-summary-box">
-                        <div className="outreach-preview-head">
-                          <strong>Run Summary</strong>
-                          <span className="finder-autosave-pill">Auto-save ON</span>
-                        </div>
-                        <div className="finder-summary-rows">
-                          <div>
-                            <span>Mode</span>
-                            <strong>
-                              {finderMode === "manual" ? "Targeted Market" : "Auto-Find India"}
-                            </strong>
-                          </div>
-                          <div>
-                            <span>Scope</span>
-                            <strong>
-                              {finderMode === "manual"
-                                ? discoveryCategory.trim() && discoveryCity.trim()
-                                  ? `${discoveryCategory.trim()} · ${discoveryCity.trim()}`
-                                  : "Enter category & city"
-                                : "12 Pan-India niches"}
-                            </strong>
-                          </div>
-                          <div>
-                            <span>Target yield</span>
-                            <strong>{targetCount} new verified mobiles</strong>
-                          </div>
-                          <div>
-                            <span>Estimated hold</span>
-                            <strong>₹{targetCount.toLocaleString("en-IN")}</strong>
-                          </div>
-                          <div>
-                            <span>Balance after hold</span>
-                            <strong className={balanceShortfall > 0 ? "finder-warn-val" : ""}>
-                              {balanceShortfall > 0
-                                ? `Need ₹${balanceShortfall.toLocaleString("en-IN")} more`
-                                : `₹${(balance - targetCount).toLocaleString("en-IN")}`}
-                            </strong>
-                          </div>
-                        </div>
+                      <div className="finder-bar-cta">
                         <button
                           type="button"
-                          className="primary-button macos-control finder-launch-btn"
+                          className="primary-button macos-control finder-search-submit-btn"
                           disabled={isDiscoveryActive || discoveryStarting !== null}
                           onClick={() => startDiscovery(finderMode)}
                         >
-                          {discoveryStarting !== null ? (
-                            <>
-                              <i className="loading-spinner" /> Starting discovery…
-                            </>
-                          ) : isDiscoveryActive ? (
-                            "Discovery currently running…"
-                          ) : finderMode === "manual" ? (
-                            `Start Targeted Search (₹${targetCount}) →`
-                          ) : (
-                            `Launch Pan-India Search (₹${targetCount}) →`
-                          )}
+                          <SearchIcon size={15} aria-hidden="true" />
+                          <span>
+                            {discoveryStarting !== null
+                              ? "Searching…"
+                              : isDiscoveryActive
+                                ? "Running…"
+                                : "Start Search"}
+                          </span>
                         </button>
-                        {(isDiscoveryActive || discoveryStarting !== null) && (
-                          <small className="disabled-reason-hint" role="note">
-                            Search is currently in progress—wait for this batch to complete before launching another.
-                          </small>
-                        )}
-                        <small className="finder-summary-foot">
-                          Invalid phones &amp; duplicates are skipped and unused ₹ is auto-refunded when finished.
-                        </small>
                       </div>
                     </div>
+
+                    <div className="finder-bar-foot">
+                      <div className="finder-mode-pills">
+                        <button
+                          type="button"
+                          className={`finder-mode-link${finderMode === "manual" ? " active" : ""}`}
+                          onClick={() => {
+                            setFinderMode("manual");
+                            setDiscoveryLimit((prev) =>
+                              Number.isFinite(prev) && prev > 0 ? Math.min(50, Math.floor(prev)) : 25,
+                            );
+                          }}
+                        >
+                          Targeted Search (1–50)
+                        </button>
+                        <button
+                          type="button"
+                          className={`finder-mode-link${finderMode === "auto" ? " active" : ""}`}
+                          onClick={() => {
+                            setFinderMode("auto");
+                            setDiscoveryLimit((prev) => Math.max(25, Math.min(1000, prev || 50)));
+                          }}
+                        >
+                          Auto-Find Pan-India (25–1,000)
+                        </button>
+                      </div>
+                      <span className="finder-rate-note">
+                        ₹1 / verified lead · Auto-saved to Saved Leads · Invalid numbers refunded
+                      </span>
+                    </div>
+                    {(isDiscoveryActive || discoveryStarting !== null) && (
+                      <small className="disabled-reason-hint" role="note">
+                        Search is currently in progress—wait for this batch to complete before launching another.
+                      </small>
+                    )}
                   </div>
 
                   {discoveryError && (
@@ -8706,21 +8454,17 @@ export default function DashboardClient({
                     <div className="panel job-panel finder-job-card macos-card">
                       <div className="panel-heading">
                         <div>
-                          <span className="panel-kicker">
-                            Discovery progress
-                          </span>
+                          <span className="panel-kicker">Discovery progress</span>
                           <h2>
                             {discoveryJob.status === "queued" || discoveryJob.status === "retrying"
                               ? "Discovery queued…"
                               : discoveryJob.status === "running"
-                              ? "Finding verified businesses…"
-                              : discoveryJob.status === "complete"
-                                ? "Discovery complete"
-                                : "Discovery stopped"}
+                                ? "Finding verified businesses…"
+                                : discoveryJob.status === "complete"
+                                  ? "Discovery complete"
+                                  : "Discovery stopped"}
                           </h2>
-                          <p>
-                            {discoveryJob.category} · {discoveryJob.city}
-                          </p>
+                          <p>{discoveryJob.category} · {discoveryJob.city}</p>
                         </div>
                         <span className="job-state">{discoveryJob.status}</span>
                       </div>
@@ -8732,9 +8476,7 @@ export default function DashboardClient({
                             }}
                           />
                         </div>
-                        <span>
-                          {discoveryJob.saved} / {discoveryJob.target} new
-                        </span>
+                        <span>{discoveryJob.saved} / {discoveryJob.target} new</span>
                       </div>
                       <div className="finder-job-foot">
                         <p className="job-message">
@@ -8750,164 +8492,36 @@ export default function DashboardClient({
                             className="saved-header-btn macos-control"
                             onClick={() => changeSection("Saved leads")}
                           >
-                            View Saved leads →
+                            View Saved Leads →
                           </button>
                         )}
                       </div>
                     </div>
                   )}
 
-                  <div className="finder-pool-section">
-                    <div className="finder-pool-head">
+                  <div className="finder-pool-section macos-card saas-table-card">
+                    <div className="saas-table-card-head">
                       <div>
-                        <span className="panel-kicker">Marketplace pool</span>
-                        <div className="saved-header-title-row">
-                          <h3>Available leads</h3>
-                          <span className="saved-count-badge">
-                            {filteredLeads.length === availableLeads.length
-                              ? availableLeads.length
-                              : `${filteredLeads.length} / ${availableLeads.length}`}
-                          </span>
-                        </div>
+                        <h2>Discovered Leads</h2>
+                        <p>Showing real-time local business prospects</p>
                       </div>
-                      {hasPoolFilters && (
-                        <button
-                          type="button"
-                          className="saved-reset-link"
-                          onClick={() => {
-                            setLeadSearch("");
-                            setLeadCategory("All industries");
-                            setLeadLocation("All locations");
-                            setLeadIntentFilter("all");
-                          }}
-                        >
-                          Reset filters
-                        </button>
-                      )}
-                    </div>
-
-                    {(availableLeads.length > 0 || Boolean(leadSearch.trim())) && (
-                      <div className="saved-toolbar-card macos-card">
-                        <div className="saved-toolbar-top">
-                          <label className="lead-search saved-lead-search">
-                            <SearchGlyph size={15} />
-                            <input
-                              className="macos-input"
-                              id="lead-search-input"
-                              value={leadSearch}
-                              onChange={(event) => setLeadSearch(event.target.value)}
-                              placeholder="Search available leads by business, city, or email..."
-                              aria-label="Search leads"
-                            />
-                            {leadSearch && (
-                              <button
-                                type="button"
-                                className="saved-search-clear"
-                                aria-label="Clear search"
-                                onClick={() => setLeadSearch("")}
-                              >
-                                <X size={13} />
-                              </button>
-                            )}
-                          </label>
-                          <select
-                            className="macos-input saved-category-select"
-                            value={leadCategory}
-                            onChange={(event) => setLeadCategory(event.target.value)}
-                            aria-label="Filter marketplace leads by industry"
-                          >
-                            <option>All industries</option>
-                            {categories.map((category) => (
-                              <option key={category}>{category}</option>
-                            ))}
-                          </select>
-                          <select
-                            className="macos-input saved-category-select"
-                            value={leadLocation}
-                            onChange={(event) => setLeadLocation(event.target.value)}
-                            aria-label="Filter marketplace leads by location"
-                          >
-                            <option>All locations</option>
-                            {locations.map((location) => (
-                              <option key={location}>{location}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="saved-segment-track" role="tablist" aria-label="High-intent prospect filters">
-                          {(
-                            [
-                              ["all", `All (${availableLeads.length})`],
-                              ["hot", `Hot 70+ (${availableLeads.filter((l) => matchesPoolIntentFilter(l, "hot")).length})`],
-                              ["no_website", `No Website / HTTP (${availableLeads.filter((l) => matchesPoolIntentFilter(l, "no_website")).length})`],
-                              ["mobile_ready", `Mobile Ready (${availableLeads.filter((l) => matchesPoolIntentFilter(l, "mobile_ready")).length})`],
-                              ["has_instagram", `Has IG (${availableLeads.filter((l) => matchesPoolIntentFilter(l, "has_instagram")).length})`],
-                              ["low_rating", `Low Rating <4★ (${availableLeads.filter((l) => matchesPoolIntentFilter(l, "low_rating")).length})`],
-                            ] as const
-                          ).map(([intentKey, label]) => (
-                            <button
-                              key={intentKey}
-                              type="button"
-                              role="tab"
-                              aria-selected={leadIntentFilter === intentKey}
-                              className={`saved-segment-btn${leadIntentFilter === intentKey ? " active" : ""}`}
-                              onClick={() => setLeadIntentFilter(intentKey)}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="saved-leads-list">
-                      {!walletReady && availableLeads.length === 0 && (
-                        <>
-                          {[0, 1, 2].map((idx) => (
-                            <div className="lead-row-skeleton macos-card" key={`avail-skel-${idx}`} aria-hidden="true">
-                              <span className="skeleton-block skeleton-avatar" />
-                              <div className="skeleton-copy">
-                                <span className="skeleton-block skeleton-title" />
-                                <span className="skeleton-block skeleton-subtitle" />
-                              </div>
-                              <span className="skeleton-block skeleton-pill" />
-                            </div>
-                          ))}
-                        </>
-                      )}
-                      {walletReady && availableLeads.length === 0 && (
-                        <div className="empty-state macos-card">
-                          <strong>No admin marketplace leads right now</strong>
-                          <small>
-                            Use the Discovery Studio above to generate fresh verified business leads straight into Saved leads.
-                          </small>
+                      <div className="finder-table-head-right">
+                        <span className="finder-leads-count-label">
+                          {filteredLeads.length} leads found
+                        </span>
+                        {(availableLeads.length > 0 || Boolean(leadSearch.trim())) && (
                           <button
-                            className="primary-button macos-control"
                             type="button"
-                            onClick={() => {
-                              const targetInput = document.querySelector<HTMLInputElement>(".finder-studio-card input");
-                              const prefersReduced =
-                                typeof window !== "undefined" &&
-                                window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-                              targetInput?.scrollIntoView({
-                                behavior: prefersReduced ? "auto" : "smooth",
-                                block: "center",
-                              });
-                              targetInput?.focus();
-                            }}
+                            className="text-button macos-control"
+                            onClick={() => setFinderPoolSearchOpen((v) => !v)}
                           >
-                            Discover leads <span>→</span>
+                            {finderPoolSearchOpen ? "Hide filters" : "Filter"}
                           </button>
-                        </div>
-                      )}
-                      {availableLeads.length > 0 && filteredLeads.length === 0 && (
-                        <div className="empty-state macos-card">
-                          <strong>No matching leads</strong>
-                          <small>
-                            Try another keyword, industry or location.
-                          </small>
+                        )}
+                        {hasPoolFilters && (
                           <button
-                            className="primary-button macos-control"
                             type="button"
+                            className="saved-reset-link"
                             onClick={() => {
                               setLeadSearch("");
                               setLeadCategory("All industries");
@@ -8915,88 +8529,183 @@ export default function DashboardClient({
                               setLeadIntentFilter("all");
                             }}
                           >
-                            Reset search &amp; filters <span>→</span>
+                            Reset filters
                           </button>
-                        </div>
-                      )}
-                      {filteredLeads.filter((lead) => Boolean(lead?.id)).map((lead) => {
-                        const igDisplay = lead.instagram
-                          ? lead.instagram
-                              .replace(/^https?:\/\/(www\.|m\.)?instagram\.com\//i, "@")
-                              .split("?")[0]
-                              .replace(/\/$/, "")
-                          : null;
-                        const prospectScore = computeLeadProspectScore(lead);
-                        return (
-                        <div className="saved-lead saved-lead-row macos-card" key={lead.id}>
-                          <div className="saved-lead-left">
-                            <span className="mini-avatar lead-avatar saved-lead-avatar">
-                              {lead.name.slice(0, 2).toUpperCase()}
-                            </span>
-                            <div className="saved-lead-details">
-                              <div className="saved-lead-headline">
-                                <strong>{lead.name}</strong>
-                                <span
-                                  className={
-                                    prospectScore.tier === "hot"
-                                      ? "due-badge overdue"
-                                      : prospectScore.tier === "warm"
-                                        ? "due-badge today"
-                                        : "crm-stage-pill"
-                                  }
-                                  title={`Prospect intent score: ${prospectScore.score}/100`}
-                                >
-                                  {prospectScore.tier === "hot" ? "Hot" : prospectScore.tier === "warm" ? "Warm" : "Std"} · {prospectScore.score}
-                                </span>
-                                {prospectScore.badges.slice(0, 2).map((badge) => (
-                                  <span key={badge} className="audit-pill">
-                                    {badge}
-                                  </span>
-                                ))}
-                              </div>
-                              <div className="saved-lead-meta-row">
-                                {(lead.work || lead.location) && (
-                                  <span className="saved-lead-subline">
-                                    {[lead.work, lead.location].filter(Boolean).join(" · ")}
-                                  </span>
-                                )}
-                                {lead.phone && (
-                                  <span className="saved-inline-contact">
-                                    <Phone size={11.5} strokeWidth={2} aria-hidden="true" />
-                                    +91 ••••••{lead.phone.slice(-4)}
-                                  </span>
-                                )}
-                                {lead.email && (
-                                  <span className="saved-inline-contact" title={lead.email}>
-                                    <Mail size={11.5} strokeWidth={2} aria-hidden="true" />
-                                    {lead.email}
-                                  </span>
-                                )}
-                                {igDisplay && (
-                                  <span className="saved-inline-contact ig saved-handle-badge" title={igDisplay}>
-                                    <InstagramGlyph size={11.5} />
-                                    {igDisplay}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="saved-lead-dock">
+                        )}
+                      </div>
+                    </div>
+
+                    {finderPoolSearchOpen && (availableLeads.length > 0 || Boolean(leadSearch.trim())) && (
+                      <div className="finder-inline-filter-row">
+                        <label className="lead-search saved-lead-search">
+                          <SearchGlyph size={14} />
+                          <input
+                            className="macos-input"
+                            id="lead-search-input"
+                            value={leadSearch}
+                            onChange={(event) => setLeadSearch(event.target.value)}
+                            placeholder="Filter by business, city, or email..."
+                            aria-label="Search leads"
+                          />
+                          {leadSearch && (
                             <button
                               type="button"
-                              className="primary-button macos-control finder-unlock-btn"
-                              disabled={unlockingLeadId !== null}
-                              onClick={() => purchaseLead(lead.id)}
+                              className="saved-search-clear"
+                              aria-label="Clear search"
+                              onClick={() => setLeadSearch("")}
                             >
-                              {unlockingLeadId === lead.id
-                                ? "Unlocking…"
-                                : "Unlock ₹1 →"}
+                              <X size={13} />
                             </button>
+                          )}
+                        </label>
+                        <select
+                          className="macos-input saved-category-select"
+                          value={leadCategory}
+                          onChange={(event) => setLeadCategory(event.target.value)}
+                          aria-label="Filter marketplace leads by industry"
+                        >
+                          <option>All industries</option>
+                          {categories.map((category) => (
+                            <option key={category}>{category}</option>
+                          ))}
+                        </select>
+                        <select
+                          className="macos-input saved-category-select"
+                          value={leadLocation}
+                          onChange={(event) => setLeadLocation(event.target.value)}
+                          aria-label="Filter marketplace leads by location"
+                        >
+                          <option>All locations</option>
+                          {locations.map((location) => (
+                            <option key={location}>{location}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {!walletReady && availableLeads.length === 0 && (
+                      <div className="saved-leads-list" style={{ padding: "12px 22px 20px" }}>
+                        {[0, 1, 2].map((idx) => (
+                          <div className="lead-row-skeleton macos-card" key={`avail-skel-${idx}`} aria-hidden="true">
+                            <span className="skeleton-block skeleton-avatar" />
+                            <div className="skeleton-copy">
+                              <span className="skeleton-block skeleton-title" />
+                              <span className="skeleton-block skeleton-subtitle" />
+                            </div>
+                            <span className="skeleton-block skeleton-pill" />
                           </div>
-                        </div>
-                        );
-                      })}
-                    </div>
+                        ))}
+                      </div>
+                    )}
+                    {walletReady && availableLeads.length === 0 && (
+                      <div className="empty-state saas-table-empty">
+                        <strong>No admin marketplace leads right now</strong>
+                        <small>
+                          Use the Search bar above to generate fresh verified business leads straight into Saved Leads.
+                        </small>
+                        <button
+                          className="primary-button macos-control"
+                          type="button"
+                          onClick={() => {
+                            const targetInput = document.querySelector<HTMLInputElement>("#finder-category-input");
+                            const prefersReduced =
+                              typeof window !== "undefined" &&
+                              window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+                            targetInput?.scrollIntoView({
+                              behavior: prefersReduced ? "auto" : "smooth",
+                              block: "center",
+                            });
+                            targetInput?.focus();
+                          }}
+                        >
+                          Discover leads <span>→</span>
+                        </button>
+                      </div>
+                    )}
+                    {availableLeads.length > 0 && filteredLeads.length === 0 && (
+                      <div className="empty-state saas-table-empty">
+                        <strong>No matching leads</strong>
+                        <small>Try another keyword, industry or location.</small>
+                        <button
+                          className="primary-button macos-control"
+                          type="button"
+                          onClick={() => {
+                            setLeadSearch("");
+                            setLeadCategory("All industries");
+                            setLeadLocation("All locations");
+                            setLeadIntentFilter("all");
+                          }}
+                        >
+                          Reset search &amp; filters <span>→</span>
+                        </button>
+                      </div>
+                    )}
+                    {filteredLeads.length > 0 && (
+                      <div className="saas-data-table-wrap">
+                        <table className="saas-data-table">
+                          <thead>
+                            <tr>
+                              <th>Business Name</th>
+                              <th>Category</th>
+                              <th>Location</th>
+                              <th>Contact Available</th>
+                              <th>Quality</th>
+                              <th>Estimated Cost</th>
+                              <th className="col-right">Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredLeads.filter((lead) => Boolean(lead?.id)).map((lead) => {
+                              const prospectScore = computeLeadProspectScore(lead);
+                              return (
+                                <tr key={lead.id}>
+                                  <td>
+                                    <strong className="table-primary-title">{lead.name}</strong>
+                                  </td>
+                                  <td>{normalizeLeadCategoryLabel(lead) || lead.work || "Local Business"}</td>
+                                  <td>{lead.location || "India"}</td>
+                                  <td>
+                                    <div className="table-badge-group">
+                                      {lead.phone && (
+                                        <span className="saas-soft-pill is-emerald">WhatsApp ✓</span>
+                                      )}
+                                      {lead.email && (
+                                        <span className="saas-soft-pill is-neutral">Email ✓</span>
+                                      )}
+                                      {!lead.phone && !lead.email && (
+                                        <span className="saas-soft-pill is-neutral">Listing</span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <span
+                                      className="saas-soft-pill is-emerald"
+                                      title={`Prospect intent score: ${prospectScore.score}/100`}
+                                    >
+                                      ✓ Verified
+                                    </span>
+                                  </td>
+                                  <td className="tabular-nums">₹1 / lead</td>
+                                  <td className="col-right">
+                                    <button
+                                      type="button"
+                                      className="primary-button macos-control table-action-pill"
+                                      disabled={unlockingLeadId !== null}
+                                      onClick={() => purchaseLead(lead.id)}
+                                    >
+                                      <Lock size={12.5} aria-hidden="true" />
+                                      <span>
+                                        {unlockingLeadId === lead.id ? "Unlocking…" : "Unlock ₹1"}
+                                      </span>
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
                 </section>
               </FindLeadsPage>
@@ -9005,53 +8714,11 @@ export default function DashboardClient({
             {workspaceResolved && activeNav === "Saved leads" && (
               <SavedLeadsPage>
                 <section className="page-panel saved-workspace">
-                  <div className="saved-header-card macos-card saas-flat-header">
-                    <div className="saved-header-main">
-                      <span className="panel-kicker">Saved pipeline</span>
-                      <div className="saved-header-title-row">
-                        <h2>Saved leads</h2>
-                        <span className="saved-count-badge">
-                          <RollingNumber value={filteredSavedLeads.length} />
-                          {filteredSavedLeads.length !== savedLeads.length && (
-                            <> / {savedLeads.length.toLocaleString("en-IN")}</>
-                          )}
-                        </span>
-                      </div>
-
-                    </div>
-                    <div className="saved-header-actions">
-                      {(savedLeads.length > 0 || Boolean(savedLeadSearch.trim())) && (
-                        <button
-                          type="button"
-                          className={`saved-header-btn macos-control${previewOutreachOpen ? " active" : ""}`}
-                          onClick={() => setPreviewOutreachOpen((v) => !v)}
-                        >
-                          <SlidersHorizontal size={13} strokeWidth={1.9} />
-                          {previewOutreachOpen ? "Hide Templates" : "Templates"}
-                        </button>
-                      )}
-                      {workspaceCaps.canManageTemplates && (
-                        <button
-                          type="button"
-                          className="saved-header-btn macos-control"
-                          onClick={() => openSettingsOutreach("whatsapp")}
-                        >
-                          <FileText size={13} strokeWidth={1.9} />
-                          <span>Outreach Config</span>
-                          <ArrowRight size={13} strokeWidth={1.9} aria-hidden="true" />
-                        </button>
-                      )}
-                      {filteredSavedLeads.length > 0 && (
-                        <button
-                          type="button"
-                          className="saved-header-btn macos-control"
-                          onClick={() => void exportSavedLeadsCsv(false)}
-                        >
-                          <Download size={13} strokeWidth={1.9} />
-                          Export CSV
-                        </button>
-                      )}
-                    </div>
+                  <div className="page-canvas-head">
+                    <h1>Saved Leads</h1>
+                    <p className="eyebrow dashboard-header-subtitle">
+                      Manage, message, and track your unlocked leads.
+                    </p>
                   </div>
                   {(() => {
                     const readySavedCount = savedLeads.filter(
@@ -9060,58 +8727,62 @@ export default function DashboardClient({
                     const contactedSavedCount = savedLeads.filter(
                       (lead) => isLeadConnected(lead) || isLeadSmsSent(lead) || isLeadEmailSent(lead),
                     ).length;
-                    const replyRatePct =
+                    const wonSavedCount = savedLeads.filter((lead) => lead.crmStage === "won").length;
+                    const completionPct = savedLeads.length > 0
+                      ? Math.round((contactedSavedCount / savedLeads.length) * 100)
+                      : 0;
+                    const conversionPct =
                       savedLeads.length > 0
-                        ? ((repliedLeadCount / savedLeads.length) * 100).toFixed(1)
+                        ? (((wonSavedCount || repliedLeadCount) / savedLeads.length) * 100).toFixed(1)
                         : "0.0";
                     return (
                       <div className="stats-grid stats-grid-4 saved-kpi-grid">
                         <article className="stat-card macos-card kpi-saas-card">
                           <span className="kpi-circle-badge is-indigo" aria-hidden="true">
-                            <Users size={16} strokeWidth={1.9} />
+                            <IndianRupee size={16} strokeWidth={1.9} />
                           </span>
                           <span className="stat-label">Total Leads</span>
                           <strong>
                             <RollingNumber value={savedLeads.length} />
                           </strong>
                           <span className="stat-meta kpi-delta-row">
-                            <span className="kpi-delta-text is-indigo">★ {starredLeadCount}</span>
+                            <span className="kpi-delta-pill is-up">↑ {starredLeadCount}</span>
                             <span>starred prospects</span>
                           </span>
                         </article>
                         <article className="stat-card macos-card kpi-saas-card">
                           <span className="kpi-circle-badge is-violet" aria-hidden="true">
-                            <Sparkles size={16} strokeWidth={1.9} />
+                            <Users size={16} strokeWidth={1.9} />
                           </span>
-                          <span className="stat-label">New &amp; Ready</span>
+                          <span className="stat-label">New Leads</span>
                           <strong>
                             <RollingNumber value={readySavedCount} />
                           </strong>
                           <span className="stat-meta kpi-delta-row">
-                            <span>Awaiting first outreach</span>
+                            <span>awaiting outreach</span>
                           </span>
                         </article>
                         <article className="stat-card macos-card kpi-saas-card">
-                          <span className="kpi-circle-badge is-blue" aria-hidden="true">
-                            <MessageSquare size={16} strokeWidth={1.9} />
+                          <span className="kpi-circle-badge is-indigo" aria-hidden="true">
+                            <Mail size={16} strokeWidth={1.9} />
                           </span>
                           <span className="stat-label">Contacted</span>
                           <strong>
                             <RollingNumber value={contactedSavedCount} />
                           </strong>
                           <span className="stat-meta kpi-delta-row">
-                            <span>{savedLeads.filter((lead) => isLeadConnected(lead)).length} WhatsApp sent</span>
+                            <span>{completionPct}% completion</span>
                           </span>
                         </article>
                         <article className="stat-card macos-card kpi-saas-card">
-                          <span className="kpi-circle-badge is-emerald" aria-hidden="true">
+                          <span className="kpi-circle-badge is-indigo" aria-hidden="true">
                             <TrendingUp size={16} strokeWidth={1.9} />
                           </span>
-                          <span className="stat-label">Reply Rate</span>
-                          <strong>{replyRatePct}%</strong>
+                          <span className="stat-label">Conversion Rate</span>
+                          <strong>{conversionPct}%</strong>
                           <span className="stat-meta kpi-delta-row">
-                            <span className="kpi-delta-text is-up">↑ {repliedLeadCount} replied</span>
-                            <span>{followupDueCount} due</span>
+                            <span className="kpi-delta-pill is-up">↑ {repliedLeadCount} replied</span>
+                            <span>{wonSavedCount} won</span>
                           </span>
                         </article>
                       </div>
@@ -9128,78 +8799,6 @@ export default function DashboardClient({
                       onDismiss={() => setPaymentError("")}
                     />
                   )}
-                  {whatsappStatusReady &&
-                    !whatsappConnected &&
-                    !whatsappLinked &&
-                    !["starting", "reconnecting", "authenticated"].includes(whatsappState) && (
-                    <div className="saved-connect-strip macos-card">
-                      <div className="saved-connect-copy">
-                        <WhatsAppGlyph size={15} />
-                        <span>
-                          <strong>WhatsApp disconnected.</strong> Link once to send one-click WhatsApp outreach.
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="saved-header-btn macos-control"
-                        onClick={connectWhatsApp}
-                      >
-                        Connect WhatsApp →
-                      </button>
-                    </div>
-                  )}
-                  {savedLeads.length >= 3 &&
-                    workspaceCaps.canViewWallet &&
-                    !milestoneNudgeDismissed &&
-                    referralSummary?.myCode && (
-                      <div className="saved-connect-strip saved-milestone-strip macos-card">
-                        <div className="saved-connect-copy">
-                          <span>
-                            <strong>{savedLeads.length} leads unlocked!</strong>{" "}
-                            {activeWorkspacePlan.planId === "payg"
-                              ? "Invite a friend for ₹10 bonus, or remove the LeadGlut WhatsApp footer for ₹1/mo."
-                              : "Invite an agency friend — both earn ₹10 after +91 verify & ₹100 recharge."}
-                          </span>
-                        </div>
-                        <div className="saved-milestone-actions">
-                          <a
-                            href={`https://wa.me/?text=${encodeURIComponent(`Unlock verified Indian local business leads from ₹1/lead & automate WhatsApp on LeadGlut. Sign up via my invite for ₹${referralSummary.rewardRupees} credit: ${buildGrowthShareUrl(typeof window !== "undefined" ? window.location.origin : "https://leadglut.in", referralSummary.myCode, "whatsapp")}`)}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="saved-header-btn macos-control"
-                          >
-                            Share &amp; Earn ₹{referralSummary.rewardRupees} ↗
-                          </a>
-                          {activeWorkspacePlan.planId === "payg" && (
-                            <button
-                              type="button"
-                              className="saved-header-btn macos-control"
-                              onClick={() => {
-                                setWalletSectionTab("plans");
-                                setActiveNav("Wallet");
-                              }}
-                            >
-                              Remove footer (₹1/mo) →
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="saved-header-btn macos-control"
-                            aria-label="Dismiss referral milestone notice"
-                            onClick={() => {
-                              setMilestoneNudgeDismissed(true);
-                              try {
-                                window.localStorage.setItem("leadglut-milestone-nudge-dismissed", "1");
-                              } catch {
-                                // Ignore storage restriction.
-                              }
-                            }}
-                          >
-                            Dismiss
-                          </button>
-                        </div>
-                      </div>
-                    )}
                   {previewOutreachOpen && savedLeads.length > 0 && (() => {
                     const sampleLead: Lead = selectedSavedLeadObjects[0] || filteredSavedLeads[0] || savedLeads[0];
                     const channelPresets = userTemplates.filter((tpl) => tpl.channel === savedTemplateTab);
@@ -9510,11 +9109,54 @@ export default function DashboardClient({
                       </div>
                     );
                   })()}
-                  {(savedLeads.length > 0 || Boolean(savedLeadSearch.trim())) && (
-                    <div className="saved-toolbar-card macos-card">
-                      <div className="saved-toolbar-top">
+                  {(savedLeads.length > 0 || Boolean(savedLeadSearch.trim())) && (() => {
+                    const readyCount = savedLeads.filter(
+                      (lead) => !isLeadConnected(lead) && !isLeadSmsSent(lead) && !isLeadEmailSent(lead),
+                    ).length;
+                    const contactedCount = savedLeads.filter(
+                      (lead) => isLeadConnected(lead) || isLeadSmsSent(lead) || isLeadEmailSent(lead),
+                    ).length;
+                    const wonCount = savedLeads.filter((lead) => lead.crmStage === "won").length;
+                    return (
+                    <div className="saved-saas-toolbar">
+                      <div className="saved-toolbar-pills">
+                        <LiquidGlassPillBar
+                          role="tablist"
+                          ariaLabel="Filter saved leads"
+                          className="saved-segment-track saved-pills-row"
+                          buttonClassName="saved-segment-btn saved-filter-pill"
+                          activeButtonClassName="active"
+                          activeId={savedLeadFilter}
+                          onSelect={(filterKey) => {
+                            setSavedFilterDirection(
+                              computeDirectionalSlide(SAVED_FILTER_ORDER, savedLeadFilter, filterKey),
+                            );
+                            setSavedLeadFilter(
+                              filterKey as
+                                | "all"
+                                | "ready"
+                                | "starred"
+                                | "whatsapp_sent"
+                                | "ig_active"
+                                | "replied"
+                                | "followup"
+                                | "won"
+                                | "no_website",
+                            );
+                            setSavedPage(1);
+                          }}
+                          items={[
+                            { id: "all", label: `All (${savedLeads.length})` },
+                            { id: "ready", label: `New (${readyCount})` },
+                            { id: "whatsapp_sent", label: `Contacted (${contactedCount})` },
+                            { id: "followup", label: `Follow-up (${followupDueCount})` },
+                            { id: "won", label: `Won (${wonCount})` },
+                          ]}
+                        />
+                      </div>
+                      <div className="saved-toolbar-top saved-toolbar-right">
                         <label className="lead-search saved-lead-search">
-                          <SearchGlyph size={15} />
+                          <SearchGlyph size={14} />
                           <input
                             className="macos-input"
                             value={savedLeadSearch}
@@ -9522,7 +9164,7 @@ export default function DashboardClient({
                               setSavedLeadSearch(event.target.value);
                               setSavedPage(1);
                             }}
-                            placeholder="Search name, phone, city, email, notes, or reply..."
+                            placeholder="Filter by tag..."
                             aria-label="Search saved leads"
                           />
                           {savedLeadSearch && (
@@ -9539,105 +9181,20 @@ export default function DashboardClient({
                             </button>
                           )}
                         </label>
-                        {savedCategoryOptions.length > 0 && (
-                          <select
-                            className="macos-input saved-category-select"
-                            value={savedLeadCategory}
-                            onChange={(event) => {
-                              setSavedLeadCategory(event.target.value);
-                              setSavedPage(1);
-                            }}
-                            aria-label="Filter saved leads by category"
-                          >
-                            <option value="all">All categories ({savedLeads.length})</option>
-                            {savedCategoryOptions.map((cat) => (
-                              <option key={cat.label} value={cat.label}>
-                                {cat.label} ({cat.count})
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        <select
-                          className="macos-input saved-category-select"
-                          value={savedLeadStageFilter}
-                          onChange={(event) => {
-                            setSavedLeadStageFilter(event.target.value);
-                            setSavedPage(1);
-                          }}
-                          aria-label="Filter saved leads by CRM stage"
-                        >
-                          <option value="all">All CRM stages</option>
-                          {CRM_STAGES.map((stage) => (
-                            <option key={stage.id} value={stage.id}>
-                              {stage.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="saved-toolbar-bottom">
-                        <LiquidGlassPillBar
-                          role="tablist"
-                          ariaLabel="Filter saved leads"
-                          className="saved-segment-track"
-                          buttonClassName="saved-segment-btn"
-                          activeButtonClassName="active"
-                          activeId={savedLeadFilter}
-                          onSelect={(filterKey) => {
-                            setSavedFilterDirection(
-                              computeDirectionalSlide(SAVED_FILTER_ORDER, savedLeadFilter, filterKey),
-                            );
-                            setSavedLeadFilter(
-                              filterKey as
-                                | "all"
-                                | "ready"
-                                | "starred"
-                                | "whatsapp_sent"
-                                | "ig_active"
-                                | "replied"
-                                | "followup"
-                                | "no_website",
-                            );
-                            setSavedPage(1);
-                          }}
-                          items={[
-                            { id: "all", label: "All" },
-                            { id: "ready", label: "Ready" },
-                            {
-                              id: "starred",
-                              label: `Starred${starredLeadCount ? ` (${starredLeadCount})` : ""}`,
-                            },
-                            {
-                              id: "replied",
-                              label: `Replied${repliedLeadCount ? ` (${repliedLeadCount})` : ""}`,
-                            },
-                            {
-                              id: "followup",
-                              label: `Follow-ups${followupDueCount ? ` (${followupDueCount})` : ""}`,
-                            },
-                            { id: "no_website", label: "No Website" },
-                          ]}
-                        />
-                        {(Boolean(savedLeadSearch.trim()) ||
-                          savedLeadFilter !== "all" ||
-                          savedLeadCategory !== "all" ||
-                          savedLeadStageFilter !== "all") && (
+                        {filteredSavedLeads.length > 0 && (
                           <button
                             type="button"
-                            className="saved-reset-link"
-                            onClick={() => {
-                              setSavedLeadSearch("");
-                              setSavedLeadFilter("all");
-                              setSavedLeadCategory("all");
-                              setSavedLeadStageFilter("all");
-                              setSavedPage(1);
-                            }}
+                            className="saved-export-btn macos-control"
+                            onClick={() => void exportSavedLeadsCsv(false)}
                           >
-                            Reset filters
+                            <Download size={14} strokeWidth={1.9} />
+                            <span>Export CSV</span>
                           </button>
                         )}
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
                   {(filteredSavedLeads.length > 0 || selectedSavedLeadIds.length > 0) && (
                     <div
                       className={`saved-selection-bar macos-card${selectedSavedLeadIds.length > 0 ? " has-selection" : ""}`}
@@ -9845,518 +9402,418 @@ export default function DashboardClient({
                           : FEEL_SPRING_SMALL
                       }
                     >
-                    {paginatedSavedLeads.filter((lead) => Boolean(lead?.id)).map((lead, idx) => {
-                      const websiteAudit = auditLeadWebsite(lead.website, lead.instagram);
-                      const leadStageId = lead.crmStage || (lead.whatsappReplied ? "replied" : (isLeadConnected(lead) || isLeadSmsSent(lead) || isLeadEmailSent(lead) ? "contacted" : "new"));
-                      const followDue = isFollowUpDue(lead.followUpAt);
-                      const telHref = buildTelHref(lead.phone);
-                      const igDisplay = lead.instagram
-                        ? lead.instagram
-                            .replace(/^https?:\/\/(www\.|m\.)?instagram\.com\//i, "@")
-                            .split("?")[0]
-                            .replace(/\/$/, "")
-                        : null;
-                      const isSelected = selectedSavedLeadSet.has(lead.id);
-                      const isRowWhatsAppBusy = contactingLeadIds.includes(lead.id);
-                      const isRowSmsBusy = sendingSmsLeadIds.includes(lead.id);
-                      const isRowEmailBusy = emailingLeadIds.includes(lead.id);
-                      const hasCrmMeta = Boolean(lead.crmNotes || lead.followUpAt || lead.unreadReply);
-                      return (
-                      <motion.div
-                        className={`saved-lead saved-lead-row macos-card${lead.isFavorite ? " is-favorite" : ""}${isSelected ? " selected" : ""}${openLeadMenuId === lead.id ? " menu-open" : ""}`}
-                        key={lead.id}
-                        initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{
-                          duration: SKELETON_CROSSFADE_S,
-                          delay: prefersReducedMotion ? 0 : resolveCardStaggerDelay(idx),
-                          ease: FEEL_EASE_CROSSFADE,
-                        }}
-                      >
-                        <div className="saved-lead-left">
-                          <label className="saved-lead-select" aria-label={`Select ${lead.name}`}>
-                            <input
-                              type="checkbox"
-                              className="saved-lead-checkbox"
-                              checked={isSelected}
-                              onChange={() => toggleSavedLeadSelection(lead.id)}
-                            />
-                          </label>
-                          <span className="mini-avatar lead-avatar saved-lead-avatar">
-                            {lead.name.slice(0, 2).toUpperCase()}
+                    {paginatedSavedLeads.length > 0 && (
+                      <div className="macos-card saas-table-card saved-leads-table-card">
+                        <div className="saas-data-table-wrap">
+                          <table className="saas-data-table saved-saas-table">
+                            <thead>
+                              <tr>
+                                <th className="col-star" aria-label="Favorite" />
+                                <th>Business Name / Contact</th>
+                                <th>Status</th>
+                                <th>Phone</th>
+                                <th>Email</th>
+                                <th>Last Active</th>
+                                <th className="col-right">Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {paginatedSavedLeads.filter((lead) => Boolean(lead?.id)).map((lead) => {
+                                const leadStageId = lead.crmStage || (lead.whatsappReplied ? "replied" : (isLeadConnected(lead) || isLeadSmsSent(lead) || isLeadEmailSent(lead) ? "contacted" : "new"));
+                                const followDue = isFollowUpDue(lead.followUpAt);
+                                const telHref = buildTelHref(lead.phone);
+                                const igDisplay = lead.instagram
+                                  ? lead.instagram
+                                      .replace(/^https?:\/\/(www\.|m\.)?instagram\.com\//i, "@")
+                                      .split("?")[0]
+                                      .replace(/\/$/, "")
+                                  : null;
+                                const isSelected = selectedSavedLeadSet.has(lead.id);
+                                const isRowWhatsAppBusy = contactingLeadIds.includes(lead.id);
+                                const isRowSmsBusy = sendingSmsLeadIds.includes(lead.id);
+                                const isRowEmailBusy = emailingLeadIds.includes(lead.id);
+                                return (
+                                  <tr
+                                    key={lead.id}
+                                    className={`${lead.isFavorite ? "is-favorite" : ""}${isSelected ? " selected" : ""}`.trim()}
+                                  >
+                                    <td className="col-star">
+                                      <div className="table-star-select-wrap">
+                                        <LiquidHeartButton
+                                          active={Boolean(lead.isFavorite)}
+                                          busy={favoriteSyncingIds.includes(lead.id)}
+                                          onToggle={() => void toggleLeadFavorite(lead)}
+                                        />
+                                        <input
+                                          type="checkbox"
+                                          className="saved-lead-checkbox saved-table-check"
+                                          aria-label={`Select ${lead.name}`}
+                                          checked={isSelected}
+                                          onChange={() => toggleSavedLeadSelection(lead.id)}
+                                        />
+                                      </div>
+                                    </td>
+                                    <td>
+                                      <div className="table-lead-name-cell">
+                                        <strong>{lead.name}</strong>
+                                        <small>
+                                          {[lead.work || lead.category, lead.location].filter(Boolean).join(" · ") || "Local Business"}
+                                          {followDue ? ` · ${followDue === "overdue" ? "Overdue" : followDue === "today" ? "Today" : "Scheduled"}` : ""}
+                                        </small>
+                                      </div>
+                                    </td>
+                                    <td>
+                                      <span className={`crm-stage-pill stage-${leadStageId}`}>
+                                        {stageLabel(leadStageId)}
+                                      </span>
+                                    </td>
+                                    <td className="tabular-nums">{lead.phone ? displayLeadPhone(lead.phone) : "—"}</td>
+                                    <td className="table-email-cell">{lead.email || "—"}</td>
+                                    <td className="table-time-cell">{formatRelativeLeadTime(lead)}</td>
+                                    <td className="col-right">
+                                      <div className="table-saved-actions">
+                                        <div className="lead-more-menu-wrap">
+                                          <button
+                                            type="button"
+                                            className="primary-button macos-control table-message-pill"
+                                            onClick={(event) => {
+                                              const trigger = event.currentTarget;
+                                              setOpenLeadMenuId(null);
+                                              setOpenLeadMenuAnchor(null);
+                                              setSavedMessageMenuLeadId((cur) => {
+                                                const nextId = cur === lead.id ? null : lead.id;
+                                                setSavedMessageMenuAnchor(nextId ? trigger : null);
+                                                return nextId;
+                                              });
+                                            }}
+                                          >
+                                            Message
+                                          </button>
+                                          <OriginMenuPopover
+                                            open={savedMessageMenuLeadId === lead.id}
+                                            anchorEl={savedMessageMenuAnchor}
+                                            ariaLabel={`Message ${lead.name}`}
+                                            onClose={() => {
+                                              setSavedMessageMenuLeadId(null);
+                                              setSavedMessageMenuAnchor(null);
+                                            }}
+                                          >
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              disabled={!whatsappConnected || !lead.phone || isRowWhatsAppBusy}
+                                              onClick={() => {
+                                                setSavedMessageMenuLeadId(null);
+                                                contactLead(lead.name, lead.phone, lead.id, lead.location);
+                                              }}
+                                            >
+                                              <WhatsAppGlyph size={13} />{" "}
+                                              {isLeadConnected(lead) ? "Send WhatsApp again" : isRowWhatsAppBusy ? "Queueing…" : "Send WhatsApp"}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              disabled={!lead.phone || isRowSmsBusy}
+                                              onClick={() => {
+                                                setSavedMessageMenuLeadId(null);
+                                                void sendSmsToLead(lead);
+                                              }}
+                                            >
+                                              <MessageSquare size={13} />{" "}
+                                              {isLeadSmsSent(lead) ? "Send SMS again" : isRowSmsBusy ? "Queueing…" : "Send SMS"}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              disabled={!lead.email || isRowEmailBusy}
+                                              onClick={() => {
+                                                setSavedMessageMenuLeadId(null);
+                                                void sendEmailToLead(lead);
+                                              }}
+                                            >
+                                              <Mail size={13} />{" "}
+                                              {isLeadEmailSent(lead) ? "Emailed ✓ (Send again)" : isRowEmailBusy ? "Sending…" : "Send Email"}
+                                            </button>
+                                            {lead.instagram && (
+                                              <button
+                                                type="button"
+                                                role="menuitem"
+                                                disabled={followingLeadId !== null}
+                                                onClick={() => {
+                                                  setSavedMessageMenuLeadId(null);
+                                                  void followLeadViaQueue(lead);
+                                                }}
+                                              >
+                                                <InstagramGlyph size={13} />{" "}
+                                                {isLeadFollowed(lead) ? "Followed ✓" : "Follow on Instagram"}
+                                              </button>
+                                            )}
+                                            <div className="lead-menu-divider" role="separator" />
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              onClick={() => {
+                                                setSavedMessageMenuLeadId(null);
+                                                setInboxModalLead(lead);
+                                              }}
+                                            >
+                                              <MessageCircle size={13} /> Open 2-Way Inbox
+                                            </button>
+                                            {workspaceCaps.canManageTemplates && (
+                                              <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  setSavedMessageMenuLeadId(null);
+                                                  setPreviewOutreachOpen((v) => !v);
+                                                }}
+                                              >
+                                                <SlidersHorizontal size={13} /> Edit Outreach Templates
+                                              </button>
+                                            )}
+                                          </OriginMenuPopover>
+                                        </div>
+
+                                        <div className="lead-more-menu-wrap">
+                                          <button
+                                            type="button"
+                                            className="saved-more-btn macos-control"
+                                            aria-label="More lead actions"
+                                            aria-expanded={openLeadMenuId === lead.id}
+                                            aria-haspopup="menu"
+                                            onClick={(event) => {
+                                              const trigger = event.currentTarget;
+                                              setSavedMessageMenuLeadId(null);
+                                              setSavedMessageMenuAnchor(null);
+                                              setOpenLeadMenuId((current) => {
+                                                const nextId = current === lead.id ? null : lead.id;
+                                                setOpenLeadMenuAnchor(nextId ? trigger : null);
+                                                return nextId;
+                                              });
+                                            }}
+                                          >
+                                            <MoreHorizontal size={15} strokeWidth={2} aria-hidden="true" />
+                                          </button>
+                                          <OriginMenuPopover
+                                            open={openLeadMenuId === lead.id}
+                                            anchorEl={openLeadMenuAnchor}
+                                            ariaLabel={`Actions for ${lead.name}`}
+                                            onClose={() => {
+                                              setOpenLeadMenuId(null);
+                                              setOpenLeadMenuAnchor(null);
+                                            }}
+                                          >
+                                            {lead.instagram && (
+                                              <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  setOpenLeadMenuId(null);
+                                                  setOpenLeadMenuAnchor(null);
+                                                  openLeadInstagramProfile(lead.instagram);
+                                                }}
+                                              >
+                                                <InstagramGlyph size={13} /> Open Instagram profile
+                                              </button>
+                                            )}
+                                            {lead.website && (
+                                              <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  setOpenLeadMenuId(null);
+                                                  setOpenLeadMenuAnchor(null);
+                                                  const websiteUrl = safeHttpUrl(lead.website, {
+                                                    fallback: "",
+                                                    allowBareDomain: true,
+                                                  });
+                                                  if (websiteUrl) {
+                                                    window.open(websiteUrl, "_blank", "noopener,noreferrer");
+                                                  }
+                                                }}
+                                              >
+                                                <Globe size={13} strokeWidth={1.8} /> Visit website
+                                              </button>
+                                            )}
+                                            {lead.phone && (
+                                              <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  setOpenLeadMenuId(null);
+                                                  setOpenLeadMenuAnchor(null);
+                                                  void copyLeadValue(lead.phone || "", "Phone number");
+                                                }}
+                                              >
+                                                <Copy size={13} strokeWidth={1.8} /> Copy phone number
+                                              </button>
+                                            )}
+                                            {lead.email && (
+                                              <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  setOpenLeadMenuId(null);
+                                                  setOpenLeadMenuAnchor(null);
+                                                  void copyLeadValue(lead.email || "", "Email address");
+                                                }}
+                                              >
+                                                <Copy size={13} strokeWidth={1.8} /> Copy email
+                                              </button>
+                                            )}
+                                            {igDisplay && (
+                                              <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  setOpenLeadMenuId(null);
+                                                  setOpenLeadMenuAnchor(null);
+                                                  void copyLeadValue(igDisplay, "Instagram ID");
+                                                }}
+                                              >
+                                                <Copy size={13} strokeWidth={1.8} /> Copy Instagram
+                                              </button>
+                                            )}
+                                            <div className="lead-menu-divider" role="separator" />
+                                            {telHref && (
+                                              <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  setOpenLeadMenuId(null);
+                                                  setOpenLeadMenuAnchor(null);
+                                                  void quickUpdateLeadsCrm(
+                                                    [lead.id],
+                                                    { lastCallOutcome: "connected", logCall: true },
+                                                    "Opening phone dialer…",
+                                                  );
+                                                  window.location.href = telHref;
+                                                }}
+                                              >
+                                                <Phone size={13} strokeWidth={1.8} /> Call now
+                                              </button>
+                                            )}
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              onClick={() => {
+                                                setOpenLeadMenuId(null);
+                                                setOpenLeadMenuAnchor(null);
+                                                openCrmModal(lead);
+                                              }}
+                                            >
+                                              <Calendar size={13} strokeWidth={1.8} /> Edit CRM & Follow-up
+                                            </button>
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              onClick={() => {
+                                                setOpenLeadMenuId(null);
+                                                setOpenLeadMenuAnchor(null);
+                                                setAuditQuoteLead(lead);
+                                              }}
+                                            >
+                                              <Globe size={13} strokeWidth={1.8} /> Website Audit & UPI Quote
+                                            </button>
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              onClick={() => {
+                                                setOpenLeadMenuId(null);
+                                                setOpenLeadMenuAnchor(null);
+                                                setInboxModalLead(lead);
+                                              }}
+                                            >
+                                              <MessageSquare size={13} strokeWidth={1.8} /> 2-Way Inbox & Call Log
+                                            </button>
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              onClick={() => {
+                                                setOpenLeadMenuId(null);
+                                                setOpenLeadMenuAnchor(null);
+                                                void quickUpdateLeadsCrm(
+                                                  [lead.id],
+                                                  { crmStage: "won", markReplyRead: true },
+                                                  `${lead.name} marked as Deal Won.`,
+                                                );
+                                              }}
+                                            >
+                                              <Check size={13} strokeWidth={1.8} /> Mark Deal Won
+                                            </button>
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              onClick={() => {
+                                                setOpenLeadMenuId(null);
+                                                setOpenLeadMenuAnchor(null);
+                                                void toggleLeadDnd(lead, !lead.dndBlocked);
+                                              }}
+                                            >
+                                              <SlidersHorizontal size={13} strokeWidth={1.8} />{" "}
+                                              {lead.dndBlocked ? "Remove from DND" : "Mark DND Opt-Out"}
+                                            </button>
+                                            {!isTelecallerSeat && (
+                                              <>
+                                                <div className="lead-menu-divider" role="separator" />
+                                                <HoldToConfirmButton
+                                                  role="menuitem"
+                                                  className="lead-menu-danger"
+                                                  idleLabel={
+                                                    <>
+                                                      <Trash2 size={13} strokeWidth={1.8} /> Delete lead
+                                                    </>
+                                                  }
+                                                  holdingLabel="Hold to delete…"
+                                                  armedLabel="Press again to delete"
+                                                  ariaLabel={`Hold to delete ${lead.name}`}
+                                                  onConfirm={() => {
+                                                    setOpenLeadMenuId(null);
+                                                    setOpenLeadMenuAnchor(null);
+                                                    return deleteLeadsWithUndo([lead.id]);
+                                                  }}
+                                                />
+                                              </>
+                                            )}
+                                          </OriginMenuPopover>
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                        <div className="saas-table-footer">
+                          <span>
+                            Showing{" "}
+                            {savedPageSize > 0
+                              ? `${(safeSavedPage - 1) * savedPageSize + 1}-${Math.min(filteredSavedLeads.length, safeSavedPage * savedPageSize)}`
+                              : `1-${filteredSavedLeads.length}`}{" "}
+                            of {filteredSavedLeads.length.toLocaleString("en-IN")} leads
                           </span>
-                          <div className="saved-lead-details">
-                            <div className="saved-lead-headline">
-                              <strong>{lead.name}</strong>
-                              <span className={`crm-stage-pill stage-${leadStageId}`}>
-                                {stageLabel(leadStageId)}
-                              </span>
-                              {websiteAudit.tag !== "has_website" && (
-                                <span className={`audit-pill ${websiteAudit.tag}`}>
-                                  {websiteAudit.label}
-                                </span>
-                              )}
-                              {followDue && (
-                                <span className={`due-badge ${followDue}`}>
-                                  <Calendar size={10} />{" "}
-                                  {followDue === "overdue"
-                                    ? "Overdue"
-                                    : followDue === "today"
-                                      ? "Today"
-                                      : new Date(lead.followUpAt || "").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
-                                </span>
-                              )}
-                              {lead.assignedToName && (
-                                <span className="assigned-seat-pill">
-                                  @{lead.assignedToName}
-                                </span>
-                              )}
-                              {lead.dndBlocked && (
-                                <span className="due-badge overdue">DND Opt-Out</span>
-                              )}
-                              {typeof lead.lastAuditScore === "number" && lead.lastAuditToken && (
-                                <a
-                                  href={`/audit/${lead.lastAuditToken}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="audit-pill"
-                                >
-                                  Audit {lead.lastAuditScore}/100
-                                </a>
-                              )}
-                              {typeof lead.activeQuoteAmount === "number" && lead.activeQuoteToken && (
-                                <a
-                                  href={`/quote/${lead.activeQuoteToken}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className={lead.activeQuoteStatus === "paid" ? "crm-stage-pill stage-won" : "due-badge today"}
-                                >
-                                  Quote ₹{lead.activeQuoteAmount.toLocaleString("en-IN")}
-                                </a>
-                              )}
-                            </div>
-                            <div className="saved-lead-meta-row">
-                              {(lead.work || lead.location) && (
-                                <span className="saved-lead-subline">
-                                  {[lead.work, lead.location].filter(Boolean).join(" · ")}
-                                </span>
-                              )}
-                              {lead.phone && (
-                                <span className="saved-inline-contact">
-                                  <Phone size={11.5} strokeWidth={2} aria-hidden="true" />
-                                  {displayLeadPhone(lead.phone)}
-                                </span>
-                              )}
-                              {lead.email && (
-                                <span className="saved-inline-contact" title={lead.email}>
-                                  <Mail size={11.5} strokeWidth={2} aria-hidden="true" />
-                                  {lead.email}
-                                </span>
-                              )}
-                              {igDisplay && (
-                                <span className="saved-inline-contact ig saved-handle-badge" title={igDisplay}>
-                                  <InstagramGlyph size={11.5} />
-                                  {igDisplay}
-                                </span>
-                              )}
-                            </div>
-                            {lead.whatsappReplied && lead.lastReplyText && (
-                              <div className="lead-reply-snippet">
-                                <MessageCircle size={12} aria-hidden="true" />{" "}
-                                <strong>Reply:</strong> &ldquo;{lead.lastReplyText}&rdquo;
-                                <button
-                                  type="button"
-                                  className="variable-chip-btn"
-                                  onClick={() => setInboxModalLead(lead)}
-                                >
-                                  Open Inbox <ArrowRight size={11} aria-hidden="true" />
-                                </button>
-                              </div>
-                            )}
-                            {lead.crmNotes && (
-                              <p className="lead-crm-note-preview" title={lead.crmNotes}>
-                                Note: {lead.crmNotes}
-                              </p>
-                            )}
-                            {lead.smsError &&
-                              ["failed", "retrying", "uncertain"].includes(lead.smsStatus || "") && (
-                                <p className="saved-sms-error-line">
-                                  SMS: {lead.smsError}
-                                </p>
-                              )}
-                          </div>
-                        </div>
-                        <div className="saved-lead-dock">
-                          <div className="saved-channel-group">
-                            {isLeadConnected(lead) ? (
-                              <span className="saved-ch-state done">
-                                <Check size={12} strokeWidth={2.4} /> WA Sent
-                              </span>
-                            ) : lead.contactStatus === "uncertain" ? (
-                              <span className="saved-ch-state warn" title="Check WhatsApp before retrying">
-                                Check WA
-                              </span>
-                            ) : ACTIVE_CONTACT_STATUSES.has(lead.contactStatus || "") ||
-                              Boolean(lead.contactInProgress && lead.contactJobId) ? (
-                              <span className="saved-ch-state pending">WA Sending…</span>
-                            ) : (
-                              <button
-                                type="button"
-                                className={`saved-ch-btn macos-control${lead.contactStatus === "failed" ? " retry" : " primary-ch"}`}
-                                onClick={() =>
-                                  contactLead(
-                                    lead.name,
-                                    lead.phone,
-                                    lead.id,
-                                    lead.location,
-                                  )
-                                }
-                                disabled={
-                                  !whatsappConnected ||
-                                  !lead.phone ||
-                                  isRowWhatsAppBusy
-                                }
-                                title={
-                                  !whatsappConnected
-                                    ? "Connect WhatsApp first"
-                                    : !lead.phone
-                                      ? "Phone number unavailable"
-                                      : "Queue personalized WhatsApp message"
-                                }
-                              >
-                                <WhatsAppGlyph size={13} />
-                                {isRowWhatsAppBusy
-                                  ? "Queueing…"
-                                  : lead.contactStatus === "failed"
-                                    ? "Retry WA"
-                                    : "WhatsApp"}
-                              </button>
-                            )}
-
-                            {isLeadSmsSent(lead) ? (
-                              <span className="saved-ch-state done">
-                                <Check size={12} strokeWidth={2.4} /> SMS Sent
-                              </span>
-                            ) : lead.smsStatus === "uncertain" ? (
-                              <span className="saved-ch-state warn" title="Check Google Messages on your phone before retrying">
-                                Check Phone
-                              </span>
-                            ) : ACTIVE_CONTACT_STATUSES.has(lead.smsStatus || "") ||
-                              Boolean(lead.smsInProgress && lead.smsJobId) ? (
-                              <span className="saved-ch-state pending">
-                                {lead.smsStatus === "sending" || lead.smsStatus === "running"
-                                  ? "SMS Sending…"
-                                  : "SMS Queued…"}
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                className={`saved-ch-btn macos-control${lead.smsStatus === "failed" ? " retry" : ""}`}
-                                onClick={() => void sendSmsToLead(lead)}
-                                disabled={!lead.phone || isRowSmsBusy}
-                                title={
-                                  !lead.phone
-                                    ? "Phone number unavailable"
-                                    : lead.smsError
-                                      ? lead.smsError
-                                      : smsIntegration.configured || googleMessagesQuota.linked
-                                        ? `Send SMS via ${smsIntegration.provider === "google_messages" || googleMessagesQuota.linked ? `Google Messages (${googleMessagesQuota.remainingToday} remaining today)` : smsIntegration.provider.toUpperCase()}`
-                                        : "Link Google Messages or SMS gateway in Settings -> Integrations"
-                                }
-                              >
-                                <MessageSquare size={12.5} strokeWidth={1.9} aria-hidden="true" />
-                                {isRowSmsBusy
-                                  ? "Queueing…"
-                                  : lead.smsStatus === "failed"
-                                    ? "Retry SMS"
-                                    : "SMS"}
-                              </button>
-                            )}
-
+                          <div className="saas-pagination-btns">
                             <button
                               type="button"
-                              className={`saved-ch-btn macos-control${isLeadEmailSent(lead) ? " emailed" : ""}`}
-                              onClick={() => void sendEmailToLead(lead)}
-                              disabled={!lead.email || isRowEmailBusy}
-                              title={
-                                !lead.email
-                                  ? "Email address unavailable"
-                                  : emailIntegration.configured
-                                    ? `Send email via ${emailIntegration.fromEmail}`
-                                    : "Configure your sender email in Settings -> Integrations"
-                              }
+                              className="text-button macos-control"
+                              disabled={safeSavedPage <= 1 || savedPageSize === 0}
+                              onClick={() => setSavedPage((p) => Math.max(1, p - 1))}
                             >
-                              {isLeadEmailSent(lead) ? (
-                                <Check size={12} strokeWidth={2.4} aria-hidden="true" />
-                              ) : (
-                                <Mail size={12.5} strokeWidth={1.9} aria-hidden="true" />
-                              )}
-                              {isRowEmailBusy
-                                ? "Sending…"
-                                : isLeadEmailSent(lead)
-                                  ? "Emailed"
-                                  : "Email"}
+                              Previous
                             </button>
-
-                            {isLeadFollowed(lead) ? (
-                              <span className="saved-ch-state done">
-                                <Check size={12} strokeWidth={2.4} />{" "}
-                                {lead.instagramStatus === "requested" ? "Requested" : "Followed"}
-                              </span>
-                            ) : ACTIVE_FOLLOW_STATUSES.has(lead.instagramStatus || "") ||
-                              Boolean(lead.instagramInProgress && lead.instagramJobId) ? (
-                              <span
-                                className="saved-ch-state pending"
-                                title="Queued sequentially with an anti-spam delay between follows"
-                              >
-                                {lead.instagramStatus === "running" ? "Following…" : "IG Queued…"}
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                className={`saved-ch-btn macos-control${lead.instagramStatus === "failed" ? " retry" : ""}`}
-                                onClick={() => void followLeadViaQueue(lead)}
-                                disabled={!lead.instagram || followingLeadId !== null}
-                                title={
-                                  !lead.instagram
-                                    ? "Instagram profile unavailable"
-                                    : lead.instagramStatus === "failed" && lead.instagramError
-                                      ? lead.instagramError
-                                      : instagramIntegration.connected
-                                        ? `Follow directly from ${instagramIntegration.displayHandle} (${instagramFollowQuota.usedToday}/${instagramFollowQuota.dailyLimit} today)`
-                                        : "Connect your Instagram account to auto-follow"
-                                }
-                              >
-                                <InstagramGlyph size={12.5} />
-                                {followingLeadId === lead.id
-                                  ? "Queueing…"
-                                  : lead.instagramStatus === "failed"
-                                    ? "Retry IG"
-                                    : "Follow"}
-                              </button>
-                            )}
-                          </div>
-                          <span className="saved-dock-divider" aria-hidden="true" />
-                          <div className="saved-util-group">
-                            <LiquidHeartButton
-                              active={Boolean(lead.isFavorite)}
-                              busy={favoriteSyncingIds.includes(lead.id)}
-                              onToggle={() => void toggleLeadFavorite(lead)}
-                            />
                             <button
                               type="button"
-                              className={`saved-ch-btn crm-btn macos-control${hasCrmMeta ? " has-meta" : ""}`}
-                              onClick={() => openCrmModal(lead)}
-                              title="Open CRM stage, notes, call logger & follow-up date"
+                              className="text-button macos-control"
+                              disabled={safeSavedPage >= savedTotalPages || savedPageSize === 0}
+                              onClick={() => setSavedPage((p) => Math.min(savedTotalPages, p + 1))}
                             >
-                              CRM
+                              Next
                             </button>
-                            <div className="lead-more-menu-wrap">
-                              <button
-                                type="button"
-                                className="saved-more-btn macos-control"
-                                aria-label="More lead actions"
-                                aria-expanded={openLeadMenuId === lead.id}
-                                aria-haspopup="menu"
-                                onClick={(event) => {
-                                  const trigger = event.currentTarget;
-                                  setOpenLeadMenuId((current) => {
-                                    const nextId = current === lead.id ? null : lead.id;
-                                    setOpenLeadMenuAnchor(nextId ? trigger : null);
-                                    return nextId;
-                                  });
-                                }}
-                              >
-                                <MoreHorizontal size={15} strokeWidth={2} aria-hidden="true" />
-                              </button>
-                              <OriginMenuPopover
-                                open={openLeadMenuId === lead.id}
-                                anchorEl={openLeadMenuAnchor}
-                                ariaLabel={`Actions for ${lead.name}`}
-                                onClose={() => {
-                                  setOpenLeadMenuId(null);
-                                  setOpenLeadMenuAnchor(null);
-                                }}
-                              >
-                                {lead.instagram && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setOpenLeadMenuId(null);
-                                      setOpenLeadMenuAnchor(null);
-                                      openLeadInstagramProfile(lead.instagram);
-                                    }}
-                                  >
-                                    <InstagramGlyph size={13} /> Open Instagram profile
-                                  </button>
-                                )}
-                                {lead.website && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setOpenLeadMenuId(null);
-                                      setOpenLeadMenuAnchor(null);
-                                      const websiteUrl = safeHttpUrl(lead.website, {
-                                        fallback: "",
-                                        allowBareDomain: true,
-                                      });
-                                      if (websiteUrl) {
-                                        window.open(websiteUrl, "_blank", "noopener,noreferrer");
-                                      }
-                                    }}
-                                  >
-                                    <Globe size={13} strokeWidth={1.8} /> Visit website
-                                  </button>
-                                )}
-                                {lead.phone && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setOpenLeadMenuId(null);
-                                      setOpenLeadMenuAnchor(null);
-                                      void copyLeadValue(lead.phone || "", "Phone number");
-                                    }}
-                                  >
-                                    <Copy size={13} strokeWidth={1.8} /> Copy phone number
-                                  </button>
-                                )}
-                                {lead.email && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setOpenLeadMenuId(null);
-                                      setOpenLeadMenuAnchor(null);
-                                      void copyLeadValue(lead.email || "", "Email address");
-                                    }}
-                                  >
-                                    <Copy size={13} strokeWidth={1.8} /> Copy email
-                                  </button>
-                                )}
-                                {igDisplay && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setOpenLeadMenuId(null);
-                                      setOpenLeadMenuAnchor(null);
-                                      void copyLeadValue(igDisplay, "Instagram ID");
-                                    }}
-                                  >
-                                    <Copy size={13} strokeWidth={1.8} /> Copy Instagram
-                                  </button>
-                                )}
-                                <div className="lead-menu-divider" role="separator" />
-                                {telHref && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setOpenLeadMenuId(null);
-                                      setOpenLeadMenuAnchor(null);
-                                      void quickUpdateLeadsCrm(
-                                        [lead.id],
-                                        { lastCallOutcome: "connected", logCall: true },
-                                        "Opening phone dialer…",
-                                      );
-                                      window.location.href = telHref;
-                                    }}
-                                  >
-                                    <Phone size={13} strokeWidth={1.8} /> Call now
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenLeadMenuId(null);
-                                    setOpenLeadMenuAnchor(null);
-                                    openCrmModal(lead);
-                                  }}
-                                >
-                                  <Calendar size={13} strokeWidth={1.8} /> Edit CRM & Follow-up
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenLeadMenuId(null);
-                                    setOpenLeadMenuAnchor(null);
-                                    setAuditQuoteLead(lead);
-                                  }}
-                                >
-                                  <Globe size={13} strokeWidth={1.8} /> Website Audit & UPI Quote
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenLeadMenuId(null);
-                                    setOpenLeadMenuAnchor(null);
-                                    setInboxModalLead(lead);
-                                  }}
-                                >
-                                  <MessageSquare size={13} strokeWidth={1.8} /> 2-Way Inbox & Call Log
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenLeadMenuId(null);
-                                    setOpenLeadMenuAnchor(null);
-                                    void quickUpdateLeadsCrm(
-                                      [lead.id],
-                                      { crmStage: "won", markReplyRead: true },
-                                      `${lead.name} marked as Deal Won.`,
-                                    );
-                                  }}
-                                >
-                                  <Check size={13} strokeWidth={1.8} /> Mark Deal Won
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenLeadMenuId(null);
-                                    setOpenLeadMenuAnchor(null);
-                                    void toggleLeadDnd(lead, !lead.dndBlocked);
-                                  }}
-                                >
-                                  <SlidersHorizontal size={13} strokeWidth={1.8} />{" "}
-                                  {lead.dndBlocked ? "Remove from DND" : "Mark DND Opt-Out"}
-                                </button>
-                                {!isTelecallerSeat && (
-                                  <>
-                                    <div className="lead-menu-divider" role="separator" />
-                                    <HoldToConfirmButton
-                                      role="menuitem"
-                                      className="lead-menu-danger"
-                                      idleLabel={
-                                        <>
-                                          <Trash2 size={13} strokeWidth={1.8} /> Delete lead
-                                        </>
-                                      }
-                                      holdingLabel="Hold to delete…"
-                                      armedLabel="Press again to delete"
-                                      ariaLabel={`Hold to delete ${lead.name}`}
-                                      onConfirm={() => {
-                                        setOpenLeadMenuId(null);
-                                        setOpenLeadMenuAnchor(null);
-                                        return deleteLeadsWithUndo([lead.id]);
-                                      }}
-                                    />
-                                  </>
-                                )}
-                              </OriginMenuPopover>
-                            </div>
                           </div>
                         </div>
-                      </motion.div>
-                      );
-                    })}
+                      </div>
+                    )}
                     {savedLeads.length > 0 && filteredSavedLeads.length === 0 && (
                       <div className="empty-state macos-card">
                         <strong>No matching saved leads</strong>
@@ -10377,46 +9834,6 @@ export default function DashboardClient({
                           <span>Show all saved leads</span>
                           <ArrowRight size={14} aria-hidden="true" />
                         </button>
-                      </div>
-                    )}
-                    {filteredSavedLeads.length > 25 && (
-                      <div className="saved-pagination-bar macos-card">
-                        <div className="pagination-info">
-                          Page <RollingNumber value={safeSavedPage} /> of {savedTotalPages} · Showing{" "}
-                          {paginatedSavedLeads.length} of {filteredSavedLeads.length}
-                        </div>
-                        <div className="pagination-controls">
-                          <select
-                            className="macos-input pagination-size-select"
-                            value={savedPageSize}
-                            onChange={(e) => {
-                              setSavedPageSize(Number(e.target.value));
-                              setSavedPage(1);
-                            }}
-                            aria-label="Leads per page"
-                          >
-                            <option value={25}>25 / page</option>
-                            <option value={50}>50 / page</option>
-                            <option value={100}>100 / page</option>
-                            <option value={0}>Show All</option>
-                          </select>
-                          <button
-                            type="button"
-                            className="text-button macos-control"
-                            disabled={safeSavedPage <= 1 || savedPageSize === 0}
-                            onClick={() => setSavedPage((p) => Math.max(1, p - 1))}
-                          >
-                            <ArrowLeft size={13} aria-hidden="true" /> Prev
-                          </button>
-                          <button
-                            type="button"
-                            className="text-button macos-control"
-                            disabled={safeSavedPage >= savedTotalPages || savedPageSize === 0}
-                            onClick={() => setSavedPage((p) => Math.min(savedTotalPages, p + 1))}
-                          >
-                            Next <ArrowRight size={13} aria-hidden="true" />
-                          </button>
-                        </div>
                       </div>
                     )}
                     {showSavedLeadsSkeleton && (
@@ -10472,54 +9889,52 @@ export default function DashboardClient({
                 </section>
               </SavedLeadsPage>
             )}
-            {workspaceResolved && workspaceCaps.canViewWallet && activeNav === "Wallet" && (
+            {workspaceResolved && workspaceCaps.canViewWallet && activeNav === "Wallet" && (() => {
+              const totalWalletSpent = Math.max(
+                0,
+                Math.round(
+                  walletHistory.reduce((acc, item) => {
+                    if (!item) return acc;
+                    if (item.type === "lead_purchase" || item.type === "discovery_search" || Number(item.amount) < 0) {
+                      return acc + Math.abs(Number(item.amount || 0));
+                    }
+                    if (item.type === "discovery_refund") {
+                      return acc - Math.abs(Number(item.amount || 0));
+                    }
+                    return acc;
+                  }, 0),
+                ),
+              );
+              return (
               <WalletPage>
                 <section className="page-panel wallet-panel">
-                  <div className="wallet-hero macos-card">
+                  <div className="page-canvas-head">
+                    <h1>Wallet &amp; Billing</h1>
+                    <p className="eyebrow dashboard-header-subtitle">
+                      Add funds via UPI and track your credit history.
+                    </p>
+                  </div>
+
+                  <div className="wallet-hero wallet-hero-compact macos-card">
                     <div className="wallet-hero-copy">
-                      <span className="panel-kicker">Your wallet</span>
-                      <h2 className="wallet-balance-amount">
-                        <RollingNumber prefix="₹" value={balance} />
-                      </h2>
-                      <div className="wallet-hero-meta-row">
-                        <span className="wallet-hero-chip">₹1 / qualified lead</span>
-                        <span className={`wallet-hero-chip${activeWorkspacePlan.removeWhatsappBranding ? " is-active" : ""}`}>
+                      <span className="wallet-balance-label">Wallet Balance</span>
+                      <div className="wallet-balance-inline">
+                        <h2 className="wallet-balance-amount">
+                          <RollingNumber prefix="₹" value={balance} />
+                        </h2>
+                        <span className="wallet-hero-chip">
                           {activeWorkspacePlan.planId === "payg"
-                            ? "Pay-As-You-Go"
+                            ? "Pay-As-You-Go · ₹1/lead"
                             : `${activeWorkspacePlan.planId.toUpperCase()} Plan · White-Label ON`}
                         </span>
-                        <span className={`wallet-hero-chip${phoneVerified ? " is-active" : ""}`}>
-                          {phoneVerified ? "Mobile Verified ✓" : "Optional mobile verification"}
-                        </span>
                       </div>
-                    </div>
-                    <div className="wallet-hero-right">
-                      <span className="wallet-orb" aria-hidden="true">
-                        <WalletGlyph size={23} />
-                      </span>
+                      <p className="wallet-balance-meta">
+                        <span>Total Spent: ₹{totalWalletSpent.toLocaleString("en-IN")}</span>
+                        <span>Status: Active</span>
+                      </p>
                     </div>
                   </div>
-                  <div className="wallet-tab-nav-wrap macos-card">
-                    <LiquidGlassPillBar
-                      role="tablist"
-                      ariaLabel="Wallet sections"
-                      className="wallet-tab-nav"
-                      buttonClassName="wallet-tab-btn macos-control"
-                      activeButtonClassName="active"
-                      activeId={walletSectionTab}
-                      onSelect={(tabKey) =>
-                        setWalletSectionTab(
-                          tabKey as "recharge" | "plans" | "referral" | "activity",
-                        )
-                      }
-                      items={[
-                        { id: "recharge", label: "Recharge Wallet" },
-                        { id: "plans", label: "Subscription & Plans" },
-                        { id: "referral", label: "Refer & Earn" },
-                        { id: "activity", label: `Transactions (${walletHistory.length})` },
-                      ]}
-                    />
-                  </div>
+
                   {insufficientBalanceMessage && (
                     <div className="insufficient-balance-banner macos-card" role="alert">
                       <div>
@@ -10535,412 +9950,419 @@ export default function DashboardClient({
                       </button>
                     </div>
                   )}
-                  <div className="wallet-grid">
-                    {(walletSectionTab === "recharge") && phoneVerified && (
-                      <div className="wallet-card macos-card phone-verification-card verified">
-                        <div className="phone-verified-row">
-                          <span className="phone-card-icon verified" aria-hidden="true">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
-                            </svg>
-                          </span>
-                          <div className="phone-card-intro">
-                            <div className="phone-card-badges">
-                              <span className="phone-status-pill verified">Linked ✓</span>
-                            </div>
-                            <h3 className="phone-card-title">
-                              {formatPhoneForDisplay(phoneE164)}
-                            </h3>
-                            <p className="phone-card-desc">
-                              {firstRechargeBonusClaimed
-                                ? "Mobile verification complete · ₹10 first-recharge bonus credited."
-                                : "Eligible accounts receive a one-time ₹10 bonus after their first captured recharge of at least ₹100."}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="phone-verified-seal">
-                          {firstRechargeBonusClaimed ? "₹10 bonus credited" : "Bonus eligible"}
-                        </span>
-                      </div>
-                    )}
-                    {(walletSectionTab === "recharge") && !phoneVerified && (
-                      <div
-                        className="wallet-card macos-card phone-verification-card"
-                      >
-                        <div className="phone-verified-row">
-                          <span className="phone-card-icon" aria-hidden="true">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                              <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
-                              <line x1="12" y1="18" x2="12.01" y2="18" />
-                            </svg>
-                          </span>
-                          <div className="phone-card-intro">
-                            <div className="phone-card-badges">
-                              <span
-                                className={`phone-status-pill${phoneOtpSent ? " otp-sent" : ""}`}
-                              >
-                                {phoneOtpSent
-                                  ? "Step 2 of 2 · Enter OTP"
-                                  : "Optional · ₹10 Bonus"}
-                              </span>
-                            </div>
-                            <h3 className="phone-card-title">
-                              {phoneOtpSent
-                                ? "Enter the 6-digit SMS OTP"
-                                : "Verify your phone for the first-recharge bonus"}
-                            </h3>
-                            <p className="phone-card-desc">
-                              {phoneOtpSent ? (
-                                `Enter the 6-digit code sent by SMS to ${formatPhoneForDisplay(phoneInput)}.`
-                              ) : (
-                                "Phone verification is optional. Verify your +91 number via SMS OTP if you want to qualify for the one-time ₹10 bonus on your first ₹100+ recharge."
-                              )}
-                            </p>
-                          </div>
-                        </div>
 
-                        {renderPhoneVerificationFlow("card")}
-                      </div>
-                    )}
-                    {(walletSectionTab === "recharge") && (
-                      <>
-                        {paymentConfig.enabled ? (
-                          <ManualUpiRechargeCard
-                            minRechargeInr={minRechargeInr}
-                            topUpAmount={topUpAmount}
-                            onAmountChange={(next) => {
-                              setTopUpAmount(next);
-                              if (topUpError) setTopUpError("");
-                            }}
-                            paymentConfig={paymentConfig}
-                            getToken={getStableAuthToken}
-                            onNotify={notifyStableToast}
-                            onRequestSubmitted={(created) => {
-                              invalidateDedupedRequests(
-                                `ws:${auth.currentUser?.uid || ""}:manual-upi-requests`,
-                              );
-                              setManualUpiRequests((prev) => [
-                                created,
-                                ...prev.filter((item) => item.id !== created.id),
-                              ]);
-                              void loadManualUpiRequests(true);
-                            }}
-                          />
-                        ) : (
-                        <form
-                          className="wallet-card macos-card recharge-card recharge-studio-card"
-                          onSubmit={startTopUp}
-                          noValidate
-                        >
-                          <div className="recharge-card-head">
-                            <div>
-                              <span className="panel-kicker">Wallet Top-Up</span>
-                              <h3>Recharge wallet</h3>
-                            </div>
-                            <span className="recharge-live-pill">
-                              {`Min ₹${minRechargeInr.toLocaleString("en-IN")} · Razorpay Live`}
-                            </span>
+                  <div className="wallet-two-col-grid">
+                    {paymentConfig.enabled ? (
+                      <ManualUpiRechargeCard
+                        minRechargeInr={minRechargeInr}
+                        topUpAmount={topUpAmount}
+                        onAmountChange={(next) => {
+                          setTopUpAmount(next);
+                          if (topUpError) setTopUpError("");
+                        }}
+                        paymentConfig={paymentConfig}
+                        getToken={getStableAuthToken}
+                        onNotify={notifyStableToast}
+                        onRequestSubmitted={(created) => {
+                          invalidateDedupedRequests(
+                            `ws:${auth.currentUser?.uid || ""}:manual-upi-requests`,
+                          );
+                          setManualUpiRequests((prev) => [
+                            created,
+                            ...prev.filter((item) => item.id !== created.id),
+                          ]);
+                          void loadManualUpiRequests(true);
+                        }}
+                      />
+                    ) : (
+                      <form
+                        className="wallet-card macos-card recharge-card recharge-studio-card"
+                        onSubmit={startTopUp}
+                        noValidate
+                      >
+                        <div className="recharge-card-head">
+                          <div>
+                            <h3>Recharge Wallet</h3>
+                            <small className="recharge-subtitle">Top up balance instantly</small>
                           </div>
-                          <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
-                            {buildQuickRechargePresets(minRechargeInr).map((preset) => (
-                              <button
-                                key={preset}
-                                type="button"
-                                className={
-                                  topUpAmount === preset
-                                    ? "recharge-preset-btn macos-control active"
-                                    : "recharge-preset-btn macos-control"
-                                }
-                                onClick={() => {
-                                  setTopUpAmount(preset);
-                                  if (topUpError) setTopUpError("");
-                                }}
-                              >
-                                ₹{preset.toLocaleString("en-IN")}
-                              </button>
-                            ))}
-                          </div>
-                          <div className="recharge-input-bar">
-                            <label className="recharge-currency-field" aria-label="Recharge amount in rupees">
-                              <span className="recharge-currency-prefix" aria-hidden="true">₹</span>
-                              <input
-                                className={topUpError ? "macos-input input-invalid" : "macos-input"}
-                                min={minRechargeInr}
-                                max="10000"
-                                step="1"
-                                type="number"
-                                value={Number.isFinite(topUpAmount) ? topUpAmount : ""}
-                                onChange={(event) => {
-                                  setTopUpAmount(Number(event.target.value));
-                                  if (topUpError) setTopUpError("");
-                                }}
-                              />
-                            </label>
+                          <span className="recharge-live-pill">
+                            {`Min ₹${minRechargeInr.toLocaleString("en-IN")} · Razorpay`}
+                          </span>
+                        </div>
+                        <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
+                          {buildQuickRechargePresets(minRechargeInr).map((preset) => (
                             <button
-                              className="primary-button macos-control recharge-submit-btn"
-                              disabled={paymentLoading}
-                              type="submit"
-                            >
-                              {paymentLoading ? "Loading…" : "Add money"} <span>→</span>
-                            </button>
-                          </div>
-                          {topUpError && <p className="field-error-text">{topUpError}</p>}
-                          <small className="recharge-summary-meta">
-                            {Number.isInteger(topUpAmount) && topUpAmount >= minRechargeInr
-                              ? `Unlocks up to ${topUpAmount.toLocaleString("en-IN")} qualified lead${topUpAmount === 1 ? "" : "s"} · Instant wallet credit`
-                              : `Enter ₹${minRechargeInr.toLocaleString("en-IN")} to ₹10,000 for instant Razorpay checkout.`}
-                          </small>
-                        </form>
-                        )}
-                        <form
-                          className="wallet-card macos-card coupon-card"
-                          onSubmit={redeemCoupon}
-                          noValidate
-                        >
-                          <div className="recharge-card-head">
-                            <div>
-                              <span className="panel-kicker">Promo Credit</span>
-                              <h3>Have a coupon?</h3>
-                            </div>
-                            {couponApplied && <span className="recharge-live-pill">Applied ✓</span>}
-                          </div>
-                          <div className="coupon-input-row">
-                            <input
-                              className={couponError ? "macos-input input-invalid" : "macos-input"}
-                              value={couponCode}
-                              onChange={(event) => {
-                                setCouponCode(event.target.value.toUpperCase());
-                                setCouponApplied(false);
-                                if (couponError) setCouponError("");
+                              key={preset}
+                              type="button"
+                              className={
+                                topUpAmount === preset
+                                  ? "recharge-preset-btn macos-control active"
+                                  : "recharge-preset-btn macos-control"
+                              }
+                              onClick={() => {
+                                setTopUpAmount(preset);
+                                if (topUpError) setTopUpError("");
                               }}
-                              placeholder="LEADLY10 or LEAD100"
-                            />
-                            <button
-                              className="text-button macos-control coupon-apply-btn"
-                              disabled={couponLoading}
                             >
-                              {couponLoading ? "Checking…" : "Apply"}
+                              ₹{preset.toLocaleString("en-IN")}
                             </button>
+                          ))}
+                        </div>
+                        <div className="recharge-input-bar">
+                          <label className="recharge-currency-field" aria-label="Recharge amount in rupees">
+                            <span className="recharge-currency-prefix" aria-hidden="true">₹</span>
+                            <input
+                              className={topUpError ? "macos-input input-invalid" : "macos-input"}
+                              min={minRechargeInr}
+                              max="10000"
+                              step="1"
+                              type="number"
+                              value={Number.isFinite(topUpAmount) ? topUpAmount : ""}
+                              onChange={(event) => {
+                                setTopUpAmount(Number(event.target.value));
+                                if (topUpError) setTopUpError("");
+                              }}
+                            />
+                          </label>
+                          <button
+                            className="primary-button macos-control recharge-submit-btn"
+                            disabled={paymentLoading}
+                            type="submit"
+                          >
+                            {paymentLoading ? "Loading…" : "Add Money"} <span>→</span>
+                          </button>
+                        </div>
+                        {topUpError && <p className="field-error-text">{topUpError}</p>}
+                      </form>
+                    )}
+
+                    <div className="wallet-card macos-card coupon-card">
+                      <form onSubmit={redeemCoupon} noValidate>
+                        <div className="recharge-card-head">
+                          <div>
+                            <h3>Have a Coupon?</h3>
+                            <small className="recharge-subtitle">Enter promo code to claim offers</small>
                           </div>
-                          {couponError && <p className="field-error-text">{couponError}</p>}
-                          <small>
-                            <strong>LEAD100</strong> credits ₹100 free once per verified email.{" "}
-                            <strong>LEADLY10</strong> gives 10% off top-ups.
-                          </small>
-                          {couponMessage && (
-                            <em className="coupon-message">{couponMessage}</em>
-                          )}
-                        </form>
-                        <div className="wallet-card macos-card bonus-card bonus-banner-card">
-                          <div className="bonus-banner-copy">
-                            <span className="panel-kicker">First-recharge reward</span>
+                          {couponApplied && <span className="recharge-live-pill">Applied ✓</span>}
+                        </div>
+                        <div className="coupon-input-row">
+                          <input
+                            className={couponError ? "macos-input input-invalid" : "macos-input"}
+                            value={couponCode}
+                            onChange={(event) => {
+                              setCouponCode(event.target.value.toUpperCase());
+                              setCouponApplied(false);
+                              if (couponError) setCouponError("");
+                            }}
+                            placeholder="LEADLY10"
+                          />
+                          <button
+                            type="submit"
+                            className="primary-button macos-control coupon-apply-btn"
+                            disabled={couponLoading}
+                          >
+                            {couponLoading ? "Checking…" : "Apply"}
+                          </button>
+                        </div>
+                        {couponError && <p className="field-error-text">{couponError}</p>}
+                        <small className="coupon-helper-lines">
+                          LEAD100 credits ₹100 free once per verified email.
+                          <br />
+                          LEADLY10 gives 10% off top-ups.
+                        </small>
+                        {couponMessage && <em className="coupon-message">{couponMessage}</em>}
+                      </form>
+
+                      <div className="wallet-referral-reward-box">
+                        <div className="wallet-reward-head">
+                          <div>
+                            <strong>Referral &amp; Bonus Reward</strong>
                             <small>
-                              {firstRechargeBonusClaimed
-                                ? "₹10 bonus credited after mobile verification and first ₹100+ recharge."
-                                : phoneVerified
-                                  ? "Mobile verified ✓ · Complete your first ₹100+ recharge to unlock the extra ₹10 bonus."
-                                  : "Recharge normally without phone verification. Verify your mobile to qualify for the one-time bonus on a ₹100+ recharge."}
+                              {phoneVerified
+                                ? firstRechargeBonusClaimed
+                                  ? `Mobile verified (${formatPhoneForDisplay(phoneE164)}) · ₹10 first-recharge bonus credited ✓`
+                                  : `Mobile verified (${formatPhoneForDisplay(phoneE164)}) · +₹10 bonus pending on first ₹100+ recharge`
+                                : "Phone verification is optional · +₹10 bonus pending on first ₹100+ recharge"}
                             </small>
                           </div>
-                          <strong className="wallet-bonus-amount">
-                            {firstRechargeBonusClaimed ? "₹10 ✓" : "+₹10"}
-                          </strong>
+                          {!phoneVerified && (
+                            <button
+                              type="button"
+                              className="text-button macos-control"
+                              onClick={() => setWalletPhoneVerifyExpanded((v) => !v)}
+                            >
+                              {walletPhoneVerifyExpanded ? "Hide" : "Verify +91"}
+                            </button>
+                          )}
                         </div>
-                        {(paymentConfig.enabled || manualUpiRequests.length > 0) && (
-                          <ManualUpiRequestsHistoryCard
-                            requests={manualUpiRequests}
-                            loading={manualUpiLoading}
-                            onRefresh={() => {
-                              void loadManualUpiRequests(true);
-                              void refreshWallet();
-                            }}
-                          />
+                        {!phoneVerified && walletPhoneVerifyExpanded && (
+                          <div className="wallet-inline-phone-otp">
+                            {renderPhoneVerificationFlow("card")}
+                          </div>
                         )}
-                      </>
-                    )}
-                    {(walletSectionTab === "referral") && (
-                    <SectionErrorBoundary sectionName="Referral Program">
-                      <ReferralWalletCard
-                        referral={referralSummary}
-                        applying={referralApplying}
-                        onApplyCode={applyReferralCodeHandler}
-                        onCopyCode={copyLeadValue}
-                      />
-                    </SectionErrorBoundary>
-                    )}
-                    {(walletSectionTab === "plans") && (
-                    <SectionErrorBoundary sectionName="Workspace Plans">
-                      <WorkspacePlansCard
-                        getToken={getStableAuthToken}
-                        manualUpiEnabled={paymentConfig.enabled}
-                        onJumpToManualUpi={() => setWalletSectionTab("recharge")}
-                        onPlanChange={handleWorkspacePlanChange}
-                        onNotify={notifyStableToast}
-                        onCheckoutOrder={async (order) => {
-                          const user = auth.currentUser;
-                          if (!user || !window.Razorpay) {
-                            throw new Error("Payment checkout is still loading. Please try again.");
-                          }
-                          const token = await user.getIdToken();
-                          await new Promise<void>((resolve, reject) => {
-                            if (!window.Razorpay) {
-                              reject(new Error("Payment checkout unavailable."));
-                              return;
-                            }
-                            const isAutopay = order.mode === "autopay" && Boolean(order.subscriptionId);
-                            const checkout = new window.Razorpay({
-                              key: order.keyId,
-                              name: "LeadGlut",
-                              description: isAutopay
-                                ? `${order.planName} · Monthly Autopay`
-                                : `${order.planName} Plan Upgrade`,
-                              ...(isAutopay
-                                ? { subscription_id: order.subscriptionId }
-                                : {
-                                    amount: order.amount,
-                                    currency: order.currency,
-                                    order_id: order.orderId,
-                                  }),
-                              theme: { color: "#5b4cf5" },
-                              handler: async (resp) => {
-                                if (isAutopay) {
-                                  const verification = await fetchWithTimeout("/api/billing/plans", {
-                                    method: "POST",
-                                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                                    body: JSON.stringify({
-                                      action: "verify_plan_subscription",
-                                      planId: order.planId,
-                                      subscriptionId: resp.razorpay_subscription_id || order.subscriptionId,
-                                      paymentId: resp.razorpay_payment_id,
-                                      signature: resp.razorpay_signature,
-                                    }),
-                                  }, 15_000);
-                                  const parsedVerify = await readApiJson<{ balance?: number; error?: string }>(verification);
-                                  if (!parsedVerify.ok) {
-                                    const errMsg = sanitizeUiError(
-                                      parsedVerify.data.error,
-                                      "Autopay mandate verification failed.",
-                                    );
-                                    setPaymentError(errMsg);
-                                    reject(new Error(errMsg));
-                                    return;
-                                  }
-                                  if (typeof parsedVerify.data.balance === "number") {
-                                    setBalance(parsedVerify.data.balance);
-                                  }
-                                  showToast(`${order.planName} Autopay enabled and wallet credited.`);
-                                  void refreshWallet(token, false, true);
-                                  resolve();
-                                  return;
-                                }
+                      </div>
+                    </div>
+                  </div>
 
-                                const verification = await fetchWithTimeout("/api/razorpay/verify", {
+                  {paymentError && (
+                    <InlineRetryAlert
+                      message={paymentError}
+                      retryLabel="Refresh wallet"
+                      onRetry={() => {
+                        setPaymentError("");
+                        void refreshWallet(undefined, false, true);
+                      }}
+                      onDismiss={() => setPaymentError("")}
+                    />
+                  )}
+
+                  <div className="wallet-card macos-card saas-table-card">
+                    <div className="saas-table-card-head">
+                      <h3>Recent Transactions</h3>
+                      <button
+                        type="button"
+                        className="text-button macos-control"
+                        disabled={manualUpiLoading}
+                        onClick={() => {
+                          void loadManualUpiRequests(true);
+                          void refreshWallet(undefined, false, true);
+                        }}
+                      >
+                        Refresh
+                      </button>
+                    </div>
+                    <div className="saas-data-table-wrap">
+                      <table className="saas-data-table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Transaction ID / UTR</th>
+                            <th>Payment Method</th>
+                            <th>Amount</th>
+                            <th className="col-right">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {manualUpiRequests
+                            .filter((req) => req.status !== "approved")
+                            .map((req) => (
+                              <tr key={`upi-${req.id}`}>
+                                <td>
+                                  {req.createdAt
+                                    ? new Date(req.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
+                                    : "Today"}
+                                </td>
+                                <td><code>UTR {req.utr}</code></td>
+                                <td>UPI (Manual)</td>
+                                <td className="tabular-nums">₹{req.amountInr.toLocaleString("en-IN")}</td>
+                                <td className="col-right">
+                                  <span className={`saas-soft-pill ${req.status === "rejected" ? "is-rose" : "is-amber"}`}>
+                                    {req.status === "rejected" ? "Rejected" : "Pending"}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          {walletHistory.map((item, index) => {
+                            if (!item) return null;
+                            const debit = isDebitTransaction(item);
+                            const detail = formatHistoryDetail(item);
+                            return (
+                              <tr key={item.id || `${item.type}-${index}`}>
+                                <td>{formatHistoryTimestamp(item)}</td>
+                                <td>
+                                  {detail || item.id || historyLabel(item.type)}
+                                </td>
+                                <td>{historyLabel(item.type)}</td>
+                                <td className="tabular-nums">
+                                  {debit ? "−" : ""}₹{formatHistoryRupees(item.amount)}
+                                </td>
+                                <td className="col-right">
+                                  <div className="wallet-tx-status-cell">
+                                    <span className={`saas-soft-pill ${debit ? "is-neutral" : "is-emerald"}`}>
+                                      {debit ? "Debited" : "Completed"}
+                                    </span>
+                                    {!debit && Number(item.amount) > 0 && item.id && (
+                                      <button
+                                        type="button"
+                                        className="text-button macos-control invoice-row-btn"
+                                        title="View / Print GST Tax Invoice"
+                                        onClick={() => void downloadGstInvoice(item.id || "")}
+                                      >
+                                        <FileText size={12} /> Invoice
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          {manualUpiRequests.filter((r) => r.status !== "approved").length === 0 && walletHistory.length === 0 && (
+                            <tr>
+                              <td colSpan={5} className="table-empty-cell">
+                                Your wallet transactions will appear here.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </section>
+              </WalletPage>
+              );
+            })()}
+            {workspaceResolved && workspaceCaps.canViewWallet && activeNav === "Refer & Earn" && (
+              <WalletPage>
+                <section className="page-panel referral-panel">
+                  <div className="page-canvas-head">
+                    <h1>Refer &amp; Earn</h1>
+                    <p className="eyebrow dashboard-header-subtitle">
+                      Invite friends and earn ₹{referralSummary?.rewardRupees ?? 25} when they complete their first ₹100+ recharge.
+                    </p>
+                  </div>
+                  {savedLeads.length >= 3 &&
+                    workspaceCaps.canViewWallet &&
+                    !milestoneNudgeDismissed &&
+                    referralSummary?.myCode && (
+                      <div className="saved-connect-strip saved-milestone-strip macos-card" style={{ marginBottom: 14 }}>
+                        <div className="saved-connect-copy">
+                          <span>
+                            <strong>{savedLeads.length} leads unlocked!</strong>{" "}
+                            Invite friends and earn ₹{referralSummary.rewardRupees} per qualified ₹100+ recharge.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="saved-header-btn macos-control"
+                          aria-label="Dismiss referral milestone notice"
+                          onClick={() => {
+                            setMilestoneNudgeDismissed(true);
+                            try {
+                              window.localStorage.setItem("leadglut-milestone-nudge-dismissed", "1");
+                            } catch {
+                              // Ignore storage restriction.
+                            }
+                          }}
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
+                  <SectionErrorBoundary sectionName="Referral Program">
+                    <ReferralWalletCard
+                      referral={referralSummary}
+                      applying={referralApplying}
+                      onApplyCode={applyReferralCodeHandler}
+                      onCopyCode={copyLeadValue}
+                    />
+                  </SectionErrorBoundary>
+                </section>
+              </WalletPage>
+            )}
+            {workspaceResolved && workspaceCaps.canViewWallet && activeNav === "Subscription" && (
+              <WalletPage>
+                <section className="page-panel subscription-panel">
+                  <SectionErrorBoundary sectionName="Workspace Plans">
+                    <WorkspacePlansCard
+                      getToken={getStableAuthToken}
+                      manualUpiEnabled={paymentConfig.enabled}
+                      onJumpToManualUpi={() => changeSection("Wallet")}
+                      onPlanChange={handleWorkspacePlanChange}
+                      onNotify={notifyStableToast}
+                      onCheckoutOrder={async (order) => {
+                        const user = auth.currentUser;
+                        if (!user || !window.Razorpay) {
+                          throw new Error("Payment checkout is still loading. Please try again.");
+                        }
+                        const token = await user.getIdToken();
+                        await new Promise<void>((resolve, reject) => {
+                          if (!window.Razorpay) {
+                            reject(new Error("Payment checkout unavailable."));
+                            return;
+                          }
+                          const isAutopay = order.mode === "autopay" && Boolean(order.subscriptionId);
+                          const checkout = new window.Razorpay({
+                            key: order.keyId,
+                            name: "LeadGlut",
+                            description: isAutopay
+                              ? `${order.planName} · Monthly Autopay`
+                              : `${order.planName} Plan Upgrade`,
+                            ...(isAutopay
+                              ? { subscription_id: order.subscriptionId }
+                              : {
+                                  amount: order.amount,
+                                  currency: order.currency,
+                                  order_id: order.orderId,
+                                }),
+                            theme: { color: "#5b4cf5" },
+                            handler: async (resp) => {
+                              if (isAutopay) {
+                                const verification = await fetchWithTimeout("/api/billing/plans", {
                                   method: "POST",
                                   headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                                  body: JSON.stringify(resp),
+                                  body: JSON.stringify({
+                                    action: "verify_plan_subscription",
+                                    planId: order.planId,
+                                    subscriptionId: resp.razorpay_subscription_id || order.subscriptionId,
+                                    paymentId: resp.razorpay_payment_id,
+                                    signature: resp.razorpay_signature,
+                                  }),
                                 }, 15_000);
                                 const parsedVerify = await readApiJson<{ balance?: number; error?: string }>(verification);
-                                if (!parsedVerify.ok || parsedVerify.data.balance === undefined) {
+                                if (!parsedVerify.ok) {
                                   const errMsg = sanitizeUiError(
                                     parsedVerify.data.error,
-                                    "Plan payment verification failed.",
+                                    "Autopay mandate verification failed.",
                                   );
                                   setPaymentError(errMsg);
                                   reject(new Error(errMsg));
                                   return;
                                 }
-                                setBalance(parsedVerify.data.balance);
-                                showToast(`${order.planName} activated and wallet credited.`);
+                                if (typeof parsedVerify.data.balance === "number") {
+                                  setBalance(parsedVerify.data.balance);
+                                }
+                                showToast(`${order.planName} Autopay enabled and wallet credited.`);
                                 void refreshWallet(token, false, true);
                                 resolve();
-                              },
-                            });
-                            checkout.open();
+                                return;
+                              }
+
+                              const verification = await fetchWithTimeout("/api/razorpay/verify", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                                body: JSON.stringify(resp),
+                              }, 15_000);
+                              const parsedVerify = await readApiJson<{ balance?: number; error?: string }>(verification);
+                              if (!parsedVerify.ok || parsedVerify.data.balance === undefined) {
+                                const errMsg = sanitizeUiError(
+                                  parsedVerify.data.error,
+                                  "Plan payment verification failed.",
+                                );
+                                setPaymentError(errMsg);
+                                reject(new Error(errMsg));
+                                return;
+                              }
+                              setBalance(parsedVerify.data.balance);
+                              showToast(`${order.planName} activated and wallet credited.`);
+                              void refreshWallet(token, false, true);
+                              resolve();
+                            },
                           });
-                        }}
-                      />
-                    </SectionErrorBoundary>
-                    )}
-                  </div>
-                  {paymentError && (
-                    <InlineRetryAlert
-                      message={paymentError}
-                      retryLabel="Refresh leads"
-                      onRetry={() => {
-                        setPaymentError("");
-                        void refreshWorkspaceLeads(undefined, true);
+                          checkout.open();
+                        });
                       }}
-                      onDismiss={() => setPaymentError("")}
                     />
-                  )}
-                  {(walletSectionTab === "activity") && (
-                  <div className="history-card panel wallet-activity-card macos-card">
-                    <div className="panel-heading compact">
-                      <div>
-                        <span className="panel-kicker">Wallet activity</span>
-                        <h2>Transaction history</h2>
-                      </div>
-                    </div>{" "}
-                    <div className="history-list">
-                      {walletHistory.map((item, index) => {
-                        if (!item) return null;
-                        const debit = isDebitTransaction(item);
-                        const detail = formatHistoryDetail(item);
-                        return (
-                          <div key={item?.id || `${item.type}-${index}`}>
-                            <span
-                              className={`activity-dot ${debit ? "red" : "green"}`}
-                            >
-                              {debit ? "−" : "✓"}
-                            </span>
-                            <span>
-                              <strong>
-                                {historyLabel(item.type)}
-                                {detail ? ` · ${detail}` : ""}
-                              </strong>
-                              <small>
-                                {formatHistoryTimestamp(item)}
-                                {typeof item.balanceAfter === "number"
-                                  ? ` · Bal ₹${formatHistoryRupees(item.balanceAfter)}`
-                                  : ""}
-                              </small>
-                            </span>
-                            <b className={debit ? "debit" : "credit"}>
-                              {debit ? "−" : "+"} ₹{formatHistoryRupees(item.amount)}
-                            </b>
-                            {!debit && Number(item.amount) > 0 && item.id && (
-                              <button
-                                type="button"
-                                className="text-button macos-control invoice-row-btn"
-                                title="View / Print GST Tax Invoice"
-                                onClick={() => void downloadGstInvoice(item.id || "")}
-                              >
-                                <FileText size={13} /> Invoice
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                      {walletHistory.length === 0 && (
-                        <p className="history-empty">
-                          Your wallet transactions will appear here.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  )}
+                  </SectionErrorBoundary>
                 </section>
               </WalletPage>
             )}
             {workspaceResolved && activeNav === "Settings" && (
               <SettingsPage>
                 <section className="page-panel">
-                  <div className="page-hero settings-hero macos-card">
-                    <span className="panel-kicker">Workspace settings</span>
-                    <h2>Make LeadGlut work your way.</h2>
-                    <p>
-                      Manage your profile, outreach templates and client
-                      integrations from one place.
+                  <div className="page-canvas-head settings-canvas-head">
+                    <h1>Settings</h1>
+                    <p className="eyebrow dashboard-header-subtitle">
+                      Manage your profile, notifications, and workspace security.
                     </p>
                     <div className="settings-tabs" role="tablist" aria-label="Settings sections">
                       <button
@@ -10982,34 +10404,46 @@ export default function DashboardClient({
                           className={settingsTab === "billing" ? "settings-tab macos-control active" : "settings-tab macos-control"}
                           onClick={() => setSettingsTab("billing")}
                         >
-                          {workspaceCaps.isSubAccount ? "Team Seat" : "Team & Billing"}
+                          {workspaceCaps.isSubAccount ? "Team Seat" : "Team & Security"}
                         </button>
                       )}
                     </div>
                   </div>
                   {settingsTab === "general" && (
+                    <>
                     <div className="settings-grid">
                       <div className="settings-card macos-card">
-                        <span className="panel-kicker">Profile</span>
-                        <h3>Personal details</h3>
-                        <div className="profile-picker-row">
+                        <h3>Personal Details</h3>
+                        <div className="profile-picker-row settings-avatar-row">
                           <span className="profile-avatar-preview" aria-hidden="true">
                             {renderProfileAvatar(34)}
                           </span>
                           <div className="profile-picker-copy">
-                            <strong>Business / profile picture</strong>
-                            <small>PNG, JPEG, or WebP. Shown in your workspace and avatar.</small>
-                            <div className="profile-picker-actions">
-                              <input
-                                ref={profileFileInputRef}
-                                type="file"
-                                accept="image/png,image/jpeg,image/webp,image/gif"
-                                hidden
-                                onChange={(event) => void handleProfilePhotoUpload(event)}
-                              />
+                            <strong>Profile avatar</strong>
+                            <input
+                              ref={profileFileInputRef}
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              hidden
+                              onChange={(event) => void handleProfilePhotoUpload(event)}
+                            />
+                            <div className="profile-picker-file-line">
                               <button
                                 type="button"
-                                className="text-button macos-control"
+                                className="choose-file-btn macos-control"
+                                disabled={profileSaving}
+                                onClick={() => profileFileInputRef.current?.click()}
+                              >
+                                Choose file
+                              </button>
+                              <span className="choose-file-status">
+                                {profilePhotoUrl ? "Image uploaded" : "No file chosen"}
+                              </span>
+                            </div>
+                            <div className="profile-picker-actions">
+                              <button
+                                type="button"
+                                className="upload-picture-link"
                                 disabled={profileSaving}
                                 onClick={() => profileFileInputRef.current?.click()}
                               >
@@ -11061,11 +10495,11 @@ export default function DashboardClient({
                           </div>
                         </div>
                         <label>
-                          Business name
+                          Business Name
                           <div className="business-name-field">
                             <input
                               className={profileFieldErrors.businessName ? "macos-input input-invalid" : "macos-input"}
-                              placeholder="Set your business or studio name"
+                              placeholder="LeadGlut Agency"
                               aria-invalid={Boolean(profileFieldErrors.businessName)}
                               aria-describedby={profileFieldErrors.businessName ? "profile-business-error" : undefined}
                               value={businessNameInput}
@@ -11095,7 +10529,7 @@ export default function DashboardClient({
                           )}
                         </label>
                         <label>
-                          Full name
+                          Full Name
                           <input
                             className={profileFieldErrors.displayName ? "macos-input input-invalid" : "macos-input"}
                             aria-invalid={Boolean(profileFieldErrors.displayName)}
@@ -11116,7 +10550,7 @@ export default function DashboardClient({
                           )}
                         </label>
                         <label>
-                          Email address
+                          Email Address
                           <input
                             className="macos-input"
                             value={profileEmail}
@@ -11126,7 +10560,7 @@ export default function DashboardClient({
                         {profileError && <p className="auth-error">{profileError}</p>}
                         <button
                           type="button"
-                          className="primary-button macos-control"
+                          className="primary-button macos-control settings-save-btn"
                           disabled={profileSaving}
                           onClick={() => void saveProfileDetails()}
                         >
@@ -11134,37 +10568,55 @@ export default function DashboardClient({
                         </button>
                       </div>
                       <div className="settings-card macos-card">
-                        <span className="panel-kicker">Preferences</span>
                         <h3>Appearance &amp; Notifications</h3>
-                        <p style={{ marginBottom: 10 }}>
-                          Choose light mode for bright workspaces, dark mode for low-glare night sessions, or follow your OS theme.
-                        </p>
+                        <span className="settings-sub-label">Theme Preference</span>
                         <ThemeModeSelector />
-                        <label className="toggle-row" style={{ marginTop: 14 }}>
+                        <span className="settings-sub-label" style={{ marginTop: 18 }}>Notifications</span>
+                        <label className="toggle-row">
                           <span>
                             <strong>Lead alerts</strong>
-                            <small>Get notified when a new lead matches.</small>
+                            <small>Get notified immediately when a new lead matches</small>
                           </span>
                           <input type="checkbox" defaultChecked />
                         </label>
                         <label className="toggle-row">
                           <span>
                             <strong>Weekly digest</strong>
-                            <small>A simple summary of your progress.</small>
+                            <small>A summary of your weekly performance</small>
                           </span>
                           <input type="checkbox" defaultChecked />
                         </label>
                         <label className="toggle-row">
                           <span>
                             <strong>Product updates</strong>
-                            <small>News and improvements from LeadGlut.</small>
+                            <small>News and feature releases</small>
                           </span>
                           <input type="checkbox" />
                         </label>
+                        <div className="settings-security-cta-block">
+                          <div className="settings-security-head">
+                            <strong>Account Security (2FA)</strong>
+                            <span className="settings-recommended-pill">Recommended</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="settings-2fa-trigger-btn macos-control"
+                            onClick={() => setSettingsShowSecurityPanel((prev) => !prev)}
+                          >
+                            {settingsShowSecurityPanel
+                              ? "Hide Security & 2FA Controls"
+                              : "Enable Two-Factor Authentication"}
+                          </button>
+                        </div>
                       </div>
-                      <TwoFactorSettingsCard />
-                      <AccountCredentialsCard />
                     </div>
+                    {settingsShowSecurityPanel && (
+                      <div className="settings-grid" style={{ marginTop: 16 }}>
+                        <TwoFactorSettingsCard />
+                        <AccountCredentialsCard />
+                      </div>
+                    )}
+                    </>
                   )}
                   {settingsTab === "billing" && (
                     <div className="settings-grid">
@@ -13693,7 +13145,11 @@ export default function DashboardClient({
                   ? [{ id: "nav-outreach", label: "Open Outreach & Templates", group: "Navigate", keywords: "whatsapp sms email", onSelect: () => openSettingsOutreach("whatsapp") }]
                   : []),
                 ...(workspaceCaps.canViewWallet
-                  ? [{ id: "nav-wallet", label: "Open Wallet & Billing", group: "Navigate", keywords: "razorpay topup gst invoice", onSelect: () => changeSection("Wallet") }]
+                  ? [
+                      { id: "nav-wallet", label: "Open Wallet & Billing", group: "Navigate", keywords: "upi topup gst invoice", onSelect: () => changeSection("Wallet") },
+                      { id: "nav-referral", label: "Open Refer & Earn", group: "Navigate", keywords: "invite bonus referral", onSelect: () => changeSection("Refer & Earn") },
+                      { id: "nav-subscription", label: "Open Subscription & Plans", group: "Navigate", keywords: "upgrade growth scale plans", onSelect: () => changeSection("Subscription") },
+                    ]
                   : []),
                 { id: "nav-settings", label: "Open Settings & Security", group: "Navigate", keywords: "security 2fa passkey", onSelect: () => changeSection("Settings") },
                 { id: "act-refresh", label: "Refresh workspace leads", group: "Actions", keywords: "sync reload", onSelect: () => void refreshWorkspaceLeads(undefined, true) },

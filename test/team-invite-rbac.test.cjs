@@ -263,7 +263,7 @@ function buildReq(url, method = "GET", { token, body } = {}) {
 test("workspace-rbac clamps ?tab=Find+leads & ?tab=Wallet cleanly and gates unresolved state", () => {
   assert.deepEqual(
     getAllowedTabsForWorkspace({ role: "owner", isSubAccount: false }),
-    ["Overview", "Find leads", "Saved leads", "Wallet", "Settings"],
+    ["Overview", "Find leads", "Saved leads", "Wallet", "Refer & Earn", "Subscription", "Settings"],
   );
   assert.deepEqual(
     getAllowedTabsForWorkspace({ role: "manager", isSubAccount: true }),
@@ -273,6 +273,14 @@ test("workspace-rbac clamps ?tab=Find+leads & ?tab=Wallet cleanly and gates unre
     getAllowedTabsForWorkspace({ role: "telecaller", isSubAccount: true }),
     ["Overview", "Saved leads", "Settings"],
   );
+
+  const teleSub = clampTabForWorkspace("Subscription", { role: "telecaller", isSubAccount: true }, "Saved leads");
+  assert.equal(teleSub.tab, "Saved leads");
+  assert.equal(teleSub.clamped, true);
+
+  const mgrRef = clampTabForWorkspace("Refer & Earn", { role: "manager", isSubAccount: true }, "Saved leads");
+  assert.equal(mgrRef.tab, "Saved leads");
+  assert.equal(mgrRef.clamped, true);
 
   const teleFind = clampTabForWorkspace("Find leads", { role: "telecaller", isSubAccount: true }, "Saved leads");
   assert.equal(teleFind.tab, "Saved leads");

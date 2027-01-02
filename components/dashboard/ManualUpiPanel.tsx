@@ -53,7 +53,7 @@ export function buildManualUpiPresets(minRechargeInr = 1): number[] {
     500,
     1000,
   ].filter((value) => value >= floor && value <= 10_000);
-  return Array.from(new Set(candidates));
+  return Array.from(new Set(candidates)).slice(0, 4);
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -106,21 +106,6 @@ export function ManualUpiRechargeCard({
       })
     : "";
 
-  const openCheckoutModal = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setCardError("");
-    setFormError("");
-    if (!paymentConfig.configured) {
-      setCardError("Manual UPI ID is not configured yet. Please contact support.");
-      return;
-    }
-    if (!isValidAmount) {
-      setCardError(`Enter a whole rupee amount between ₹${minRechargeInr.toLocaleString("en-IN")} and ₹10,000.`);
-      return;
-    }
-    setCheckoutOpen(true);
-  };
-
   const copyUpiId = async () => {
     if (!paymentConfig.upiId) return;
     try {
@@ -169,23 +154,29 @@ export function ManualUpiRechargeCard({
     }
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submitUtrRequest = async (inlineCardMode: boolean) => {
+    setCardError("");
     setFormError("");
     setFormSuccess("");
 
     if (!paymentConfig.configured) {
-      setFormError("Manual UPI ID is not configured yet. Please contact support.");
+      const msg = "Manual UPI ID is not configured yet. Please contact support.";
+      if (inlineCardMode) setCardError(msg);
+      else setFormError(msg);
       return;
     }
     if (!isValidAmount) {
-      setFormError(`Enter a whole rupee amount between ₹${minRechargeInr.toLocaleString("en-IN")} and ₹10,000.`);
+      const msg = `Enter a whole rupee amount between ₹${minRechargeInr.toLocaleString("en-IN")} and ₹10,000.`;
+      if (inlineCardMode) setCardError(msg);
+      else setFormError(msg);
       return;
     }
 
     const trimmedUtr = utrInput.trim();
     if (!UTR_STRICT_RE.test(trimmedUtr)) {
-      setFormError("Enter the exact 12-digit numeric UTR / Reference Number (no spaces or letters).");
+      const msg = "Enter the exact 12-digit numeric UTR / Reference Number (no spaces or letters).";
+      if (inlineCardMode) setCardError(msg);
+      else setFormError(msg);
       return;
     }
 
@@ -223,25 +214,59 @@ export function ManualUpiRechargeCard({
       onRequestSubmitted(parsed.data.request);
       onNotify("UPI recharge request submitted for verification.", { type: "success" });
     } catch (error) {
-      setFormError(sanitizeUiError(error, "Could not submit UPI recharge request."));
+      const msg = sanitizeUiError(error, "Could not submit UPI recharge request.");
+      if (inlineCardMode) setCardError(msg);
+      else setFormError(msg);
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleCardSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setCardError("");
+    setFormError("");
+    if (!paymentConfig.configured) {
+      setCardError("Manual UPI ID is not configured yet. Please contact support.");
+      return;
+    }
+    if (!isValidAmount) {
+      setCardError(`Enter a whole rupee amount between ₹${minRechargeInr.toLocaleString("en-IN")} and ₹10,000.`);
+      return;
+    }
+    if (utrInput.trim().length > 0) {
+      void submitUtrRequest(true);
+      return;
+    }
+    setCheckoutOpen(true);
+  };
+
+  const handleModalSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void submitUtrRequest(false);
   };
 
   return (
     <>
       <form
         className="wallet-card macos-card recharge-card recharge-studio-card"
-        onSubmit={openCheckoutModal}
+        onSubmit={handleCardSubmit}
         noValidate
       >
         <div className="recharge-card-head">
           <div>
-            <span className="panel-kicker">Wallet Top-Up</span>
-            <h3>Recharge wallet</h3>
+            <h3>Recharge Wallet</h3>
+            <small className="recharge-subtitle">Top up balance instantly</small>
           </div>
-          <span className="recharge-live-pill">Min ₹{minRechargeInr.toLocaleString("en-IN")} · LeadGlut UPI</span>
+          {paymentConfig.configured && (
+            <button
+              type="button"
+              className="text-button macos-control recharge-modal-link"
+              onClick={() => setCheckoutOpen(true)}
+            >
+              Receipt / UPI app
+            </button>
+          )}
         </div>
 
         <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
@@ -265,30 +290,83 @@ export function ManualUpiRechargeCard({
           ))}
         </div>
 
-        <div className="recharge-input-bar">
-          <label className="recharge-currency-field" aria-label="Recharge amount in rupees">
-            <span className="recharge-currency-prefix" aria-hidden="true">₹</span>
-            <input
-              className={cardError ? "macos-input input-invalid" : "macos-input"}
-              min={minRechargeInr}
-              max={10000}
-              step={1}
-              type="number"
-              value={Number.isFinite(topUpAmount) ? topUpAmount : ""}
-              onChange={(event) => {
-                onAmountChange(Number(event.target.value));
-                if (cardError) setCardError("");
-                if (formSuccess) setFormSuccess("");
-              }}
-            />
-          </label>
-          <button
-            className="primary-button macos-control recharge-submit-btn"
-            disabled={!paymentConfig.configured}
-            type="submit"
-          >
-            Add money <span>→</span>
-          </button>
+        <div className="recharge-inline-split">
+          <div className="recharge-inline-fields">
+            <label className="recharge-currency-field" aria-label="Recharge amount in rupees">
+              <span className="recharge-currency-prefix" aria-hidden="true">₹</span>
+              <input
+                className={cardError ? "macos-input input-invalid" : "macos-input"}
+                min={minRechargeInr}
+                max={10000}
+                step={1}
+                type="number"
+                value={Number.isFinite(topUpAmount) ? topUpAmount : ""}
+                onChange={(event) => {
+                  onAmountChange(Number(event.target.value));
+                  if (cardError) setCardError("");
+                  if (formSuccess) setFormSuccess("");
+                }}
+              />
+            </label>
+            <label className="recharge-utr-label">
+              <span>12-digit UTR / Reference No.</span>
+              <input
+                className="macos-input"
+                type="text"
+                inputMode="numeric"
+                maxLength={12}
+                autoComplete="off"
+                placeholder="e.g. 412345678901"
+                value={utrInput}
+                onChange={(event) => {
+                  setUtrInput(event.target.value.replace(/\D+/g, "").slice(0, 12));
+                  if (cardError) setCardError("");
+                }}
+              />
+            </label>
+          </div>
+
+          <div className="recharge-inline-qr-col">
+            {paymentConfig.configured && (
+              <div className="recharge-inline-qr-row">
+                {upiPayUri && (
+                  <button
+                    type="button"
+                    className="recharge-inline-qr-box"
+                    title="Click to enlarge QR & attach payment screenshot"
+                    onClick={() => setCheckoutOpen(true)}
+                  >
+                    <QRCodeSVG
+                      value={upiPayUri}
+                      size={66}
+                      level="M"
+                      includeMargin={false}
+                      bgColor="#ffffff"
+                      fgColor="#14142b"
+                    />
+                  </button>
+                )}
+                <div className="recharge-inline-upi-meta">
+                  <strong>Payee: {paymentConfig.payeeName}</strong>
+                  <span>UPI ID: {paymentConfig.upiId}</span>
+                  <button
+                    type="button"
+                    className="recharge-copy-link"
+                    onClick={() => void copyUpiId()}
+                  >
+                    {copiedUpi ? "Copied ✓" : "Copy"}
+                  </button>
+                </div>
+              </div>
+            )}
+            <button
+              className="primary-button macos-control recharge-submit-btn"
+              disabled={!paymentConfig.configured || submitting}
+              type="submit"
+            >
+              {submitting ? "Submitting…" : "Add Money"} <span aria-hidden="true">→</span>
+            </button>
+          </div>
         </div>
 
         {cardError && <p className="field-error-text" role="alert">{cardError}</p>}
@@ -297,11 +375,6 @@ export function ManualUpiRechargeCard({
             <ShieldCheck size={14} /> {formSuccess}
           </p>
         )}
-        <small className="recharge-summary-meta">
-          {isValidAmount
-            ? `Unlocks up to ${topUpAmount.toLocaleString("en-IN")} qualified lead${topUpAmount === 1 ? "" : "s"} · Opens LeadGlut UPI QR checkout`
-            : `Enter ₹${minRechargeInr.toLocaleString("en-IN")} to ₹10,000 for LeadGlut UPI checkout.`}
-        </small>
       </form>
 
       {checkoutOpen && (
@@ -343,7 +416,7 @@ export function ManualUpiRechargeCard({
               </div>
             </div>
 
-            <form className="rzp-upi-body" onSubmit={handleSubmit} noValidate>
+            <form className="rzp-upi-body" onSubmit={handleModalSubmit} noValidate>
               {!paymentConfig.configured ? (
                 <div className="auth-error" role="alert">
                   Manual UPI ID is not configured yet. Please contact support before sending payment.
