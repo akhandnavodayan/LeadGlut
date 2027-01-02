@@ -5296,7 +5296,7 @@ input[type=radio]{
 .theme-mode-pill.active{
   background:#5b4cf5;
   border-color:#5b4cf5;
-  color:#4f40e8;}/* ===========================
+  color:#ffffff;}/* ===========================
    Two-Factor Auth UI
    =========================== */
 
@@ -5756,7 +5756,7 @@ input[type=radio]{
 [data-theme="dark"] .queue-pill-btn{
   background:#151724;
   border-color:rgba(226,232,255,0.16);
-  color:rgba(226,232,255,0.14);}
+  color:#e2e8f0;}
 
 [data-theme="dark"] .passkey-mark{
   background:#1b1e2e;
@@ -19874,4 +19874,642 @@ input[type="file"][hidden],
 [data-theme="dark"] .team-member-avatar {
   background: rgba(124, 110, 255, 0.2) !important;
   color: #c4b5fd !important;
+}
+
+/* ==========================================================================
+   V7 FIXES: Pre-paint Session Guard, Theme Logo, Theme Pills, Modals & Icons
+   ========================================================================== */
+
+/* 1. Prevent landing page flash on refresh when user session exists */
+html[data-session-pending="1"] .landing-page,
+html[data-session-pending="1"] [data-page="landing"] {
+  display: none !important;
+}
+
+html[data-session-pending="1"] body {
+  min-height: 100vh;
+  background: #f5f4fb;
+}
+
+html[data-theme="dark"][data-session-pending="1"] body {
+  background: #0e0f17;
+}
+
+html[data-session-pending="1"] body:not(:has(.auth-loading-screen)):not(:has(.dashboard-page))::before {
+  content: "";
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  border-radius: 999px;
+  border: 3px solid rgba(91, 76, 245, 0.2);
+  border-top-color: #5b4cf5;
+  animation: lg-pending-spin 0.75s linear infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+
+html[data-theme="dark"][data-session-pending="1"] body:not(:has(.auth-loading-screen)):not(:has(.dashboard-page))::before {
+  border-color: rgba(165, 180, 252, 0.2);
+  border-top-color: #8b7dff;
+}
+
+@keyframes lg-pending-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* 2. Theme-aware Logo & BrandMark */
+:root {
+  --lg-logo-bg-start: #5b4cf5;
+  --lg-logo-bg-end: #7c6eff;
+  --lg-logo-border: rgba(91, 76, 245, 0.24);
+  --lg-logo-glyph: #ffffff;
+  --lg-logo-dot: #22c55e;
+  --lg-logo-dot-ring: rgba(34, 197, 94, 0.28);
+}
+
+[data-theme="dark"] {
+  --lg-logo-bg-start: #3730a3;
+  --lg-logo-bg-end: #6366f1;
+  --lg-logo-border: rgba(165, 180, 252, 0.36);
+  --lg-logo-glyph: #f8fafc;
+  --lg-logo-dot: #4ade80;
+  --lg-logo-dot-ring: rgba(74, 222, 128, 0.3);
+}
+
+.leadglut-emblem {
+  display: inline-block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 3px 8px rgba(91, 76, 245, 0.22));
+  transition: filter 0.2s ease, transform 0.2s ease;
+}
+
+[data-theme="dark"] .leadglut-emblem {
+  filter: drop-shadow(0 4px 12px rgba(99, 102, 241, 0.36));
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logo-wordmark {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #111827;
+  line-height: 1;
+}
+
+.logo-wordmark em {
+  font-style: normal;
+  color: #5b4cf5;
+}
+
+[data-theme="dark"] .logo-wordmark,
+[data-theme="dark"] .sidebar-brand-logo .logo-wordmark {
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .logo-wordmark em,
+[data-theme="dark"] .sidebar-brand-logo .logo-wordmark em {
+  color: #a5b4fc !important;
+}
+
+[data-theme="dark"] .brand-mark-svg .brand-mark-rect {
+  fill: #1b2138;
+  stroke: rgba(165, 180, 252, 0.32);
+  stroke-width: 4;
+}
+
+[data-theme="dark"] .brand-mark-svg .brand-mark-dot {
+  fill: #4ade80;
+}
+
+/* 3. Theme Preference Pills (Light / Dark / System visibility fix) */
+.theme-selector-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.theme-selector-group .theme-mode-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  min-height: 38px !important;
+  padding: 8px 14px !important;
+  border-radius: 10px !important;
+  border: 1px solid #d5dae6 !important;
+  background: #f5f4fb !important;
+  color: #1e293b !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.theme-selector-group .theme-mode-pill:hover:not(.active) {
+  background: #ece9fc !important;
+  border-color: #c4b5fd !important;
+  color: #312e81 !important;
+}
+
+.theme-selector-group .theme-mode-pill.active {
+  background: #5b4cf5 !important;
+  border-color: #5b4cf5 !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px rgba(91, 76, 245, 0.25);
+}
+
+[data-theme="dark"] .theme-selector-group .theme-mode-pill {
+  background: #1b1e2e !important;
+  border-color: rgba(226, 232, 255, 0.18) !important;
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] .theme-selector-group .theme-mode-pill:hover:not(.active) {
+  background: #252940 !important;
+  border-color: rgba(165, 180, 252, 0.38) !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .theme-selector-group .theme-mode-pill.active {
+  background: #6d5dfc !important;
+  border-color: #8b7dff !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(109, 93, 252, 0.35);
+}
+
+/* 4. Global Icon + Button / Pill Alignment & Settings Spacing */
+:is(
+  button.primary-button,
+  a.primary-button,
+  button.text-button,
+  a.text-button,
+  button.danger-button,
+  .saved-header-btn,
+  .saved-segment-btn,
+  .saved-filter-pill,
+  .finder-chip-btn,
+  .variable-chip-btn,
+  .theme-mode-pill,
+  .crm-call-link,
+  .referral-pill-btn,
+  .nav-item
+) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.25;
+}
+
+:is(
+  button.primary-button,
+  a.primary-button,
+  button.text-button,
+  a.text-button,
+  button.danger-button,
+  .saved-header-btn,
+  .saved-segment-btn,
+  .saved-filter-pill,
+  .finder-chip-btn,
+  .variable-chip-btn,
+  .theme-mode-pill,
+  .crm-call-link,
+  .referral-pill-btn
+) {
+  justify-content: center;
+}
+
+:is(
+  button.primary-button,
+  a.primary-button,
+  button.text-button,
+  a.text-button,
+  button.danger-button,
+  .saved-header-btn,
+  .saved-segment-btn,
+  .saved-filter-pill,
+  .finder-chip-btn,
+  .variable-chip-btn,
+  .theme-mode-pill,
+  .crm-call-link,
+  .referral-pill-btn,
+  .nav-item
+) > svg {
+  flex-shrink: 0;
+}
+
+.dashboard-page .fallback-select-row,
+.dashboard-page .outreach-fallback-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+/* 5. Modal & Popup Polish (CRM, Conversion Toolkit / Audit & Quote, 2-Way Inbox, Queue) */
+:is(.lg-rubber-sheet, .whatsapp-modal, .crm-modal, .queue-modal) {
+  border-radius: 18px !important;
+  padding: 26px 28px !important;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 28px 70px rgba(15, 23, 42, 0.22) !important;
+}
+
+:is(.crm-modal, .queue-modal) h2 {
+  font-size: 22px !important;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  margin: 6px 0 4px !important;
+  color: #0f172a;
+}
+
+:is(.crm-modal, .queue-modal) .modal-kicker {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #5b4cf5;
+}
+
+:is(.lg-rubber-sheet, .whatsapp-modal, .crm-modal, .queue-modal) :is(input.macos-input, textarea.macos-input, select.macos-input) {
+  display: block;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  border: 1px solid #d5dae6 !important;
+  border-radius: 10px !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  padding: 9px 12px !important;
+  font-family: inherit !important;
+  font-size: 13.5px !important;
+  line-height: 1.45 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  outline: none !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+:is(.lg-rubber-sheet, .whatsapp-modal, .crm-modal, .queue-modal) input.macos-input:not([type="checkbox"]):not([type="radio"]) {
+  min-height: 40px !important;
+}
+
+:is(.lg-rubber-sheet, .whatsapp-modal, .crm-modal, .queue-modal) textarea.macos-input {
+  min-height: 80px;
+  resize: vertical;
+}
+
+:is(.lg-rubber-sheet, .whatsapp-modal, .crm-modal, .queue-modal) :is(input.macos-input, textarea.macos-input, select.macos-input)::placeholder {
+  color: #94a3b8;
+}
+
+:is(.lg-rubber-sheet, .whatsapp-modal, .crm-modal, .queue-modal) :is(input.macos-input, textarea.macos-input, select.macos-input):focus {
+  border-color: #6d5dfc !important;
+  box-shadow: 0 0 0 3px rgba(109, 93, 252, 0.16) !important;
+}
+
+.queue-modal label,
+.crm-modal .crm-label {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: #1e293b !important;
+  width: 100%;
+  text-align: left;
+}
+
+.queue-modal .template-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+/* Segmented tabs inside Conversion Toolkit & 2-Way Inbox modals */
+:is(.queue-modal, .crm-modal) .saved-segment-track {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #f3f4f8;
+  border: 1px solid #e2e8f0;
+  margin: 12px 0 14px;
+}
+
+:is(.queue-modal, .crm-modal) .saved-segment-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  min-height: 34px !important;
+  padding: 6px 12px !important;
+  border-radius: 9px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: #475569 !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+:is(.queue-modal, .crm-modal) .saved-segment-btn:not(:disabled):hover:not(.active) {
+  background: rgba(255, 255, 255, 0.85) !important;
+  color: #1e293b !important;
+}
+
+:is(.queue-modal, .crm-modal) .saved-segment-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+:is(.queue-modal, .crm-modal) .saved-segment-btn.active {
+  background: #5b4cf5 !important;
+  border-color: #5b4cf5 !important;
+  color: #ffffff !important;
+  box-shadow: 0 3px 10px rgba(91, 76, 245, 0.24);
+}
+
+/* Standalone channel pills inside 2-Way Inbox */
+.queue-modal .inbox-channel-btn,
+.queue-modal > div .saved-segment-btn:not(.active):not(.saved-segment-track .saved-segment-btn) {
+  border: 1px solid #d5dae6 !important;
+  background: #ffffff !important;
+}
+
+/* CRM stage & call outcome pills inside LeadCrmModal */
+.crm-modal .saved-filter-pill.macos-control {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  min-height: 32px !important;
+  padding: 6px 13px !important;
+  border-radius: 999px !important;
+  border: 1px solid #d5dae6 !important;
+  background: #f8f9fc !important;
+  color: #334155 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  transition: all 0.15s ease;
+}
+
+.crm-modal .saved-filter-pill.macos-control:hover:not(.active) {
+  background: #eef2ff !important;
+  border-color: #a5b4fc !important;
+  color: #312e81 !important;
+}
+
+.crm-modal .saved-filter-pill.macos-control.active {
+  background: #5b4cf5 !important;
+  border-color: #5b4cf5 !important;
+  color: #ffffff !important;
+  box-shadow: 0 3px 10px rgba(91, 76, 245, 0.25);
+}
+
+/* Quick reply, outcome & quick-date chips inside modals */
+:is(.crm-modal, .queue-modal) .variable-chip-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  min-height: 31px !important;
+  padding: 5px 11px !important;
+  border-radius: 8px !important;
+  border: 1px solid #d5dae6 !important;
+  background: #f8fafc !important;
+  color: #1e293b !important;
+  font-family: inherit !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  cursor: pointer;
+}
+
+:is(.crm-modal, .queue-modal) .variable-chip-btn:hover:not(:disabled) {
+  background: #eef2ff !important;
+  border-color: #818cf8 !important;
+  color: #3730a3 !important;
+}
+
+.crm-modal .crm-quick-dates button {
+  padding: 4px 10px !important;
+  border-radius: 7px !important;
+  border: 1px solid #d5dae6 !important;
+  background: #f5f4fb !important;
+  color: #334155 !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+}
+
+.crm-modal .crm-quick-dates button:hover {
+  background: #eef2ff !important;
+  border-color: #818cf8 !important;
+  color: #4f40e8 !important;
+}
+
+:is(.crm-modal, .queue-modal) .saved-header-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 7px 12px !important;
+  border-radius: 9px !important;
+  border: 1px solid #d5dae6 !important;
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+}
+
+:is(.crm-modal, .queue-modal) .text-button.macos-control {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 7px 12px !important;
+  border-radius: 9px !important;
+  color: #4f40e8 !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+:is(.crm-modal, .queue-modal) .primary-button.macos-control {
+  min-height: 40px !important;
+  padding: 9px 16px !important;
+  border-radius: 10px !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+}
+
+.crm-modal .signout-confirm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 0 0;
+  margin-top: 4px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  background: transparent !important;
+}
+
+.crm-modal .crm-subtitle {
+  margin: 0 0 12px !important;
+  font-size: 13px !important;
+  color: #64748b !important;
+}
+
+/* Dark Mode Parity for all Lead Modals & Forms */
+[data-theme="dark"] :is(.lg-rubber-sheet, .whatsapp-modal, .crm-modal, .queue-modal) {
+  background: #151724 !important;
+  border-color: rgba(226, 232, 255, 0.14) !important;
+  color: #f8fafc !important;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.6) !important;
+}
+
+[data-theme="dark"] :is(.crm-modal, .queue-modal) h2 {
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] :is(.crm-modal, .queue-modal) .modal-kicker {
+  color: #a5b4fc !important;
+}
+
+[data-theme="dark"] :is(.crm-modal, .queue-modal) .crm-subtitle,
+[data-theme="dark"] :is(.crm-modal, .queue-modal) p {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] :is(.lg-rubber-sheet, .whatsapp-modal, .crm-modal, .queue-modal) :is(input.macos-input, textarea.macos-input, select.macos-input) {
+  background: #0e0f17 !important;
+  border-color: rgba(226, 232, 255, 0.2) !important;
+  color: #f8fafc !important;
+  color-scheme: dark;
+}
+
+[data-theme="dark"] :is(.lg-rubber-sheet, .whatsapp-modal, .crm-modal, .queue-modal) :is(input.macos-input, textarea.macos-input, select.macos-input)::placeholder {
+  color: #64748b !important;
+}
+
+[data-theme="dark"] :is(.lg-rubber-sheet, .whatsapp-modal, .crm-modal, .queue-modal) :is(input.macos-input, textarea.macos-input, select.macos-input):focus {
+  border-color: #8b7dff !important;
+  box-shadow: 0 0 0 3px rgba(139, 125, 255, 0.22) !important;
+}
+
+[data-theme="dark"] .queue-modal label,
+[data-theme="dark"] .crm-modal .crm-label,
+[data-theme="dark"] .crm-modal .crm-field-label,
+[data-theme="dark"] .queue-modal strong {
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] :is(.queue-modal, .crm-modal) .saved-segment-track {
+  background: #0e0f17 !important;
+  border-color: rgba(226, 232, 255, 0.14) !important;
+}
+
+[data-theme="dark"] :is(.queue-modal, .crm-modal) .saved-segment-btn,
+[data-theme="dark"] .queue-modal > div .saved-segment-btn:not(.active):not(.saved-segment-track .saved-segment-btn) {
+  background: #1b1e2e !important;
+  border-color: rgba(226, 232, 255, 0.18) !important;
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] :is(.queue-modal, .crm-modal) .saved-segment-track .saved-segment-btn:not(.active) {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+[data-theme="dark"] :is(.queue-modal, .crm-modal) .saved-segment-btn:not(:disabled):hover:not(.active) {
+  background: #252940 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] :is(.queue-modal, .crm-modal) .saved-segment-btn.active {
+  background: #6d5dfc !important;
+  border-color: #8b7dff !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .crm-modal .saved-filter-pill.macos-control {
+  background: #1b1e2e !important;
+  border-color: rgba(226, 232, 255, 0.18) !important;
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .crm-modal .saved-filter-pill.macos-control:hover:not(.active) {
+  background: #252940 !important;
+  border-color: rgba(165, 180, 252, 0.4) !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .crm-modal .saved-filter-pill.macos-control.active {
+  background: #6d5dfc !important;
+  border-color: #8b7dff !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] :is(.crm-modal, .queue-modal) .variable-chip-btn,
+[data-theme="dark"] .crm-modal .crm-quick-dates button,
+[data-theme="dark"] :is(.crm-modal, .queue-modal) .saved-header-btn {
+  background: #1b1e2e !important;
+  border-color: rgba(226, 232, 255, 0.18) !important;
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] :is(.crm-modal, .queue-modal) .variable-chip-btn:hover:not(:disabled),
+[data-theme="dark"] .crm-modal .crm-quick-dates button:hover,
+[data-theme="dark"] :is(.crm-modal, .queue-modal) .saved-header-btn:hover {
+  background: #252940 !important;
+  border-color: rgba(165, 180, 252, 0.42) !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] :is(.crm-modal, .queue-modal) .text-button.macos-control {
+  color: #a5b4fc !important;
+}
+
+[data-theme="dark"] .crm-modal .signout-confirm-actions,
+[data-theme="dark"] .inbox-divider-top {
+  border-color: rgba(226, 232, 255, 0.12) !important;
+}
+
+[data-theme="dark"] .inbox-thread-box,
+[data-theme="dark"] .outreach-preview-box,
+[data-theme="dark"] .crm-reply-box,
+[data-theme="dark"] .crm-history-panel,
+[data-theme="dark"] .queue-stat-box {
+  background: #1b1e2e !important;
+  border-color: rgba(226, 232, 255, 0.14) !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .inbox-msg-bubble {
+  background: #151724 !important;
+  border-color: rgba(226, 232, 255, 0.12) !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .inbox-msg-bubble.is-inbound {
+  background: rgba(109, 93, 252, 0.14) !important;
+}
+
+[data-theme="dark"] .inbox-msg-bubble.is-call {
+  background: rgba(245, 158, 11, 0.12) !important;
+}
+
+@media (max-width: 560px) {
+  :is(.lg-rubber-sheet, .whatsapp-modal, .crm-modal, .queue-modal) {
+    padding: 20px 18px !important;
+  }
+  .queue-modal .template-editor-grid {
+    grid-template-columns: 1fr;
+  }
 }

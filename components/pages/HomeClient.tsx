@@ -1,7 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 import type { AuthProvider } from "firebase/auth";
 import { canonicalEmail, isDisposableEmail } from "../../lib/email-identity";
 import {
@@ -160,8 +163,19 @@ function syncSessionUiHintCookie(active: boolean) {
         : "";
     if (active) {
       document.cookie = `leadglut_ui_hint=1; path=/; max-age=2592000; SameSite=Lax${secureSuffix}`;
+      try {
+        window.localStorage.setItem("leadglut_session_hint", "1");
+      } catch {
+        // Ignore storage errors in restricted browsing modes
+      }
     } else {
       document.cookie = `leadglut_ui_hint=; path=/; max-age=0; SameSite=Lax${secureSuffix}`;
+      try {
+        window.localStorage.removeItem("leadglut_session_hint");
+      } catch {
+        // Ignore storage errors
+      }
+      document.documentElement.removeAttribute("data-session-pending");
     }
   } catch {
     // Optional UX hint only
@@ -203,14 +217,20 @@ export function HomeClient({
     authReadyRef.current = authReady;
   }, [authReady]);
 
-  useEffect(() => {
-    if (initialSessionHint || typeof window === "undefined") return;
+  useIsomorphicLayoutEffect(() => {
+    if (typeof window === "undefined") return;
     try {
       const url = new URL(window.location.href);
       const hasTab = Boolean((url.searchParams.get("tab") || "").trim());
       const hasModalParam = url.searchParams.get("auth") === "signin" || url.searchParams.get("signup") === "1";
       const hasHintCookie = /(?:^|;\s*)(?:leadglut_ui_hint=1|lg_2fa_session=)/.test(document.cookie || "");
-      if (!hasModalParam && (hasTab || hasHintCookie)) {
+      let hasLocalHint = false;
+      try {
+        hasLocalHint = window.localStorage.getItem("leadglut_session_hint") === "1";
+      } catch {
+        hasLocalHint = false;
+      }
+      if (!initialSessionHint && !hasModalParam && (hasTab || hasHintCookie || hasLocalHint)) {
         setClientSessionHint(true);
       }
     } catch {
@@ -262,6 +282,19 @@ export function HomeClient({
     DEFAULT_MAINTENANCE,
   );
   const [maintenanceNoticeOpen, setMaintenanceNoticeOpen] = useState(false);
+
+  useIsomorphicLayoutEffect(() => {
+    if (typeof document === "undefined") return;
+    if (
+      view === "dashboard" ||
+      authReady ||
+      maintenance.fullWebsite ||
+      Boolean(blockedAccount) ||
+      Boolean(twoFactorRequired && authUid)
+    ) {
+      document.documentElement.removeAttribute("data-session-pending");
+    }
+  }, [authReady, authUid, blockedAccount, maintenance.fullWebsite, twoFactorRequired, view]);
 
   const pendingVerificationRef = useRef(false);
   const maintenanceRef = useRef(maintenance);
@@ -391,9 +424,25 @@ export function HomeClient({
     };
 
     const initialMaintenance = fetchMaintenance();
+    const currentUrl = new URL(window.location.href);
+    const hasTabParam = Boolean((currentUrl.searchParams.get("tab") || "").trim());
+    const hasAuthModalParam =
+      currentUrl.searchParams.get("auth") === "signin" ||
+      currentUrl.searchParams.get("signup") === "1";
+    let hasLocalSessionHint = false;
+    try {
+      hasLocalSessionHint = window.localStorage.getItem("leadglut_session_hint") === "1";
+    } catch {
+      hasLocalSessionHint = false;
+    }
     const hasSessionHint = document.cookie
       .split(";")
-      .some((cookie) => cookie.trim() === "leadglut_ui_hint=1");
+      .some((cookie) => {
+        const trimmed = cookie.trim();
+        return trimmed === "leadglut_ui_hint=1" || trimmed.startsWith("lg_2fa_session=");
+      }) ||
+      hasLocalSessionHint ||
+      (!hasAuthModalParam && hasTabParam);
 
     const startAuthListener = () => {
       if (!mounted || authListenerStarted) return;

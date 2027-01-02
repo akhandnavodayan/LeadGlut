@@ -192,7 +192,7 @@ export function LeadInboxModal({ lead, getToken, onClose, onUpdated, onNotify }:
           <X size={16} />
         </button>
 
-        <span className="modal-kicker">2-Way Unibox & Call Logger</span>
+        <span className="modal-kicker">2-Way Inbox & Call Logger</span>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", paddingRight: 40 }}>
           <h2 style={{ margin: 0 }}>{lead.name}</h2>
           {telHref && (
@@ -262,10 +262,11 @@ export function LeadInboxModal({ lead, getToken, onClose, onUpdated, onNotify }:
               </button>
             ))}
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div className="inbox-reply-composer" style={{ display: "flex", gap: 10, alignItems: "stretch" }}>
             <textarea
               className="macos-input"
               rows={2}
+              style={{ flex: 1, minWidth: 0 }}
               placeholder={`Write ${channel} reply…`}
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}

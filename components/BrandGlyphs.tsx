@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Headset } from "lucide-react";
 
 export type CustomIconProps = {
@@ -114,9 +115,72 @@ export function BrandMark({ size = 28, className }: CustomIconProps) {
       shapeRendering="geometricPrecision"
       aria-hidden="true"
     >
-      <rect width="128" height="128" rx="28" fill="#0f172a" />
-      <path d="M36 34h18v44h38v16H36V34z" fill="#ffffff" />
-      <circle cx="86" cy="42" r="10" fill="#22c55e" />
+      <rect className="brand-mark-rect" width="128" height="128" rx="28" fill="#0f172a" />
+      <path className="brand-mark-l" d="M36 34h18v44h38v16H36V34z" fill="#ffffff" />
+      <circle className="brand-mark-dot" cx="86" cy="42" r="10" fill="#22c55e" />
+    </svg>
+  );
+}
+
+function LeadGlutEmblem({ size = 30, className }: CustomIconProps) {
+  const uid = useId().replace(/:/g, "");
+  const gradId = `lg-emblem-grad-${uid}`;
+  const sheenId = `lg-emblem-sheen-${uid}`;
+  return (
+    <svg
+      className={className ? `leadglut-emblem ${className}` : "leadglut-emblem"}
+      width={size}
+      height={size}
+      viewBox="0 0 36 36"
+      fill="none"
+      shapeRendering="geometricPrecision"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="4" y1="3" x2="32" y2="33" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="var(--lg-logo-bg-start, #5b4cf5)" />
+          <stop offset="100%" stopColor="var(--lg-logo-bg-end, #7c6eff)" />
+        </linearGradient>
+        <linearGradient id={sheenId} x1="6" y1="4" x2="26" y2="24" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="rgba(255,255,255,0.28)" />
+          <stop offset="100%" stopColor="rgba(255,255,255,0)" />
+        </linearGradient>
+      </defs>
+      <rect
+        className="lg-emblem-frame"
+        x="1.5"
+        y="1.5"
+        width="33"
+        height="33"
+        rx="10.5"
+        fill={`url(#${gradId})`}
+        stroke="var(--lg-logo-border, rgba(91, 76, 245, 0.25))"
+        strokeWidth="1.2"
+      />
+      <rect
+        x="2"
+        y="2"
+        width="32"
+        height="16"
+        rx="10"
+        fill={`url(#${sheenId})`}
+      />
+      <path
+        d="M11 10.5h4.2v11.3h10.3v4H11V10.5z"
+        fill="var(--lg-logo-glyph, #ffffff)"
+      />
+      <circle
+        cx="24.5"
+        cy="12.5"
+        r="5.2"
+        fill="var(--lg-logo-dot-ring, rgba(34, 197, 94, 0.28))"
+      />
+      <circle
+        cx="24.5"
+        cy="12.5"
+        r="3.1"
+        fill="var(--lg-logo-dot, #22c55e)"
+      />
     </svg>
   );
 }
@@ -124,33 +188,10 @@ export function BrandMark({ size = 28, className }: CustomIconProps) {
 export function SidebarLogo() {
   return (
     <div className="logo sidebar-brand-logo" aria-label="LeadGlut home">
-      <svg
-        className="sidebar-brand-cube"
-        width={28}
-        height={28}
-        viewBox="0 0 32 32"
-        fill="none"
-        aria-hidden="true"
-      >
-        <path
-          d="M16 2.5L27.5 9.2v13.6L16 29.5L4.5 22.8V9.2L16 2.5z"
-          fill="#6d5dfc"
-        />
-        <path
-          d="M16 2.5L27.5 9.2L16 15.8L4.5 9.2L16 2.5z"
-          fill="#8b7dff"
-        />
-        <path
-          d="M16 15.8L27.5 9.2v13.6L16 29.5V15.8z"
-          fill="#5b4cf5"
-        />
-        <path
-          d="M11 11.4l5 2.9 5-2.9v5.8l-5 2.9-5-2.9v-5.8z"
-          fill="#ffffff"
-          fillOpacity="0.92"
-        />
-      </svg>
-      <span>LeadGlut</span>
+      <LeadGlutEmblem size={30} className="sidebar-brand-cube" />
+      <span className="logo-wordmark">
+        Lead<em>Glut</em>
+      </span>
     </div>
   );
 }
@@ -158,8 +199,10 @@ export function SidebarLogo() {
 export function Logo() {
   return (
     <div className="logo" aria-label="LeadGlut home">
-      <BrandMark size={28} />
-      <span>leadglut</span>
+      <LeadGlutEmblem size={28} />
+      <span className="logo-wordmark">
+        Lead<em>Glut</em>
+      </span>
     </div>
   );
 }
