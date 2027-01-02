@@ -691,6 +691,9 @@ test("Cashfree Subscriptions UPI Autopay scaffold & webhook lifecycle require de
 
     if (urlStr === "https://sandbox.cashfree.com/pg/plans" && init.method === "POST") {
       const payload = JSON.parse(String(init.body || "{}"));
+      assert.match(payload.plan_id, /^[A-Za-z0-9_-]{1,40}$/);
+      assert.match(payload.plan_name, /^[A-Za-z0-9_-]{1,40}$/);
+      assert.match(payload.plan_note || "", /^[A-Za-z0-9 _.-]{1,120}$/);
       return new Response(JSON.stringify({ plan_id: payload.plan_id, plan_status: "ACTIVE" }), {
         status: 200,
         headers: { "content-type": "application/json" },
