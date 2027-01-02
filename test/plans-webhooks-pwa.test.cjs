@@ -82,6 +82,7 @@ test("header single-line desktop layout, Wallet plan grid span, and Integrations
   const css = fs.readFileSync(path.join(__dirname, "../app/globals.css"), "utf8");
   const panels = fs.readFileSync(path.join(__dirname, "../components/dashboard/TeamAndBillingPanels.tsx"), "utf8");
   const plansStoreSrc = fs.readFileSync(path.join(__dirname, "../lib/plans-store.js"), "utf8");
+  const dashSrc = fs.readFileSync(path.join(__dirname, "../components/DashboardClient.tsx"), "utf8");
 
   assert.match(css, /\.dashboard-page \.settings-card input:not\(\[type=checkbox\]\):not\(\[type=radio\]\)/);
   assert.match(css, /\.dashboard-page \.dashboard-header\.macos-header[\s\S]*flex-wrap:\s*nowrap/);
@@ -91,7 +92,7 @@ test("header single-line desktop layout, Wallet plan grid span, and Integrations
 
   assert.match(plansStoreSrc, /No 'Powered by LeadGlut' WhatsApp footer/);
   assert.match(panels, /workspace-plans-card/);
-  assert.match(panels, /No 'Powered by LeadGlut' footer/);
+  assert.match(dashSrc, /No 'Powered by LeadGlut' footer/);
   assert.match(panels, /webhooks-card/);
   assert.match(panels, /webhook-event-chip/);
 });

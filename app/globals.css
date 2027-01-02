@@ -17669,7 +17669,8 @@ body {
 /* Wallet 2-column side-by-side grid + inline split fix (overrides legacy span 4 / flex > div) */
 .dashboard-page .wallet-two-col-grid {
   display: grid !important;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) !important;
+  align-items: start !important;
   gap: 16px !important;
   margin: 16px 0 !important;
 }

@@ -757,7 +757,6 @@ export default function DashboardClient({
   const [featureFlags, setFeatureFlags] = useState<FeatureFlagsMap>(DEFAULT_FEATURE_FLAGS);
   const [balance, setBalance] = useState(0);
   const [walletReady, setWalletReady] = useState(false);
-  const [firstRechargeBonusClaimed, setFirstRechargeBonusClaimed] = useState(false);
   const [insufficientBalanceMessage, setInsufficientBalanceMessage] = useState("");
   const [phoneVerified, setPhoneVerified] = useState(false);
   const [phoneE164, setPhoneE164] = useState("");
@@ -787,14 +786,6 @@ export default function DashboardClient({
     if (typeof window === "undefined") return false;
     try {
       return window.localStorage.getItem("leadglut-onboarding-skipped") === "1";
-    } catch {
-      return false;
-    }
-  });
-  const [milestoneNudgeDismissed, setMilestoneNudgeDismissed] = useState(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return window.localStorage.getItem("leadglut-milestone-nudge-dismissed") === "1";
     } catch {
       return false;
     }
@@ -1476,9 +1467,6 @@ export default function DashboardClient({
       } else if (!wallet.quotaDegraded && wallet.phoneE164 === null) {
         setPhoneE164("");
       }
-      if (typeof wallet.firstRechargeBonusClaimed === "boolean") {
-        setFirstRechargeBonusClaimed(wallet.firstRechargeBonusClaimed);
-      }
       if (Array.isArray(wallet.history)) {
         setWalletHistory(wallet.history.filter((item): item is WalletHistoryItem => Boolean(item)));
       }
@@ -1756,7 +1744,6 @@ export default function DashboardClient({
               setPhoneE164(snapshotPhoneE164);
               setPhoneInput(snapshotPhoneE164);
             }
-            setFirstRechargeBonusClaimed(snapshotFirstBonus);
             setWalletHistory((wallet.history ?? []).filter((item): item is WalletHistoryItem => Boolean(item)));
             if (wallet.pricing && Number.isInteger(wallet.pricing.minRechargeInr)) {
               const nextMin = Math.max(1, Math.min(5000, Number(wallet.pricing.minRechargeInr)));
@@ -2176,9 +2163,6 @@ export default function DashboardClient({
           if (!linkedAuthPhone && cachedWorkspace.phoneE164) {
             setPhoneE164(cachedWorkspace.phoneE164);
             setPhoneInput(cachedWorkspace.phoneE164);
-          }
-          if (typeof cachedWorkspace.firstRechargeBonusClaimed === "boolean") {
-            setFirstRechargeBonusClaimed(cachedWorkspace.firstRechargeBonusClaimed);
           }
         }
       } catch {
@@ -7075,7 +7059,6 @@ export default function DashboardClient({
         setBalance(result.balance);
         setInsufficientBalanceMessage("");
         if (result.firstRechargeBonusGranted) {
-          setFirstRechargeBonusClaimed(true);
           showToast("₹10 first-recharge bonus added to your wallet.");
         }
         void refreshWallet(token);
@@ -7143,7 +7126,6 @@ export default function DashboardClient({
           setBalance(result.balance);
           setInsufficientBalanceMessage("");
           if (result.firstRechargeBonusGranted) {
-            setFirstRechargeBonusClaimed(true);
             showToast("₹10 first-recharge bonus added to your wallet.");
           }
           void refreshWallet(token);
@@ -10326,7 +10308,7 @@ export default function DashboardClient({
                   <div className="page-canvas-head">
                     <h1>Wallet &amp; Billing</h1>
                     <p className="eyebrow dashboard-header-subtitle">
-                      Add funds via UPI and track your credit history.
+                      Manage your balance, recharges, and GST invoices.
                     </p>
                   </div>
 
@@ -10400,7 +10382,6 @@ export default function DashboardClient({
                         <div className="recharge-card-head">
                           <div>
                             <h3>Recharge Wallet</h3>
-                            <small className="recharge-subtitle">Top up balance instantly</small>
                           </div>
                           <span className="recharge-live-pill">
                             {`Min ₹${minRechargeInr.toLocaleString("en-IN")} · ${
@@ -10465,8 +10446,7 @@ export default function DashboardClient({
                       <form onSubmit={redeemCoupon} noValidate>
                         <div className="recharge-card-head">
                           <div>
-                            <h3>Have a Coupon?</h3>
-                            <small className="recharge-subtitle">Enter promo code to claim offers</small>
+                            <h3>Promo Code</h3>
                           </div>
                           {couponApplied && (
                             <span className="recharge-live-pill">
@@ -10483,7 +10463,7 @@ export default function DashboardClient({
                               setCouponApplied(false);
                               if (couponError) setCouponError("");
                             }}
-                            placeholder="LEADLY10"
+                            placeholder="Enter promo code"
                           />
                           <button
                             type="submit"
@@ -10494,48 +10474,8 @@ export default function DashboardClient({
                           </button>
                         </div>
                         {couponError && <p className="field-error-text">{couponError}</p>}
-                        <small className="coupon-helper-lines">
-                          LEAD100 credits ₹100 free once per verified email.
-                          <br />
-                          LEADLY10 gives 10% off top-ups.
-                        </small>
                         {couponMessage && <em className="coupon-message">{couponMessage}</em>}
                       </form>
-
-                      <div className="wallet-referral-reward-box">
-                        <div className="wallet-reward-head">
-                          <div>
-                            <strong>Referral &amp; Bonus Reward</strong>
-                            <small>
-                              {phoneVerified
-                                ? firstRechargeBonusClaimed
-                                  ? `Mobile verified (${formatPhoneForDisplay(phoneE164)}) · ₹10 first-recharge bonus credited`
-                                  : `Mobile verified (${formatPhoneForDisplay(phoneE164)}) · +₹10 bonus pending on first ₹100+ recharge`
-                                : "Phone verification is optional · +₹10 bonus on first ₹100+ recharge (verify in popup)"}
-                            </small>
-                          </div>
-                          {!phoneVerified ? (
-                            <button
-                              type="button"
-                              className="wallet-verify-pill-btn macos-control"
-                              onClick={() => {
-                                setPhoneVerificationError("");
-                                setPhonePopupTab("verify");
-                                setPhonePopupOpen(true);
-                              }}
-                            >
-                              <Smartphone size={13} aria-hidden="true" />
-                              <span>Verify +91</span>
-                              <ArrowRight size={13} aria-hidden="true" />
-                            </button>
-                          ) : (
-                            <span className="manual-upi-bonus-pill">
-                              <CheckCircle2 size={13} aria-hidden="true" />
-                              <span>Verified</span>
-                            </span>
-                          )}
-                        </div>
-                      </div>
                     </div>
                   </div>
 
@@ -10652,37 +10592,9 @@ export default function DashboardClient({
                   <div className="page-canvas-head">
                     <h1>Refer &amp; Earn</h1>
                     <p className="eyebrow dashboard-header-subtitle">
-                      Invite friends and earn ₹{referralSummary?.rewardRupees ?? 25} when they complete their first ₹100+ recharge.
+                      Invite friends and earn ₹{referralSummary?.rewardRupees ?? 25} per qualified ₹100+ recharge.
                     </p>
                   </div>
-                  {savedLeads.length >= 3 &&
-                    workspaceCaps.canViewWallet &&
-                    !milestoneNudgeDismissed &&
-                    referralSummary?.myCode && (
-                      <div className="saved-connect-strip saved-milestone-strip macos-card" style={{ marginBottom: 14 }}>
-                        <div className="saved-connect-copy">
-                          <span>
-                            <strong>{savedLeads.length} leads unlocked!</strong>{" "}
-                            Invite friends and earn ₹{referralSummary.rewardRupees} per qualified ₹100+ recharge.
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="saved-header-btn macos-control"
-                          aria-label="Dismiss referral milestone notice"
-                          onClick={() => {
-                            setMilestoneNudgeDismissed(true);
-                            try {
-                              window.localStorage.setItem("leadglut-milestone-nudge-dismissed", "1");
-                            } catch {
-                              // Ignore storage restriction.
-                            }
-                          }}
-                        >
-                          Dismiss
-                        </button>
-                      </div>
-                    )}
                   <SectionErrorBoundary sectionName="Referral Program">
                     <ReferralWalletCard
                       referral={referralSummary}
@@ -11098,7 +11010,7 @@ export default function DashboardClient({
                             <small>
                               {phoneVerified
                                 ? `Verified: ${formatPhoneForDisplay(phoneE164)}`
-                                : "Verify once via SMS OTP for +₹10 bonus on first ₹100+ recharge."}
+                                : "Phone verification is optional · +₹10 bonus on first ₹100+ recharge."}
                             </small>
                           </div>
                           {phoneVerified ? (

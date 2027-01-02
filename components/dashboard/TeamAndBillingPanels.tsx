@@ -422,9 +422,9 @@ export function ReferralWalletCard({
 
       <div className="wallet-card macos-card referral-card referral-link-card-v2">
         <div className="referral-link-v2-head">
-          <h3>Your Unique Referral Link</h3>
+          <h3>Referral Link</h3>
           <p>
-            Share this link with your network to earn rewards on their first ₹100+ wallet recharge.
+            Earn ₹{referral.rewardRupees} when a friend completes their first ₹100+ wallet recharge.
           </p>
         </div>
 
@@ -521,7 +521,6 @@ export function ReferralWalletCard({
         <div className="referral-history-head">
           <div>
             <h3>Referral History</h3>
-            <small>Track your invited friends and reward status</small>
           </div>
         </div>
         {referral.referrals.length === 0 ? (
@@ -612,16 +611,13 @@ export function WorkspacePlansCard({
 }) {
   const [plans, setPlans] = useState<PlanViewItem[]>([]);
   const [activePlanId, setActivePlanId] = useState("payg");
-  const [removeBranding, setRemoveBranding] = useState(false);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [billingMode, setBillingMode] = useState<"autopay" | "one_time">("autopay");
-  const [billingInterval, setBillingInterval] = useState<"monthly" | "yearly">("monthly");
   const [autopayEnabled, setAutopayEnabled] = useState(false);
   const [autopayStatus, setAutopayStatus] = useState<string | null>(null);
   const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
   const [nextBillingAt, setNextBillingAt] = useState<string | null>(null);
   const [autopayUnavailable, setAutopayUnavailable] = useState(false);
-  const [alertRupees, setAlertRupees] = useState("50");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [planError, setPlanError] = useState("");
   const getTokenRef = useRef(getToken);
@@ -680,7 +676,6 @@ export function WorkspacePlansCard({
         );
         const nextExp = activePlanObj.expiresAt || null;
         setActivePlanId(nextPlanId);
-        setRemoveBranding(nextRemove);
         setExpiresAt(nextExp);
         setAutopayEnabled(Boolean(activePlanObj.autopayEnabled));
         setAutopayStatus(typeof activePlanObj.autopayStatus === "string" ? activePlanObj.autopayStatus : null);
@@ -695,7 +690,6 @@ export function WorkspacePlansCard({
             expiresAt: nextExp,
           });
         }
-        if (data.lowBalanceAlertRupees !== undefined) setAlertRupees(String(data.lowBalanceAlertRupees));
       }
     } catch {
       // Optional panel refresh
@@ -738,7 +732,6 @@ export function WorkspacePlansCard({
       }
       if (data.freeSwitch) {
         setActivePlanId(plan.id);
-        setRemoveBranding(false);
         setExpiresAt(null);
         setAutopayEnabled(false);
         setAutopayStatus(null);
@@ -850,65 +843,16 @@ export function WorkspacePlansCard({
     }
   };
 
-  const saveAlertThreshold = async () => {
-    if (busyId) return;
-    setPlanError("");
-    setBusyId("alert");
-    try {
-      const token = await getTokenRef.current();
-      if (!token) throw new Error("Sign in again.");
-      const res = await fetch("/api/billing/plans", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          action: "set_low_balance_alert",
-          lowBalanceAlertRupees: Math.max(0, Math.min(5000, Math.round(Number(alertRupees) || 0))),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not update alert threshold.");
-      invalidateDedupedRequests("wallet:billing-plans");
-      onNotifyRef.current(data.message || "Low-balance threshold updated.", { type: "success" });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not save threshold.";
-      setPlanError(msg);
-      onNotifyRef.current(msg, { type: "error" });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   return (
     <div className="subscription-plans-wrap workspace-plans-card">
       <div className="subscription-page-head">
         <div>
           <h1>Subscription &amp; Plans</h1>
-          <p className="eyebrow dashboard-header-subtitle">
-            Choose the plan that fits your agency growth.
-            {expiresAt ? ` Active until ${new Date(expiresAt).toLocaleDateString("en-IN")}.` : ""}
-          </p>
-        </div>
-        <div className="subscription-interval-bar">
-          <div className="subscription-interval-pill" role="tablist" aria-label="Billing interval">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={billingInterval === "monthly"}
-              className={billingInterval === "monthly" ? "active" : ""}
-              onClick={() => setBillingInterval("monthly")}
-            >
-              Monthly
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={billingInterval === "yearly"}
-              className={billingInterval === "yearly" ? "active" : ""}
-              onClick={() => setBillingInterval("yearly")}
-            >
-              Yearly - Save 20%
-            </button>
-          </div>
+          {expiresAt && (
+            <p className="eyebrow dashboard-header-subtitle">
+              {`Active until ${new Date(expiresAt).toLocaleDateString("en-IN")}.`}
+            </p>
+          )}
         </div>
       </div>
 
@@ -940,8 +884,8 @@ export function WorkspacePlansCard({
           </div>
           <span className="plans-mode-hint">
             {billingMode === "autopay"
-              ? "Auto-renews every month via UPI Autopay / Card mandate · Cancel anytime"
-              : "Single 30-day pass · No recurring mandate"}
+              ? "Monthly UPI Autopay · Cancel anytime"
+              : "Single 30-day pass"}
           </span>
         </div>
       )}
@@ -1037,7 +981,7 @@ export function WorkspacePlansCard({
                   ) : (
                     <>
                       <RollingNumber prefix="₹" value={plan.priceInr} />
-                      <small>/ mo{billingInterval === "yearly" ? " · 20% off billed yearly" : ""}</small>
+                      <small>/ mo</small>
                     </>
                   )}
                 </div>
@@ -1100,7 +1044,7 @@ export function WorkspacePlansCard({
         </MomentumCardDeck>
       )}
 
-      {manualUpiEnabled ? (
+      {manualUpiEnabled && (
         <div className="subscription-manual-upi-strip macos-card" role="status">
           <div className="subscription-strip-copy">
             <span className="subscription-bulb" aria-hidden="true">
@@ -1119,42 +1063,6 @@ export function WorkspacePlansCard({
               Go to Wallet →
             </button>
           )}
-        </div>
-      ) : (
-        <div className="subscription-manual-upi-strip macos-card">
-          <div className="subscription-strip-copy">
-            <span className={removeBranding ? "plan-whitelabel-pill active" : "plan-whitelabel-pill"}>
-              {removeBranding ? (
-                <span className="inline-icon-text">
-                  <Check size={12} aria-hidden="true" /> {"White-Label WhatsApp · No 'Powered by LeadGlut' footer"}
-                </span>
-              ) : (
-                "Growth plans remove 'Powered by LeadGlut' WhatsApp footer"
-              )}
-            </span>
-          </div>
-          <div className="plans-alert-control">
-            <label htmlFor="low-balance-threshold-input">
-              Low-balance alert ₹
-              <input
-                id="low-balance-threshold-input"
-                className="macos-input"
-                type="number"
-                min={0}
-                max={5000}
-                value={alertRupees}
-                onChange={(e) => setAlertRupees(e.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              className="text-button macos-control plans-alert-save-btn"
-              disabled={busyId !== null}
-              onClick={() => void saveAlertThreshold()}
-            >
-              {busyId === "alert" ? "Saving…" : "Save"}
-            </button>
-          </div>
         </div>
       )}
     </div>

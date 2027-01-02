@@ -1160,8 +1160,14 @@ test("Cashfree prod PG routing, webhook test button + x-idempotency-key dedupe, 
         assert.equal((await subCancelRes.json()).recorded, true);
 
         const dashSrc = fs.readFileSync(path.join(PROJECT_ROOT, "components/DashboardClient.tsx"), "utf8");
+        const panelsSrc = fs.readFileSync(path.join(PROJECT_ROOT, "components/dashboard/TeamAndBillingPanels.tsx"), "utf8");
         assert.match(dashSrc, /subscriptionsCheckout/);
         assert.doesNotMatch(dashSrc, /Or pay via Manual UPI QR/);
+        assert.doesNotMatch(dashSrc, /LEAD100 credits ₹100 free/);
+        assert.doesNotMatch(dashSrc, /Enter promo code to claim offers/);
+        assert.doesNotMatch(dashSrc, /Referral &amp; Bonus Reward/);
+        assert.doesNotMatch(panelsSrc, /Growth plans remove 'Powered by LeadGlut' WhatsApp footer/);
+        assert.doesNotMatch(panelsSrc, /Low-balance alert ₹/);
       },
     );
   } finally {

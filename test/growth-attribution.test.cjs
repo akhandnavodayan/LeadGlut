@@ -89,7 +89,8 @@ describe("growth attribution and referral capture", () => {
     );
     assert.match(layoutSrc, /<GrowthAttributionTracker\s*\/>/);
     assert.match(dashboardSrc, /readPendingReferralCode/);
-    assert.match(dashboardSrc, /savedLeads\.length >= 3/);
+    assert.match(dashboardSrc, /<ReferralWalletCard/);
+    assert.doesNotMatch(dashboardSrc, /saved-milestone-strip/);
     assert.match(homeSrc, /225\+ Lead Markets/);
   });
 });
