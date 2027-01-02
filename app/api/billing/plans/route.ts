@@ -390,7 +390,7 @@ async function handlePost(request: NextRequest) {
         }
 
         const rawStatus = String(cfSubscription.subscription_status || "").trim().toUpperCase();
-        const validVerifyStatuses = new Set(["ACTIVE", "AUTHENTICATED", "INITIALIZED", "INITIALISED"]);
+        const validVerifyStatuses = new Set(["ACTIVE", "AUTHENTICATED"]);
         if (!validVerifyStatuses.has(rawStatus)) {
           return NextResponse.json(
             {

@@ -814,6 +814,17 @@ test("Cashfree Subscriptions UPI Autopay scaffold & webhook lifecycle require de
         assert.equal(subFetchCalls[0].headers["x-client-id"], "cf_test_sub_id_mock");
         assert.deepEqual(subsState.get(created.subscriptionId).authorization_details.payment_methods, ["upi"]);
 
+        // Verify fails cleanly while Cashfree subscription is still INITIALIZED (not yet authorized)
+        const pendingVerifyRes = await plansRoute.POST(
+          buildReq("https://leadglut.in/api/billing/plans", {
+            action: "verify_plan_subscription",
+            planId: "starter",
+            subscriptionId: created.subscriptionId,
+          }),
+        );
+        assert.equal(pendingVerifyRes.status, 400);
+        assert.equal((await pendingVerifyRes.json()).code, "PAYMENT_NOT_CAPTURED");
+
         // Simulate Cashfree marking subscription ACTIVE
         subsState.get(created.subscriptionId).subscription_status = "ACTIVE";
         const verifyRes = await plansRoute.POST(

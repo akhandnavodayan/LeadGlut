@@ -10752,8 +10752,22 @@ export default function DashboardClient({
                                 subscriptionId: order.subscriptionId,
                               }),
                             }, 15_000);
-                            const parsedVerify = await readApiJson<{ balance?: number; error?: string }>(verification);
+                            const parsedVerify = await readApiJson<{
+                              balance?: number;
+                              error?: string;
+                              code?: string;
+                            }>(verification);
                             if (!parsedVerify.ok) {
+                              if (
+                                verification.status === 400 &&
+                                parsedVerify.data.code === "PAYMENT_NOT_CAPTURED"
+                              ) {
+                                notifyStableToast(
+                                  "Complete UPI Autopay authorization in the Cashfree window. Your plan will activate once approved.",
+                                  { type: "info" },
+                                );
+                                return;
+                              }
                               const errMsg = sanitizeUiError(
                                 parsedVerify.data.error,
                                 "Cashfree Autopay mandate verification failed.",
