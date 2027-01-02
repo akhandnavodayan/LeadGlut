@@ -217,7 +217,7 @@ test("anonymous landing defers auth startup and keeps its resources accessible a
   assert.match(homeSrc, /aria-label=\{`Visit \$\{profile\.label\} profile`\}/);
   assert.match(shareSrc, /aria-label="Share this page on LinkedIn"/);
 
-  for (const color of ["#48534b", "#3f4a42", "#4b554e"]) {
+  for (const color of ["#52556b", "#3f435a", "#64677d"]) {
     assert.ok(cssSrc.includes(color), `${color} must be applied to light-footer text`);
     assert.ok(contrastRatio(color, "#ffffff") >= 4.5, `${color} must meet WCAG AA in the light footer`);
   }

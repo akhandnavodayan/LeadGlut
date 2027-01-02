@@ -302,7 +302,7 @@ export default function AdminPage() {
     buttonUrl: "",
     duration: 0,
     backgroundColor: "#ffffff",
-    accentColor: "#bbef75",
+    accentColor: "#5b4cf5",
     type: "style-1",
   });
   const [editingPopupId, setEditingPopupId] = useState<string | null>(null);
@@ -329,7 +329,7 @@ export default function AdminPage() {
     buttonUrl: "",
     duration: 0,
     backgroundColor: "#ffffff",
-    accentColor: "#bbef75",
+    accentColor: "#5b4cf5",
     type: "style-1",
   });
   const [userPopupImageName, setUserPopupImageName] = useState("");
@@ -962,7 +962,7 @@ export default function AdminPage() {
       buttonUrl: "",
       duration: 0,
       backgroundColor: "#ffffff",
-      accentColor: "#bbef75",
+      accentColor: "#5b4cf5",
       type: "style-1",
     });
   };
@@ -1070,7 +1070,7 @@ export default function AdminPage() {
         buttonUrl: "",
         duration: 0,
         backgroundColor: "#ffffff",
-        accentColor: "#bbef75",
+        accentColor: "#5b4cf5",
         type: "style-1",
       });
       setPopupImageName("");
@@ -1137,7 +1137,7 @@ export default function AdminPage() {
       buttonUrl: item.buttonUrl || "",
       duration: item.duration || 0,
       backgroundColor: item.backgroundColor || "#ffffff",
-      accentColor: item.accentColor || "#bbef75",
+      accentColor: item.accentColor || "#5b4cf5",
       type: item.type,
     });
     const prefersReduced =
@@ -1533,7 +1533,7 @@ export default function AdminPage() {
                 <span className="panel-kicker">User activity</span>
                 <h3>Engagement split</h3>
                 <div className="report-pie-row">
-                  <div className="report-pie" style={{ background: `conic-gradient(#82ad63 0 ${(data.stats.activeUsers / Math.max(data.stats.users, 1)) * 100}%, #e8b56b ${(data.stats.activeUsers / Math.max(data.stats.users, 1)) * 100}% ${((data.stats.activeUsers + data.stats.inactiveWeek) / Math.max(data.stats.users, 1)) * 100}%, #d9e2d7 0)` }}><span>{data.stats.users}</span></div>
+                  <div className="report-pie" style={{ background: `conic-gradient(#5b4cf5 0 ${(data.stats.activeUsers / Math.max(data.stats.users, 1)) * 100}%, #f59e0b ${(data.stats.activeUsers / Math.max(data.stats.users, 1)) * 100}% ${((data.stats.activeUsers + data.stats.inactiveWeek) / Math.max(data.stats.users, 1)) * 100}%, #e2e8f0 0)` }}><span>{data.stats.users}</span></div>
                   <div className="report-legend"><span><i className="legend-active" /> Active <b>{data.stats.activeUsers}</b></span><span><i className="legend-week" /> Inactive 7d <b>{data.stats.inactiveWeek}</b></span><span><i className="legend-month" /> Inactive 30d <b>{data.stats.inactiveMonth}</b></span></div>
                 </div>
               </div>
@@ -3458,7 +3458,7 @@ export default function AdminPage() {
                       buttonUrl: "",
                       duration: 0,
                       backgroundColor: "#ffffff",
-                      accentColor: "#bbef75",
+                      accentColor: "#5b4cf5",
                       type: "style-1",
                     });
                   }}

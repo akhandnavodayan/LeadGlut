@@ -360,7 +360,7 @@ export function ManualUpiRechargeCard({
                           level="M"
                           includeMargin
                           bgColor="#ffffff"
-                          fgColor="#111815"
+                          fgColor="#14142b"
                         />
                       </div>
                     )}

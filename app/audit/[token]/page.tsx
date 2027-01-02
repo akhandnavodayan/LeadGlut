@@ -30,8 +30,8 @@ export default async function PublicLeadAuditPage({
       tabIndex={-1}
       style={{
         minHeight: "100vh",
-        background: "#f4f6f8",
-        color: "#0f172a",
+        background: "#f5f4fb",
+        color: "#14142b",
         padding: "32px 16px",
         fontFamily: "system-ui, -apple-system, sans-serif",
       }}
@@ -62,7 +62,7 @@ export default async function PublicLeadAuditPage({
           <div
             style={{
               textAlign: "center",
-              background: audit.score >= 75 ? "#eef6ef" : audit.score >= 50 ? "#fbf7f2" : "#fef2f2",
+              background: audit.score >= 75 ? "#f0edfd" : audit.score >= 50 ? "#fef3c7" : "#fef2f2",
               border: "1px solid rgba(15,23,42,0.08)",
               borderRadius: 14,
               padding: "12px 18px",
@@ -94,7 +94,7 @@ export default async function PublicLeadAuditPage({
                 <span style={{ fontWeight: 600, fontSize: 14 }}>
                   {item.passed ? "✓" : "✕"} {item.label}
                 </span>
-                <span style={{ fontSize: 13, color: item.passed ? "#166534" : "#9a3412", fontWeight: 600 }}>
+                <span style={{ fontSize: 13, color: item.passed ? "#4f40e8" : "#b45309", fontWeight: 600 }}>
                   {item.detail}
                 </span>
               </div>
@@ -183,7 +183,7 @@ export default async function PublicLeadAuditPage({
             <BrandMark size={20} />
             <span>Audited with LeadGlut · Get local business leads from ₹1</span>
           </Link>
-          <Link href="/tools/website-audit-checklist" style={{ color: "#15803d", fontWeight: 600, textDecoration: "none" }}>
+          <Link href="/tools/website-audit-checklist" style={{ color: "#4f40e8", fontWeight: 600, textDecoration: "none" }}>
             Run free website check →
           </Link>
         </div>

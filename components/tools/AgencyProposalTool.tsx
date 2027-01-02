@@ -75,7 +75,7 @@ export function AgencyProposalTool() {
                   type="checkbox"
                   checked={Boolean(selected[item.id])}
                   onChange={() => setSelected((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
-                  style={{ width: 18, height: 18, marginTop: 2, accentColor: "#22c55e" }}
+                  style={{ width: 18, height: 18, marginTop: 2, accentColor: "#5b4cf5" }}
                 />
                 <span>
                   {item.label} <small style={{ opacity: 0.75 }}>(₹{item.defaultPrice.toLocaleString("en-IN")})</small>

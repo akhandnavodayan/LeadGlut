@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Find verified business leads, send compliant WhatsApp/SMS/Email outreach, and close deals.",
     start_url: "/",
     display: "standalone",
-    background_color: "#f4f6f8",
-    theme_color: "#0f172a",
+    background_color: "#f5f4fb",
+    theme_color: "#5b4cf5",
     orientation: "portrait-primary",
     icons: [
       {

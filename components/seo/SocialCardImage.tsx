@@ -11,7 +11,7 @@ export function renderSocialCardImage() {
           flexDirection: "column",
           justifyContent: "space-between",
           padding: "64px 72px",
-          background: "linear-gradient(135deg, #0d1412 0%, #17211d 55%, #233b2e 100%)",
+          background: "linear-gradient(135deg, #0e0f17 0%, #151724 55%, #1e1b4b 100%)",
           color: "#f1f5f9",
           fontFamily: "sans-serif",
         }}
@@ -79,9 +79,9 @@ export function renderSocialCardImage() {
               display: "flex",
               padding: "10px 20px",
               borderRadius: "999px",
-              border: "1px solid rgba(187, 239, 117, 0.35)",
-              background: "rgba(187, 239, 117, 0.12)",
-              color: "#bbef75",
+              border: "1px solid rgba(165, 180, 252, 0.35)",
+              background: "rgba(124, 110, 255, 0.16)",
+              color: "#c7d2fe",
               fontSize: "20px",
               fontWeight: 600,
             }}
@@ -103,7 +103,7 @@ export function renderSocialCardImage() {
             }}
           >
             <span>Verified local business leads.</span>
-            <span style={{ color: "#bbef75" }}>Ready for WhatsApp &amp; CRM.</span>
+            <span style={{ color: "#a5b4fc" }}>Ready for WhatsApp &amp; CRM.</span>
           </div>
           <div
             style={{
@@ -123,7 +123,7 @@ export function renderSocialCardImage() {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            borderTop: "1px solid rgba(226, 239, 233, 0.16)",
+            borderTop: "1px solid rgba(199, 210, 254, 0.18)",
             paddingTop: "24px",
             fontSize: "20px",
             color: "#94a3b8",

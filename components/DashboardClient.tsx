@@ -6974,7 +6974,7 @@ export default function DashboardClient({
         name: "LeadGlut",
         description: `Wallet top-up of ₹${topUpAmount}${couponApplied ? " (coupon applied)" : ""}`,
         order_id: order.orderId,
-        theme: { color: "#17211d" },
+        theme: { color: "#5b4cf5" },
         handler: async (response) => {
           const verification = await fetchWithTimeout("/api/razorpay/verify", {
             method: "POST",
@@ -8516,7 +8516,7 @@ export default function DashboardClient({
               return (
               <FindLeadsPage>
                 <section className="page-panel finder-workspace">
-                  <div className="saved-header-card macos-card">
+                  <div className="saved-header-card macos-card saas-flat-header">
                     <div className="saved-header-main">
                       <span className="panel-kicker">Lead discovery</span>
                       <div className="saved-header-title-row">
@@ -9102,7 +9102,7 @@ export default function DashboardClient({
             {workspaceResolved && activeNav === "Saved leads" && (
               <SavedLeadsPage>
                 <section className="page-panel saved-workspace">
-                  <div className="saved-header-card macos-card">
+                  <div className="saved-header-card macos-card saas-flat-header">
                     <div className="saved-header-main">
                       <span className="panel-kicker">Saved pipeline</span>
                       <div className="saved-header-title-row">
@@ -9184,6 +9184,70 @@ export default function DashboardClient({
                       )}
                     </div>
                   </div>
+                  {(() => {
+                    const readySavedCount = savedLeads.filter(
+                      (lead) => !isLeadConnected(lead) && !isLeadSmsSent(lead) && !isLeadEmailSent(lead),
+                    ).length;
+                    const contactedSavedCount = savedLeads.filter(
+                      (lead) => isLeadConnected(lead) || isLeadSmsSent(lead) || isLeadEmailSent(lead),
+                    ).length;
+                    const replyRatePct =
+                      savedLeads.length > 0
+                        ? ((repliedLeadCount / savedLeads.length) * 100).toFixed(1)
+                        : "0.0";
+                    return (
+                      <div className="stats-grid stats-grid-4 saved-kpi-grid">
+                        <article className="stat-card macos-card kpi-saas-card">
+                          <span className="kpi-circle-badge is-indigo" aria-hidden="true">
+                            <Users size={16} strokeWidth={1.9} />
+                          </span>
+                          <span className="stat-label">Total Leads</span>
+                          <strong>
+                            <RollingNumber value={savedLeads.length} />
+                          </strong>
+                          <span className="stat-meta kpi-delta-row">
+                            <span className="kpi-delta-text is-indigo">★ {starredLeadCount}</span>
+                            <span>starred prospects</span>
+                          </span>
+                        </article>
+                        <article className="stat-card macos-card kpi-saas-card">
+                          <span className="kpi-circle-badge is-violet" aria-hidden="true">
+                            <Sparkles size={16} strokeWidth={1.9} />
+                          </span>
+                          <span className="stat-label">New &amp; Ready</span>
+                          <strong>
+                            <RollingNumber value={readySavedCount} />
+                          </strong>
+                          <span className="stat-meta kpi-delta-row">
+                            <span>Awaiting first outreach</span>
+                          </span>
+                        </article>
+                        <article className="stat-card macos-card kpi-saas-card">
+                          <span className="kpi-circle-badge is-blue" aria-hidden="true">
+                            <MessageSquare size={16} strokeWidth={1.9} />
+                          </span>
+                          <span className="stat-label">Contacted</span>
+                          <strong>
+                            <RollingNumber value={contactedSavedCount} />
+                          </strong>
+                          <span className="stat-meta kpi-delta-row">
+                            <span>{savedLeads.filter((lead) => isLeadConnected(lead)).length} WhatsApp sent</span>
+                          </span>
+                        </article>
+                        <article className="stat-card macos-card kpi-saas-card">
+                          <span className="kpi-circle-badge is-emerald" aria-hidden="true">
+                            <TrendingUp size={16} strokeWidth={1.9} />
+                          </span>
+                          <span className="stat-label">Reply Rate</span>
+                          <strong>{replyRatePct}%</strong>
+                          <span className="stat-meta kpi-delta-row">
+                            <span className="kpi-delta-text is-up">↑ {repliedLeadCount} replied</span>
+                            <span>{followupDueCount} due</span>
+                          </span>
+                        </article>
+                      </div>
+                    );
+                  })()}
                   {paymentError && (
                     <InlineRetryAlert
                       message={paymentError}
@@ -10869,7 +10933,7 @@ export default function DashboardClient({
                                     currency: order.currency,
                                     order_id: order.orderId,
                                   }),
-                              theme: { color: "#17211d" },
+                              theme: { color: "#5b4cf5" },
                               handler: async (resp) => {
                                 if (isAutopay) {
                                   const verification = await fetchWithTimeout("/api/billing/plans", {
@@ -12612,7 +12676,7 @@ export default function DashboardClient({
               >
                 <article
                   className="user-popup"
-                  style={{ backgroundColor: popup.backgroundColor || "#ffffff", borderColor: popup.accentColor || "#bbef75" }}
+                  style={{ backgroundColor: popup.backgroundColor || "#ffffff", borderColor: popup.accentColor || "#5b4cf5" }}
                   onClick={(event) => event.stopPropagation()}
                 >
                   <button className="popup-close" onClick={dismissPopup}>
@@ -12644,7 +12708,7 @@ export default function DashboardClient({
                     return (
                       <a
                         className="primary-button popup-button"
-                        style={{ backgroundColor: popup.accentColor || "#bbef75" }}
+                        style={{ backgroundColor: popup.accentColor || "#5b4cf5" }}
                         href={safeButtonUrl}
                         target={opensExternal ? "_blank" : undefined}
                         rel={opensExternal ? "noopener noreferrer" : undefined}

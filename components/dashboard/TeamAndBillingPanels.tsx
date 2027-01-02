@@ -320,92 +320,179 @@ export function ReferralWalletCard({
   const xShareUrl = buildGrowthShareUrl(shareOrigin, referral.myCode, "x");
 
   return (
-    <div className="wallet-card macos-card referral-card">
-      <div className="referral-card-left">
-        <div className="referral-title-row">
-          <span className="phone-card-icon" aria-hidden="true">
-            <Gift size={16} />
+    <div className="referral-saas-stack">
+      <div className="stats-grid stats-grid-3 referral-kpi-grid">
+        <article className="stat-card macos-card kpi-saas-card">
+          <span className="kpi-circle-badge is-indigo" aria-hidden="true">
+            <UserPlus size={16} strokeWidth={1.9} />
           </span>
-          <div>
-            <div className="referral-heading-line">
-              <h3>Refer & Earn ₹{referral.rewardRupees}</h3>
-              <span className="referral-earned-chip">
-                Earned ₹{referral.totalEarnedRupees} · {referral.creditedCount}/{referral.invitedCount} joined
-              </span>
+          <span className="stat-label">Total Invites</span>
+          <strong>
+            <RollingNumber value={referral.invitedCount} />
+          </strong>
+          <span className="stat-meta kpi-delta-row">
+            <span>Friends signed up via link</span>
+          </span>
+        </article>
+        <article className="stat-card macos-card kpi-saas-card">
+          <span className="kpi-circle-badge is-violet" aria-hidden="true">
+            <Check size={16} strokeWidth={1.9} />
+          </span>
+          <span className="stat-label">Qualified Referrals</span>
+          <strong>
+            <RollingNumber value={referral.creditedCount} />
+          </strong>
+          <span className="stat-meta kpi-delta-row">
+            <span className="kpi-delta-text is-indigo">₹100+ top-up verified</span>
+          </span>
+        </article>
+        <article className="stat-card macos-card kpi-saas-card">
+          <span className="kpi-circle-badge is-emerald" aria-hidden="true">
+            <Gift size={16} strokeWidth={1.9} />
+          </span>
+          <span className="stat-label">Bonus Earned</span>
+          <strong>
+            <RollingNumber prefix="₹" value={referral.totalEarnedRupees} />
+          </strong>
+          <span className="stat-meta kpi-delta-row">
+            <span className="kpi-delta-text is-up">↑ ₹{referral.rewardRupees} / friend</span>
+          </span>
+        </article>
+      </div>
+
+      <div className="wallet-card macos-card referral-card">
+        <div className="referral-card-left">
+          <div className="referral-title-row">
+            <span className="phone-card-icon" aria-hidden="true">
+              <Gift size={16} />
+            </span>
+            <div>
+              <div className="referral-heading-line">
+                <h3>Your Unique Referral Link</h3>
+                <span className="referral-earned-chip">
+                  Earned ₹{referral.totalEarnedRupees} · {referral.creditedCount}/{referral.invitedCount} joined
+                </span>
+              </div>
+              <p>
+                Share your invite link — both you and your friend receive ₹{referral.rewardRupees} bonus
+                credit once they complete their first ₹100+ wallet recharge.
+              </p>
             </div>
-            <p>
-              Share your code — both you and your friend receive ₹{referral.rewardRupees} bonus
-              credit once they complete their first ₹100+ wallet recharge.
-            </p>
+          </div>
+          <div className="referral-code-row">
+            <code>{referral.myCode}</code>
+            <span className="referral-share-url-preview" title={shareUrl}>{shareUrl}</span>
+            <button
+              type="button"
+              className="primary-button macos-control referral-copy-main-btn"
+              onClick={() => void onCopyCode(shareUrl, "Referral link")}
+            >
+              <Copy size={13} /> Copy Link
+            </button>
+            <button
+              type="button"
+              className="referral-pill-btn macos-control"
+              onClick={() => void onCopyCode(referral.myCode, "Referral code")}
+            >
+              Copy Code
+            </button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(`Find verified Indian local business leads from ₹1/lead + automate WhatsApp & CRM on LeadGlut. Sign up & get ₹${referral.rewardRupees} referral credit: ${waShareUrl}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="referral-pill-btn macos-control"
+            >
+              WhatsApp ↗
+            </a>
+            <a
+              href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Using LeadGlut to discover Google Maps business leads in India at ₹1/lead + automate WhatsApp outreach. Join via my invite for ₹${referral.rewardRupees} credit:`)}&url=${encodeURIComponent(xShareUrl)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="referral-pill-btn macos-control"
+            >
+              Share X ↗
+            </a>
+          </div>
+          <div className="referral-steps-strip" aria-label="How referrals work">
+            <span><strong>1.</strong> Share your link or code</span>
+            <span><strong>2.</strong> Friend tops up ₹100+</span>
+            <span><strong>3.</strong> Both receive ₹{referral.rewardRupees} credit</span>
           </div>
         </div>
-        <div className="referral-code-row">
-          <code>{referral.myCode}</code>
-          <button
-            type="button"
-            className="referral-pill-btn macos-control"
-            onClick={() => void onCopyCode(referral.myCode, "Referral code")}
-          >
-            <Copy size={12} /> Copy code
-          </button>
-          <button
-            type="button"
-            className="referral-pill-btn macos-control"
-            onClick={() => void onCopyCode(shareUrl, "Referral link")}
-          >
-            Copy invite link
-          </button>
-          <a
-            href={`https://wa.me/?text=${encodeURIComponent(`Find verified Indian local business leads from ₹1/lead + automate WhatsApp & CRM on LeadGlut. Sign up & get ₹${referral.rewardRupees} referral credit: ${waShareUrl}`)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="referral-pill-btn macos-control"
-          >
-            Share WhatsApp ↗
-          </a>
-          <a
-            href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Using LeadGlut to discover Google Maps business leads in India at ₹1/lead + automate WhatsApp outreach. Join via my invite for ₹${referral.rewardRupees} credit:`)}&url=${encodeURIComponent(xShareUrl)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="referral-pill-btn macos-control"
-          >
-            Share X ↗
-          </a>
+
+        <div className="referral-card-right">
+          {referral.referredByCode ? (
+            <div className="referral-applied-pill">
+              Referral linked: <strong>{referral.referredByCode}</strong>
+            </div>
+          ) : (
+            <form
+              className="referral-apply-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!friendCode.trim()) return;
+                void onApplyCode(friendCode.trim()).then(() => setFriendCode(""));
+              }}
+            >
+              <label htmlFor="friend-referral-input">Have a friend&apos;s referral code?</label>
+              <div className="referral-apply-controls">
+                <input
+                  id="friend-referral-input"
+                  className="macos-input"
+                  placeholder="Enter code (e.g. LGXXXXXX)"
+                  value={friendCode}
+                  onChange={(e) => setFriendCode(e.target.value.toUpperCase())}
+                />
+                <button
+                  type="submit"
+                  className="referral-apply-btn macos-control"
+                  disabled={applying || !friendCode.trim()}
+                >
+                  {applying ? "Checking…" : "Apply"}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       </div>
 
-      <div className="referral-card-right">
-        {referral.referredByCode ? (
-          <div className="referral-applied-pill">
-            Referral linked: <strong>{referral.referredByCode}</strong>
+      <div className="wallet-card macos-card referral-history-card">
+        <div className="referral-history-head">
+          <div>
+            <h3>Referral History</h3>
+            <small>Rewards credit automatically after a qualified ₹100+ first recharge</small>
           </div>
+          <span className="audit-pill">{referral.referrals.length} invite{referral.referrals.length === 1 ? "" : "s"}</span>
+        </div>
+        {referral.referrals.length === 0 ? (
+          <p className="history-empty">No referral signups yet — share your invite link above to earn ₹{referral.rewardRupees} per friend.</p>
         ) : (
-          <form
-            className="referral-apply-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!friendCode.trim()) return;
-              void onApplyCode(friendCode.trim()).then(() => setFriendCode(""));
-            }}
-          >
-            <label htmlFor="friend-referral-input">Have a friend&apos;s referral code?</label>
-            <div className="referral-apply-controls">
-              <input
-                id="friend-referral-input"
-                className="macos-input"
-                placeholder="Enter code (e.g. LGXXXXXX)"
-                value={friendCode}
-                onChange={(e) => setFriendCode(e.target.value.toUpperCase())}
-              />
-              <button
-                type="submit"
-                className="referral-apply-btn macos-control"
-                disabled={applying || !friendCode.trim()}
-              >
-                {applying ? "Checking…" : "Apply"}
-              </button>
-            </div>
-          </form>
+          <div className="referral-history-table-wrap">
+            <table className="referral-history-table">
+              <thead>
+                <tr>
+                  <th>Invited Account</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Bonus</th>
+                </tr>
+              </thead>
+              <tbody>
+                {referral.referrals.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.maskedEmail}</td>
+                    <td>{new Date(row.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</td>
+                    <td>
+                      <span className={`referral-status-pill ${row.status === "credited" ? "is-credited" : "is-pending"}`}>
+                        {row.status === "credited" ? "Credited" : row.status}
+                      </span>
+                    </td>
+                    <td>₹{row.rewardRupees}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>
@@ -825,11 +912,12 @@ export function WorkspacePlansCard({
         <MomentumCardDeck className="plans-tier-grid" ariaLabel="Monthly growth plans">
           {plans.map((plan) => {
             const isCurrent = activePlanId === plan.id;
+            const isFeatured = /popular/i.test(plan.badge || "") || plan.id === "growth";
             const canSwitchToAutopay = isCurrent && billingMode === "autopay" && !autopayEnabled && plan.priceInr > 0;
             return (
               <div
                 key={plan.id}
-                className={isCurrent ? "plan-tier-card active" : "plan-tier-card"}
+                className={`plan-tier-card${isCurrent ? " active" : ""}${isFeatured ? " is-featured" : ""}`}
               >
                 <div className="plan-tier-head">
                   <strong>{plan.name}</strong>

@@ -117,7 +117,7 @@ export function RoiCalculatorTool() {
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16 }}>
               <span>Projected Monthly Revenue</span>
-              <strong style={{ color: "#22c55e" }}>{formatInr(metrics.projectedRevenue)}</strong>
+              <strong style={{ color: "#4f40e8" }}>{formatInr(metrics.projectedRevenue)}</strong>
             </div>
           </div>
           <p style={{ marginTop: 8 }}>

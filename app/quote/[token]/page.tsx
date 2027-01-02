@@ -30,8 +30,8 @@ export default async function PublicQuotePage({
       tabIndex={-1}
       style={{
         minHeight: "100vh",
-        background: "#f4f6f8",
-        color: "#0f172a",
+        background: "#f5f4fb",
+        color: "#14142b",
         padding: "32px 16px",
         fontFamily: "system-ui, -apple-system, sans-serif",
       }}
@@ -65,8 +65,8 @@ export default async function PublicQuotePage({
                 borderRadius: 999,
                 fontSize: 12,
                 fontWeight: 700,
-                background: quote.status === "paid" ? "#dcfce7" : "#f1f5f9",
-                color: quote.status === "paid" ? "#166534" : "#334155",
+                background: quote.status === "paid" ? "#f0edfd" : "#f5f4fb",
+                color: quote.status === "paid" ? "#4f40e8" : "#52556b",
                 textTransform: "uppercase",
               }}
             >
@@ -105,7 +105,7 @@ export default async function PublicQuotePage({
                   minHeight: 46,
                   padding: "12px 18px",
                   borderRadius: 12,
-                  background: "#166534",
+                  background: "#5b4cf5",
                   color: "#ffffff",
                   fontWeight: 700,
                   textDecoration: "none",

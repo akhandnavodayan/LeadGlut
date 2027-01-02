@@ -108,7 +108,7 @@ export function ColdCallOpenerTool() {
                   type="button"
                   className="growth-link-chip"
                   onClick={() => setLanguage(lang)}
-                  style={language === lang ? { borderColor: "#22c55e", fontWeight: 700 } : undefined}
+                  style={language === lang ? { borderColor: "#5b4cf5", fontWeight: 700 } : undefined}
                 >
                   {lang}
                 </button>

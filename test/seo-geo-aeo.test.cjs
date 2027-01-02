@@ -362,7 +362,7 @@ test("app/sitemap.ts, llms.txt, llms-full.txt, OG image, unified BrandMark, and 
   assert.match(homeClientSrc, /OFFICIAL_SOCIAL_PROFILES/);
   assert.match(homeClientSrc, /LandingQuickFinder/);
   const cssSrc = fs.readFileSync(path.join(ROOT, "app/globals.css"), "utf8");
-  assert.match(cssSrc, /\.landing-page \.landing-footer \.footer-social-link[\s\S]*color:\s*#17211d/);
+  assert.match(cssSrc, /\.landing-page \.landing-footer \.footer-social-link[\s\S]*color:\s*#14142b/);
   assert.match(cssSrc, /\[data-theme="dark"\] \.landing-page \.landing-footer \.footer-social-link/);
 
   // Ensure IndexNow key file & 115-URL submission helper match cleanly

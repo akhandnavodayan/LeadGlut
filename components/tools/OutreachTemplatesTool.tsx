@@ -129,7 +129,7 @@ export function OutreachTemplatesTool() {
               onClick={() => setSelectedChannel(ch)}
               style={
                 selectedChannel === ch
-                  ? { borderColor: "#22c55e", fontWeight: 700 }
+                  ? { borderColor: "#5b4cf5", fontWeight: 700 }
                   : undefined
               }
             >

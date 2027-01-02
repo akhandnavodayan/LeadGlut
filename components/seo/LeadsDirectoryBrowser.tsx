@@ -86,7 +86,7 @@ export function LeadsDirectoryBrowser({
             type="button"
             className="growth-link-chip"
             onClick={() => setSelectedCitySlug("all")}
-            style={selectedCitySlug === "all" ? { borderColor: "#22c55e", fontWeight: 700 } : undefined}
+            style={selectedCitySlug === "all" ? { borderColor: "#5b4cf5", background: "#f0edfd", color: "#4f40e8", fontWeight: 700 } : undefined}
           >
             All {cities.length} Cities
           </button>
@@ -96,7 +96,7 @@ export function LeadsDirectoryBrowser({
               type="button"
               className="growth-link-chip"
               onClick={() => setSelectedCitySlug(c.slug)}
-              style={selectedCitySlug === c.slug ? { borderColor: "#22c55e", fontWeight: 700 } : undefined}
+              style={selectedCitySlug === c.slug ? { borderColor: "#5b4cf5", background: "#f0edfd", color: "#4f40e8", fontWeight: 700 } : undefined}
             >
               {c.name}
             </button>

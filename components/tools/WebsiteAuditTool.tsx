@@ -94,7 +94,7 @@ export function WebsiteAuditTool() {
                   type="checkbox"
                   checked={Boolean(checked[item.id])}
                   onChange={() => toggleCheck(item.id)}
-                  style={{ width: 18, height: 18, marginTop: 2, accentColor: "#22c55e" }}
+                  style={{ width: 18, height: 18, marginTop: 2, accentColor: "#5b4cf5" }}
                 />
                 <span>
                   {item.label} <small style={{ opacity: 0.7 }}>({item.weight} pts)</small>
