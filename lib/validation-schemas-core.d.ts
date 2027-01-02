@@ -113,6 +113,7 @@ export declare const LeadsPatchSchema: z.ZodType<{
   lastCallOutcome?: string | null;
   logCall?: boolean;
   markReplyRead?: boolean;
+  isFavorite?: boolean;
   expectedVersion?: number;
 }>;
 export declare const LeadsDeleteSchema: z.ZodType<{

@@ -29,5 +29,5 @@ test("shared CSS design tokens define colors, spacing, radii, and typography for
     assert.ok(css.includes(token), `Missing design token ${token}`);
   }
   assert.match(css, /font-family:\s*var\(--font-sans\)/);
-  assert.match(css, /\[data-theme="dark"\][\s\S]{0,420}--danger:#f6a395/);
+  assert.match(css, /\[data-theme="dark"\][\s\S]{0,420}--danger:#fca5a5/);
 });

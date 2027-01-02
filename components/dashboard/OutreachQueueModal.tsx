@@ -1,6 +1,9 @@
 "use client";
 
+import { AnimatePresence } from "framer-motion";
 import { Pause, Play, RefreshCw, Square, X } from "lucide-react";
+import { StackRecedeBackdrop } from "../MotionFeel";
+import { RubberBandSheet } from "../RubberBandSheet";
 
 export type QueueSummaryState = {
   whatsappQueued: number;
@@ -41,17 +44,27 @@ export function OutreachQueueModal({
   onRefresh,
   onAction,
 }: Props) {
-  if (!open) return null;
-
   return (
-    <div className="modal-backdrop" onClick={() => !acting && onClose()}>
-      <div
-        className="whatsapp-modal queue-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="outreach-queue-title"
-        onClick={(event) => event.stopPropagation()}
-      >
+    <AnimatePresence>
+      {open && (
+        <StackRecedeBackdrop
+          key="queue-modal-backdrop"
+          open={open}
+          busy={acting}
+          onClose={onClose}
+          sheetKey="outreach-queue"
+        >
+          <RubberBandSheet
+            open={open}
+            onClose={onClose}
+            closeDisabled={acting}
+            sheetKey="outreach-queue-sheet"
+            className="whatsapp-modal queue-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="outreach-queue-title"
+            onClick={(event) => event.stopPropagation()}
+          >
         <button
           type="button"
           className="close-button"
@@ -153,7 +166,9 @@ export function OutreachQueueModal({
         ) : (
           <p className="queue-empty-note">No active queued jobs right now.</p>
         )}
-      </div>
-    </div>
+          </RubberBandSheet>
+        </StackRecedeBackdrop>
+      )}
+    </AnimatePresence>
   );
 }

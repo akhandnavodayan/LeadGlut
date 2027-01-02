@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { GlobalErrorReporter } from "../components/GlobalErrorReporter";
 import { GrowthAttributionTracker } from "../components/GrowthAttributionTracker";
+import { MotionFeelRoot } from "../components/MotionFeel";
 import { PwaInstaller } from "../components/PwaInstaller";
 import { ToastViewport } from "../components/ToastViewport";
 import {
@@ -127,7 +128,7 @@ export default function RootLayout({
         <GlobalErrorReporter />
         <GrowthAttributionTracker />
         <PwaInstaller />
-        {children}
+        <MotionFeelRoot>{children}</MotionFeelRoot>
         <ToastViewport />
       </body>
     </html>

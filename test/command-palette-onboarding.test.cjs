@@ -23,7 +23,7 @@ test("Cmd+K / Ctrl+K command palette provides ARIA combobox search, keyboard arr
   );
   assert.match(dashSrc, /setCommandPaletteOpen/);
   assert.match(dashSrc, /event\.metaKey\s*\|\|\s*event\.ctrlKey/);
-  assert.match(dashSrc, /Search ⌘K/);
+  assert.match(dashSrc, /Search…[\s\S]*header-search-kbd[\s\S]*⌘K/);
   assert.match(dashSrc, /Skip onboarding/);
 });
 

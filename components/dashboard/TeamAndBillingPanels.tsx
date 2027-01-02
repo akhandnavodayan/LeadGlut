@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Gift, Receipt, Repeat, Send, Sparkles, Trash2, UserPlus, Webhook } from "lucide-react";
+import { HoldToConfirmButton } from "../HoldToConfirmButton";
+import { MomentumCardDeck } from "../MomentumCardDeck";
+import { RollingNumber } from "../RollingNumber";
 import { buildGrowthShareUrl } from "../../lib/growth-attribution-core";
 import { dedupeRequest, invalidateDedupedRequests } from "../../lib/request-dedupe";
 
@@ -193,14 +196,19 @@ export function TeamManagementCard({
                     </button>
                   )}
                   {(member.status === "active" || member.status === "pending") && (
-                    <button
-                      type="button"
+                    <HoldToConfirmButton
                       className="text-button macos-control profile-remove-button"
                       disabled={loading}
-                      onClick={() => void onRemove(member.id)}
-                    >
-                      <Trash2 size={13} /> Revoke
-                    </button>
+                      idleLabel={
+                        <>
+                          <Trash2 size={13} /> Revoke
+                        </>
+                      }
+                      holdingLabel="Hold to revoke…"
+                      armedLabel="Press again to revoke"
+                      ariaLabel={`Hold to revoke seat for ${member.memberEmail}`}
+                      onConfirm={() => onRemove(member.id)}
+                    />
                   )}
                 </div>
               </div>
@@ -764,14 +772,15 @@ export function WorkspacePlansCard({
             </small>
           </div>
           {autopayEnabled && (
-            <button
-              type="button"
+            <HoldToConfirmButton
               className="text-button macos-control plans-autopay-cancel-btn"
               disabled={busyId !== null}
-              onClick={() => void handleCancelAutopay()}
-            >
-              {busyId === "cancel-autopay" ? "Cancelling…" : "Cancel Autopay"}
-            </button>
+              idleLabel={busyId === "cancel-autopay" ? "Cancelling…" : "Cancel Autopay"}
+              holdingLabel="Hold to cancel…"
+              armedLabel="Press again to confirm"
+              ariaLabel="Hold to cancel Autopay mandate"
+              onConfirm={() => handleCancelAutopay()}
+            />
           )}
         </div>
       )}
@@ -813,7 +822,7 @@ export function WorkspacePlansCard({
         </div>
       )}
       {plans.length > 0 && (
-        <div className="plans-tier-grid">
+        <MomentumCardDeck className="plans-tier-grid" ariaLabel="Monthly growth plans">
           {plans.map((plan) => {
             const isCurrent = activePlanId === plan.id;
             const canSwitchToAutopay = isCurrent && billingMode === "autopay" && !autopayEnabled && plan.priceInr > 0;
@@ -829,7 +838,7 @@ export function WorkspacePlansCard({
                   </span>
                 </div>
                 <div className="plan-tier-price">
-                  {plan.priceInr === 0 ? "Free" : `₹${plan.priceInr.toLocaleString("en-IN")}`}
+                  {plan.priceInr === 0 ? "Free" : <RollingNumber prefix="₹" value={plan.priceInr} />}
                   {plan.priceInr > 0 && <small>/month</small>}
                 </div>
                 <ul className="plan-tier-features">
@@ -877,7 +886,7 @@ export function WorkspacePlansCard({
               </div>
             );
           })}
-        </div>
+        </MomentumCardDeck>
       )}
     </div>
   );

@@ -1,7 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, ExternalLink, FileText, Globe, IndianRupee, X } from "lucide-react";
+import { AnimatePresence } from "framer-motion";
+import { ArrowRight, Check, Copy, ExternalLink, FileText, Globe, IndianRupee, X } from "lucide-react";
+import { ButtonToProgress } from "../ButtonToProgress";
+import { StackRecedeBackdrop } from "../MotionFeel";
+import { RubberBandSheet } from "../RubberBandSheet";
 
 type LeadSummary = {
   id: string;
@@ -60,9 +64,8 @@ export function LeadAuditQuoteModal({
   } | null>(null);
   const [error, setError] = useState("");
 
-  if (!lead) return null;
-
-  const runAudit = async () => {
+  const runAudit = async (): Promise<boolean> => {
+    if (!lead) return false;
     setError("");
     setAuditLoading(true);
     try {
@@ -84,14 +87,17 @@ export function LeadAuditQuoteModal({
       });
       onUpdated({ lastAuditToken: data.audit.token, lastAuditScore: data.audit.score });
       onNotify(`Audit ready for ${lead.name} (${data.audit.score}/100).`);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not run audit.");
+      throw err;
     } finally {
       setAuditLoading(false);
     }
   };
 
-  const createQuote = async () => {
+  const createQuote = async (): Promise<boolean> => {
+    if (!lead) return false;
     setError("");
     setQuoteLoading(true);
     try {
@@ -126,14 +132,17 @@ export function LeadAuditQuoteModal({
         activeQuoteStatus: "sent",
       });
       onNotify(`Quote ₹${data.quote.amountInr} created for ${lead.name}.`);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create quote.");
+      throw err;
     } finally {
       setQuoteLoading(false);
     }
   };
 
-  const markQuotePaid = async (tokenToMark: string) => {
+  const markQuotePaid = async (tokenToMark: string): Promise<boolean> => {
+    if (!lead) return false;
     setError("");
     setQuoteLoading(true);
     try {
@@ -153,22 +162,36 @@ export function LeadAuditQuoteModal({
         dealValueInr: Number(data.quote?.amountInr || quoteAmount),
       });
       onNotify(`${lead.name} marked Paid & Deal Won.`);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not mark quote paid.");
+      throw err;
     } finally {
       setQuoteLoading(false);
     }
   };
 
   return (
-    <div className="modal-backdrop" onClick={() => !auditLoading && !quoteLoading && onClose()}>
-      <div
-        className="whatsapp-modal queue-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Audit and Proposal for ${lead.name}`}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {lead && (
+        <StackRecedeBackdrop
+          key="audit-quote-backdrop"
+          open={Boolean(lead)}
+          busy={auditLoading || quoteLoading}
+          onClose={onClose}
+          sheetKey="lead-audit-quote"
+        >
+          <RubberBandSheet
+            open={Boolean(lead)}
+            onClose={onClose}
+            closeDisabled={auditLoading || quoteLoading}
+            sheetKey="lead-audit-quote-sheet"
+            className="whatsapp-modal queue-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Audit and Proposal for ${lead.name}`}
+            onClick={(e) => e.stopPropagation()}
+          >
         <button type="button" className="close-button" onClick={onClose} aria-label="Close modal">
           <X size={16} />
         </button>
@@ -210,14 +233,19 @@ export function LeadAuditQuoteModal({
                 onChange={(e) => setAuditUrl(e.target.value)}
               />
             </label>
-            <button
+            <ButtonToProgress
               type="button"
               className="primary-button macos-control"
               disabled={auditLoading}
-              onClick={() => void runAudit()}
-            >
-              {auditLoading ? "Scanning Website & Listing…" : "Run 1-Click Audit Report →"}
-            </button>
+              idleLabel={
+                <>
+                  Run 1-Click Audit Report <ArrowRight size={14} aria-hidden="true" />
+                </>
+              }
+              loadingLabel="Scanning Website & Listing…"
+              successLabel="Audit Ready"
+              onAction={() => runAudit()}
+            />
             {auditResult && (
               <div className="outreach-preview-box">
                 <div className="outreach-preview-head">
@@ -275,14 +303,20 @@ export function LeadAuditQuoteModal({
               Timeline / Notes
               <input className="macos-input" value={quoteNotes} onChange={(e) => setQuoteNotes(e.target.value)} />
             </label>
-            <button
+            <ButtonToProgress
               type="button"
               className="primary-button macos-control"
               disabled={quoteLoading}
-              onClick={() => void createQuote()}
-            >
-              <FileText size={14} /> {quoteLoading ? "Creating…" : "Create Shareable Proposal & UPI Quote →"}
-            </button>
+              idleLabel={
+                <>
+                  <FileText size={14} /> Create Shareable Proposal &amp; UPI Quote{" "}
+                  <ArrowRight size={14} aria-hidden="true" />
+                </>
+              }
+              loadingLabel="Creating Quote…"
+              successLabel="Quote Created"
+              onAction={() => createQuote()}
+            />
             {(quoteResult || lead.activeQuoteToken) && (
               <div className="outreach-preview-box">
                 <div className="outreach-preview-head">
@@ -314,21 +348,28 @@ export function LeadAuditQuoteModal({
                     <Copy size={13} /> Copy Quote Link
                   </button>
                   {(quoteResult?.status || lead.activeQuoteStatus) !== "paid" && (
-                    <button
+                    <ButtonToProgress
                       type="button"
                       className="primary-button macos-control"
                       disabled={quoteLoading}
-                      onClick={() => void markQuotePaid(quoteResult?.token || String(lead.activeQuoteToken || ""))}
-                    >
-                      <Check size={13} /> Mark Paid → Deal Won
-                    </button>
+                      idleLabel={
+                        <>
+                          <Check size={13} /> Mark Paid <ArrowRight size={13} aria-hidden="true" /> Deal Won
+                        </>
+                      }
+                      loadingLabel="Updating…"
+                      successLabel="Marked Won"
+                      onAction={() => markQuotePaid(quoteResult?.token || String(lead.activeQuoteToken || ""))}
+                    />
                   )}
                 </div>
               </div>
             )}
           </div>
         )}
-      </div>
-    </div>
+          </RubberBandSheet>
+        </StackRecedeBackdrop>
+      )}
+    </AnimatePresence>
   );
 }

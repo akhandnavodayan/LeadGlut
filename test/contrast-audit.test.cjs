@@ -20,22 +20,26 @@ function contrast(a, b) {
 test("WCAG AA contrast >= 4.5:1 for text & >= 3.0:1 for large text/icons/borders across light and dark modes", () => {
   const css = fs.readFileSync(path.join(__dirname, "../app/globals.css"), "utf8");
   assert.match(css, /::placeholder\s*\{/);
-  assert.match(css, /--border-strong:#76857b/);
-  assert.match(css, /--accent-text:#3a642e/);
+  assert.match(css, /--border-strong:#6b6e87/);
+  assert.match(css, /--accent-text:#4f40e8/);
 
-  // Light surface (#ffffff & #f6f8f6)
-  assert.ok(contrast("#17211d", "#ffffff") >= 4.5);
-  assert.ok(contrast("#59645d", "#ffffff") >= 4.5);
-  assert.ok(contrast("#59645d", "#f6f8f6") >= 4.5);
-  assert.ok(contrast("#3a642e", "#edf8ec") >= 4.5);
-  assert.ok(contrast("#a93829", "#fff5f3") >= 4.5);
-  assert.ok(contrast("#76857b", "#ffffff") >= 3.0, "Interactive border contrast must meet >= 3:1");
+  // Light surface (#ffffff & #f6f5fc lavender mist canvas)
+  assert.ok(contrast("#121324", "#ffffff") >= 4.5);
+  assert.ok(contrast("#52556b", "#ffffff") >= 4.5);
+  assert.ok(contrast("#52556b", "#f6f5fc") >= 4.5);
+  assert.ok(contrast("#4f40e8", "#eef0ff") >= 4.5);
+  assert.ok(contrast("#ffffff", "#5b4cf5") >= 4.5);
+  assert.ok(contrast("#b42318", "#fef3f2") >= 4.5);
+  assert.ok(contrast("#15803d", "#dcfce7") >= 4.5);
+  assert.ok(contrast("#6b6e87", "#ffffff") >= 3.0, "Interactive border contrast must meet >= 3:1");
 
-  // Dark surface (#0d1310 & #151d19)
-  assert.ok(contrast("#e8f0ea", "#151d19") >= 4.5);
-  assert.ok(contrast("#95a69b", "#151d19") >= 4.5);
-  assert.ok(contrast("#f6a395", "#2b1a19") >= 4.5);
-  assert.ok(contrast("#121c16", "#bbef75") >= 4.5);
-  assert.ok(contrast("#34473d", "#151d19") >= 1.5);
-  assert.ok(contrast("#95a69b", "#0d1310") >= 3.0);
+  // Dark Slate-Indigo surface (#0e0f17, #151724 & #1b1e2e)
+  assert.ok(contrast("#f8fafc", "#151724") >= 4.5);
+  assert.ok(contrast("#94a3b8", "#151724") >= 4.5);
+  assert.ok(contrast("#cbd5e1", "#1b1e2e") >= 4.5);
+  assert.ok(contrast("#a5b4fc", "#151724") >= 4.5);
+  assert.ok(contrast("#fca5a5", "#2e161b") >= 4.5);
+  assert.ok(contrast("#ffffff", "#5b4cf5") >= 4.5);
+  assert.ok(contrast("#64748b", "#151724") >= 3.0);
+  assert.ok(contrast("#94a3b8", "#0e0f17") >= 3.0);
 });

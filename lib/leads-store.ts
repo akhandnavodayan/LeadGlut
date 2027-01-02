@@ -88,6 +88,7 @@ const SAVED_LEAD_MONGO_PROJECTION = {
   lastReplyText: 1,
   lastReplyAt: 1,
   unreadReply: 1,
+  isFavorite: 1,
   assignedToUid: 1,
   assignedToEmail: 1,
   assignedToName: 1,
@@ -874,6 +875,7 @@ export async function listSavedLeadsWithFallback(
         lastReplyText: typeof saved?.lastReplyText === "string" ? saved.lastReplyText : null,
         lastReplyAt: toIsoOrNull(saved?.lastReplyAt),
         unreadReply: Boolean(saved?.unreadReply),
+        isFavorite: Boolean(saved?.isFavorite),
         assignedToUid: typeof saved?.assignedToUid === "string" ? saved.assignedToUid : null,
         assignedToEmail: typeof saved?.assignedToEmail === "string" ? saved.assignedToEmail : null,
         assignedToName: typeof saved?.assignedToName === "string" ? saved.assignedToName : null,
@@ -1304,6 +1306,7 @@ export async function updateSavedLeadsCrmWithFallback(
     lastCallOutcome?: string | null;
     logCall?: boolean;
     markReplyRead?: boolean;
+    isFavorite?: boolean;
     expectedVersion?: number;
     actorLabel?: string | null;
     assignedToUid?: string | null;
@@ -1362,6 +1365,9 @@ export async function updateSavedLeadsCrmWithFallback(
   }
   if (params.markReplyRead) {
     updateFields.unreadReply = false;
+  }
+  if (typeof params.isFavorite === "boolean") {
+    updateFields.isFavorite = params.isFavorite;
   }
   if (params.assignedToUid !== undefined) {
     updateFields.assignedToUid = params.assignedToUid;

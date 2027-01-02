@@ -1,7 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import { Bell, Calendar, CheckCheck, ChevronDown, ChevronUp, Phone } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  AtSign,
+  Bell,
+  Briefcase,
+  Calendar,
+  CheckCheck,
+  ChevronDown,
+  ChevronUp,
+  Mail,
+  MessageCircle,
+  Phone,
+  Smartphone,
+} from "lucide-react";
 import type { OutreachAnalyticsResult } from "../../lib/analytics";
 import { buildTelHref } from "../../lib/lead-crm";
 
@@ -14,9 +26,81 @@ export type WorkspaceAlertItem = {
   actionTarget?: "wallet" | "integrations" | "saved_replied" | "saved_followup";
 };
 
+export type OverviewActivityLead = {
+  id: string;
+  category?: string;
+  location?: string;
+  contactedAt?: unknown;
+  emailedAt?: unknown;
+  smsSentAt?: unknown;
+  instagramFollowedAt?: unknown;
+};
+
+export type OverviewWalletTx = {
+  id?: string;
+  type: string;
+  amount: number;
+  createdAtIso?: string | null;
+  createdAt?: { seconds?: number; _seconds?: number } | string | null;
+};
+
+function parseTimestampMs(raw: unknown): number | null {
+  if (!raw) return null;
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return raw < 1e12 ? raw * 1000 : raw;
+  }
+  if (typeof raw === "string") {
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof raw === "object") {
+    const rec = raw as { seconds?: number; _seconds?: number; toDate?: () => Date };
+    if (typeof rec.toDate === "function") {
+      try {
+        return rec.toDate().getTime();
+      } catch {
+        return null;
+      }
+    }
+    const secs = typeof rec.seconds === "number" ? rec.seconds : rec._seconds;
+    if (typeof secs === "number" && Number.isFinite(secs)) return secs * 1000;
+  }
+  return null;
+}
+
+function buildSmoothAreaPaths(values: number[], width: number, height: number, padX: number, padTop: number, padBottom: number) {
+  const n = values.length;
+  const maxVal = Math.max(4, ...values);
+  const innerW = Math.max(10, width - padX * 2);
+  const innerH = Math.max(10, height - padTop - padBottom);
+  const pts = values.map((v, i) => {
+    const x = n <= 1 ? padX + innerW / 2 : padX + (i / (n - 1)) * innerW;
+    const y = padTop + innerH - (Math.max(0, v) / maxVal) * innerH;
+    return { x, y, v };
+  });
+
+  if (pts.length === 0) {
+    return { linePath: "", areaPath: "", pts: [], maxVal };
+  }
+
+  let linePath = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const cx = ((p0.x + p1.x) / 2).toFixed(1);
+    linePath += ` C ${cx} ${p0.y.toFixed(1)}, ${cx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+  }
+  const baseY = (padTop + innerH).toFixed(1);
+  const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY} L ${pts[0].x.toFixed(1)} ${baseY} Z`;
+  return { linePath, areaPath, pts, maxVal };
+}
+
 type Props = {
   analytics: OutreachAnalyticsResult | null;
   alerts: WorkspaceAlertItem[];
+  savedLeads?: OverviewActivityLead[];
+  walletHistory?: OverviewWalletTx[];
+  onOpenSavedLeads?: () => void;
   readAlertIds?: string[];
   onMarkAlertRead?: (id: string) => void;
   onMarkAllAlertsRead?: () => void;
@@ -28,6 +112,9 @@ type Props = {
 export function OverviewAnalyticsSection({
   analytics,
   alerts,
+  savedLeads = [],
+  walletHistory = [],
+  onOpenSavedLeads,
   readAlertIds = [],
   onMarkAlertRead,
   onMarkAllAlertsRead,
@@ -36,8 +123,50 @@ export function OverviewAnalyticsSection({
   onOpenLeadCrm,
 }: Props) {
   const [segmentTab, setSegmentTab] = useState<"categories" | "cities">("categories");
+  const [chartDays, setChartDays] = useState<7 | 14>(7);
   const [alertsCollapsed, setAlertsCollapsed] = useState(false);
-  if (!analytics && alerts.length === 0) return null;
+
+  const dailySeries = useMemo(() => {
+    const dayMs = 86_400_000;
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const startMs = todayStart.getTime() - (chartDays - 1) * dayMs;
+
+    const buckets = Array.from({ length: chartDays }, (_, idx) => {
+      const date = new Date(startMs + idx * dayMs);
+      return {
+        label: date.toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
+        touches: 0,
+      };
+    });
+
+    for (const lead of savedLeads) {
+      const touchFields = [lead.contactedAt, lead.emailedAt, lead.smsSentAt, lead.instagramFollowedAt];
+      for (const rawTs of touchFields) {
+        const ms = parseTimestampMs(rawTs);
+        if (ms === null || ms < startMs) continue;
+        const idx = Math.floor((ms - startMs) / dayMs);
+        if (idx >= 0 && idx < chartDays) {
+          buckets[idx].touches += 1;
+        }
+      }
+    }
+
+    for (const tx of walletHistory) {
+      const ms = parseTimestampMs(tx.createdAtIso ?? tx.createdAt);
+      if (ms === null || ms < startMs) continue;
+      const idx = Math.floor((ms - startMs) / dayMs);
+      if (idx >= 0 && idx < chartDays) {
+        buckets[idx].touches += 1;
+      }
+    }
+
+    return buckets;
+  }, [chartDays, savedLeads, walletHistory]);
+
+  if (!analytics && alerts.length === 0 && savedLeads.length === 0 && walletHistory.length === 0) {
+    return null;
+  }
 
   const readSet = new Set(readAlertIds);
   const unreadCount = alerts.filter((a) => !readSet.has(a.id)).length;
@@ -48,8 +177,167 @@ export function OverviewAnalyticsSection({
     ? (analytics?.topCategories ?? [])
     : (analytics?.topCities ?? []);
 
+  const chartGeom = buildSmoothAreaPaths(
+    dailySeries.map((d) => d.touches),
+    540,
+    182,
+    18,
+    16,
+    24,
+  );
+  const totalChartTouches = dailySeries.reduce((sum, item) => sum + item.touches, 0);
+
+  const channelSummary = [
+    { id: "wa", label: "WhatsApp", count: analytics?.channels?.whatsapp?.sent ?? 0, tone: "indigo", Icon: MessageCircle },
+    { id: "sms", label: "SMS Bridge", count: analytics?.channels?.sms?.sent ?? 0, tone: "blue", Icon: Smartphone },
+    { id: "email", label: "Email Outreach", count: analytics?.channels?.email?.sent ?? 0, tone: "emerald", Icon: Mail },
+    { id: "ig", label: "Instagram DM", count: analytics?.channels?.instagram?.sent ?? 0, tone: "amber", Icon: AtSign },
+  ];
+  const topSegments = analytics?.topCategories ?? [];
+  const breakdownItems = topSegments.length > 0
+    ? topSegments.slice(0, 4).map((item, idx) => ({
+        id: `seg-${item.name}`,
+        label: item.name,
+        count: item.total,
+        tone: (["indigo", "blue", "emerald", "amber"] as const)[idx % 4],
+        Icon: Briefcase,
+      }))
+    : channelSummary;
+  const maxBreakdown = Math.max(1, ...breakdownItems.map((b) => b.count));
+
   return (
     <div className="overview-analytics-stack">
+      <div className="overview-hero-split">
+        <section className="panel macos-card overview-area-card" aria-label="Outreach & Wallet Activity Chart">
+          <div className="overview-card-head">
+            <div>
+              <h2>Activity Overview</h2>
+              <small className="overview-card-sub">
+                {totalChartTouches} tracked touches &amp; wallet updates in last {chartDays} days
+              </small>
+            </div>
+            <div className="overview-range-switch" role="group" aria-label="Chart range">
+              <button
+                type="button"
+                className={`overview-range-btn${chartDays === 7 ? " active" : ""}`}
+                onClick={() => setChartDays(7)}
+              >
+                7 days
+              </button>
+              <button
+                type="button"
+                className={`overview-range-btn${chartDays === 14 ? " active" : ""}`}
+                onClick={() => setChartDays(14)}
+              >
+                14 days
+              </button>
+            </div>
+          </div>
+
+          <div className="overview-chart-wrap">
+            <svg
+              className="overview-area-svg"
+              viewBox="0 0 540 182"
+              preserveAspectRatio="none"
+              role="img"
+              aria-label={`Area chart showing daily outreach and ledger events over the past ${chartDays} days`}
+            >
+              <defs>
+                <linearGradient id="overviewAreaIndigoFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#6d5dfc" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#6d5dfc" stopOpacity="0.01" />
+                </linearGradient>
+              </defs>
+              {[0.2, 0.55, 0.9].map((ratio, idx) => {
+                const y = 16 + (182 - 16 - 24) * ratio;
+                return (
+                  <line
+                    key={idx}
+                    x1="18"
+                    y1={y.toFixed(1)}
+                    x2="522"
+                    y2={y.toFixed(1)}
+                    className="overview-grid-line"
+                  />
+                );
+              })}
+              {chartGeom.areaPath && (
+                <path d={chartGeom.areaPath} fill="url(#overviewAreaIndigoFill)" />
+              )}
+              {chartGeom.linePath && (
+                <path d={chartGeom.linePath} fill="none" stroke="#6d5dfc" strokeWidth="2.6" strokeLinecap="round" />
+              )}
+              {chartGeom.pts.map((pt, idx) => (
+                <circle key={idx} cx={pt.x} cy={pt.y} r="3.4" className="overview-chart-dot">
+                  <title>{`${dailySeries[idx]?.label || ""}: ${dailySeries[idx]?.touches ?? 0} events`}</title>
+                </circle>
+              ))}
+            </svg>
+            <div className="overview-chart-xlabels" aria-hidden="true">
+              {dailySeries.map((day, idx) => {
+                const show =
+                  chartDays === 7 ||
+                  idx === 0 ||
+                  idx === 4 ||
+                  idx === 9 ||
+                  idx === dailySeries.length - 1;
+                return (
+                  <span key={day.label} className={show ? "is-visible" : "is-hidden"}>
+                    {day.label}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        <section className="panel macos-card overview-breakdown-card" aria-label="Top Niches and Channels">
+          <div className="overview-card-head">
+            <div>
+              <h2>{topSegments.length > 0 ? "Top Segments" : "Top Channels"}</h2>
+              <small className="overview-card-sub">
+                {topSegments.length > 0 ? "By saved lead count" : "Sent across connected channels"}
+              </small>
+            </div>
+            {onOpenSavedLeads && (
+              <button
+                type="button"
+                className="text-button overview-view-all-btn"
+                onClick={onOpenSavedLeads}
+              >
+                View all
+              </button>
+            )}
+          </div>
+
+          <div className="overview-breakdown-list">
+            {breakdownItems.map((row) => {
+              const IconComp = row.Icon;
+              const pct = Math.max(row.count > 0 ? 12 : 4, Math.round((row.count / maxBreakdown) * 100));
+              return (
+                <div key={row.id} className="overview-breakdown-row">
+                  <span className={`overview-row-badge is-${row.tone}`} aria-hidden="true">
+                    <IconComp size={15} />
+                  </span>
+                  <div className="overview-breakdown-body">
+                    <div className="overview-breakdown-meta">
+                      <strong>{row.label}</strong>
+                      <span>{row.count}</span>
+                    </div>
+                    <div className="overview-progress-track">
+                      <span
+                        className={`overview-progress-fill is-${row.tone}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
       {alerts.length > 0 && (
         <section
           className={`panel macos-card alerts-inbox-panel${unreadCount > 0 ? " has-unread" : ""}${alertsCollapsed ? " is-collapsed" : ""}`}

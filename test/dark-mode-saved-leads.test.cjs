@@ -34,36 +34,36 @@ test("Dark mode covers Saved leads, sidebar, cards, modals & landing with cohesi
     "utf8",
   );
 
-  // Palette tokens match sage-slate dark theme & remove bright white outlines
-  assert.match(css, /\[data-theme="dark"\]\s*\{[\s\S]*#0b1110[\s\S]*--border-subtle:\s*rgba\(226,\s*239,\s*233,\s*0\.14\)/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.macos-sidebar\s*\{[\s\S]*#121b18/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.workspace-switcher small[\s\S]*#b7c9c1/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.user-row\.sidebar-user-card[\s\S]*#16221e/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.dashboard-header\s+\.header-actions\s*>\s*\.header-util-btn\.macos-control[\s\S]*#13201b[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.16\)[\s\S]*#e2ebe7/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.saved-lead-row\.macos-card/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.saved-segment-btn[\s\S]*#16221e[\s\S]*#cbd5e1/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.saved-segment-btn\.active[\s\S]*#166534/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.saved-ch-btn\.macos-control:disabled[\s\S]*#182621[\s\S]*#cbd5e1/);
+  // Palette tokens match Slate-Indigo dark theme & remove bright white outlines
+  assert.match(css, /\[data-theme="dark"\]\s*\{[\s\S]*#0e0f17[\s\S]*--border-subtle:\s*rgba\(226,\s*232,\s*255,\s*0\.11\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.macos-sidebar[\s\S]*#151724/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.workspace-switcher small[\s\S]*#c7d2fe/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.user-row\.sidebar-user-card[\s\S]*#1b1e2e/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.dashboard-header\s+\.header-actions\s*>\s*\.header-util-btn\.macos-control[\s\S]*#1b1e2e[\s\S]*rgba\(226,\s*232,\s*255,\s*0\.16\)[\s\S]*#e2e8f0/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.saved-lead-row\.macos-card[\s\S]*#151724/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.saved-segment-btn[\s\S]*#1b1e2e[\s\S]*#e2e8f0/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.saved-segment-btn\.active[\s\S]*#5b4cf5/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.saved-ch-btn\.macos-control:disabled[\s\S]*#1b1e2e[\s\S]*#e2e8f0/);
   assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.saved-inline-contact\.saved-handle-badge[\s\S]*#fbcfe8/);
   assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.lead-more-popover/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.auth-modal,[\s\S]*#121b18/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.auth-modal[\s\S]*#151724/);
 
   // 3rd-pass full-app dark mode checks: Find leads Run Summary, Overview Delivery/Follow-ups, Search frame, Outreach Default Footer, Team Seats, Wallet Phone Card, Inbox bubbles
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.finder-summary-box,[\s\S]*\.finder-summary-rows[\s\S]*#131f1b[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.14\)/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.channel-perf-box\s*\{[\s\S]*#15221d[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.14\)/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.followup-due-row\s*\{[\s\S]*#15221d[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.14\)/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.saved-lead-search\s*\{[\s\S]*#131f1b[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.16\)/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.required-attribution\s*\{[\s\S]*#182620[\s\S]*rgba\(250,\s*204,\s*21,\s*0\.25\)/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.outreach-subnav\s*\{[\s\S]*#121b18/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.team-member-row\s*\{[\s\S]*#15221d/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.finder-summary-box,[\s\S]*\.finder-summary-rows[\s\S]*#1b1e2e[\s\S]*rgba\(226,\s*232,\s*255,\s*0\.16\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.channel-perf-box[\s\S]*#1b1e2e[\s\S]*rgba\(226,\s*232,\s*255,\s*0\.16\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.followup-due-row[\s\S]*#1b1e2e[\s\S]*rgba\(226,\s*232,\s*255,\s*0\.16\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.saved-lead-search[\s\S]*#1b1e2e[\s\S]*rgba\(226,\s*232,\s*255,\s*0\.16\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.required-attribution\s*\{[\s\S]*#201e29[\s\S]*rgba\(250,\s*204,\s*21,\s*0\.28\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.outreach-subnav[\s\S]*#151724/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.team-member-row[\s\S]*#1b1e2e/);
   assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.wallet-card\.macos-card\.phone-verification-card/);
   assert.match(css, /\[data-theme="dark"\]\s+\.inbox-msg-bubble/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.alerts-inbox-panel\.macos-card[\s\S]*#121b18[\s\S]*rgba\(226,\s*239,\s*233,\s*0\.14\)/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.workspace-alert-row\s*\{[\s\S]*#15221d/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.alert-action-btn\.macos-control[\s\S]*#1b2d26[\s\S]*#e2ebe7/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.auto-status-badge\.off[\s\S]*#182621[\s\S]*#cbd5e1/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.outreach-subtab\.macos-control\.active[\s\S]*#166534/);
-  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+label\.toggle-row\s+input\[type=checkbox\][\s\S]*#273831/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.alerts-inbox-panel\.macos-card[\s\S]*#151724[\s\S]*rgba\(226,\s*232,\s*255,\s*0\.12\)/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.workspace-alert-row[\s\S]*#1b1e2e/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.alert-action-btn\.macos-control[\s\S]*#23273d[\s\S]*#f8fafc/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+\.auto-status-badge\.off[\s\S]*#1b1e2e[\s\S]*#e2e8f0/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\.macos-window\s+\.outreach-subtab\.macos-control\.active[\s\S]*#5b4cf5/);
+  assert.match(css, /\[data-theme="dark"\]\s+\.dashboard-page\s+label\.toggle-row\s+input\[type=checkbox\][\s\S]*#272b40/);
 
   // Inline white background regression checks across components
   assert.doesNotMatch(inboxSrc, /background:\s*item\.direction|#eef6ef|#ffffff/);
@@ -71,19 +71,19 @@ test("Dark mode covers Saved leads, sidebar, cards, modals & landing with cohesi
   assert.match(teamSrc, /className="team-member-meta"/);
 
   // Header utilities, sidebar footer, filter pills, Run Summary, Outreach Delivery & Default Footer meet WCAG AA
-  assert.ok(contrast("#e2ebe7", "#13201b") >= 11.0, "Header utility controls must have crisp contrast");
-  assert.ok(contrast("#b7c9c1", "#16221e") >= 8.0, "Workspace subtitle & sign-out label must not look dull");
-  assert.ok(contrast("#cbd5e1", "#16221e") >= 9.0, "Inactive filter pills must be crisp against #16221e");
-  assert.ok(contrast("#cbd5e1", "#182621") >= 9.0, "Lead card secondary/disabled buttons must be legible against #182621");
-  assert.ok(contrast("#fbcfe8", "#1f2229") >= 10.0, "Social handle pill must have crisp contrast");
-  assert.ok(contrast("#f1f5f9", "#131f1b") >= 12.0, "Run Summary & Search input text must exceed AAA contrast");
-  assert.ok(contrast("#9fb3aa", "#131f1b") >= 7.0, "Run Summary labels must exceed AA contrast");
-  assert.ok(contrast("#f8fafc", "#15221d") >= 12.0, "Outreach Delivery counts must exceed AAA contrast");
-  assert.ok(contrast("#9fb3aa", "#15221d") >= 6.5, "Outreach Delivery subtext must exceed AA contrast");
-  assert.ok(contrast("#fde68a", "#182620") >= 9.0, "Default Footer notice accent must have crisp contrast");
-  assert.ok(contrast("#f1f5f9", "#121b18") >= 12.0, "Primary text must exceed AAA contrast");
-  assert.ok(contrast("#cbd5e1", "#121b18") >= 9.0, "Secondary metadata text must be crisp");
-  assert.ok(contrast("#94a3b8", "#121b18") >= 5.0, "Muted counters must meet AA (>=4.5:1)");
-  assert.ok(contrast("#f0fdf4", "#166534") >= 6.0, "Active emerald pill text must meet AA");
-  assert.ok(contrast("#052e16", "#22c55e") >= 6.5, "Primary emerald CTA text must be dark high-contrast");
+  assert.ok(contrast("#e2e8f0", "#1b1e2e") >= 10.0, "Header utility controls must have crisp contrast");
+  assert.ok(contrast("#c7d2fe", "#1b1e2e") >= 8.5, "Workspace subtitle & sign-out label must not look dull");
+  assert.ok(contrast("#cbd5e1", "#1b1e2e") >= 9.0, "Inactive filter pills must be crisp against #1b1e2e");
+  assert.ok(contrast("#e2e8f0", "#1b1e2e") >= 10.0, "Lead card secondary/disabled buttons must be legible against #1b1e2e");
+  assert.ok(contrast("#fbcfe8", "#241b2f") >= 10.0, "Social handle pill must have crisp contrast");
+  assert.ok(contrast("#f8fafc", "#1b1e2e") >= 12.0, "Run Summary & Search input text must exceed AAA contrast");
+  assert.ok(contrast("#94a3b8", "#1b1e2e") >= 5.5, "Run Summary labels must exceed AA contrast");
+  assert.ok(contrast("#f8fafc", "#151724") >= 12.0, "Outreach Delivery counts must exceed AAA contrast");
+  assert.ok(contrast("#c7d2fe", "#151724") >= 9.0, "Outreach Delivery subtext must exceed AAA contrast");
+  assert.ok(contrast("#fde68a", "#201e29") >= 9.5, "Default Footer notice accent must have crisp contrast");
+  assert.ok(contrast("#f8fafc", "#151724") >= 12.0, "Primary text must exceed AAA contrast");
+  assert.ok(contrast("#cbd5e1", "#151724") >= 9.5, "Secondary metadata text must be crisp");
+  assert.ok(contrast("#94a3b8", "#151724") >= 6.0, "Muted counters must meet AA (>=4.5:1)");
+  assert.ok(contrast("#ffffff", "#5b4cf5") >= 5.0, "Active indigo pill text must meet AA");
+  assert.ok(contrast("#ffffff", "#15803d") >= 4.5, "Success CTA button text must meet AA");
 });

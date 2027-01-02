@@ -2,6 +2,25 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
+  BarChart3,
+  Bell,
+  CreditCard,
+  Database,
+  Flag,
+  IndianRupee,
+  LogOut,
+  Mail,
+  Megaphone,
+  QrCode,
+  Smartphone,
+  Tag,
+  TrendingUp,
+  Users,
+  Wallet as WalletLucideIcon,
+  Wrench,
+} from "lucide-react";
+import {
   onAuthStateChanged,
   signOut,
   User,
@@ -1195,8 +1214,55 @@ export default function AdminPage() {
     window.history.pushState({}, "", `/admin?section=${section}`);
   };
 
+  const openErrorCount = (data.trackedErrors || []).filter((item) => !item.resolved).length;
+  const adminNavGroups: Array<{
+    title: string;
+    items: Array<{ id: string; label: string; badge?: number; Icon: typeof Users }>;
+  }> = [
+    {
+      title: "Operations",
+      items: [
+        { id: "users", label: "Users", Icon: Users },
+        { id: "reports", label: "Reports", Icon: BarChart3 },
+        {
+          id: "manual_upi",
+          label: "Manual UPI",
+          badge: manualUpiCounts.pending > 0 ? manualUpiCounts.pending : undefined,
+          Icon: QrCode,
+        },
+        { id: "wallet", label: "Wallet & pricing", Icon: WalletLucideIcon },
+      ],
+    },
+    {
+      title: "Growth & Outreach",
+      items: [
+        { id: "otp_sender", label: "OTP SMS Sender", Icon: Smartphone },
+        { id: "coupons", label: "Coupons", Icon: Tag },
+        { id: "push", label: "Push notifications", Icon: Bell },
+        { id: "popups", label: "Popups", Icon: Megaphone },
+        { id: "leads", label: "Lead library", Icon: Database },
+      ],
+    },
+    {
+      title: "System",
+      items: [
+        { id: "messages", label: "Messages", Icon: Mail },
+        {
+          id: "errors",
+          label: "Error tracker",
+          badge: openErrorCount > 0 ? openErrorCount : undefined,
+          Icon: AlertTriangle,
+        },
+        { id: "flags", label: "Feature flags", Icon: Flag },
+        { id: "maintenance", label: "Maintenance", Icon: Wrench },
+      ],
+    },
+  ];
+  const allAdminItems = adminNavGroups.flatMap((g) => g.items);
+  const activeAdminLabel = allAdminItems.find((item) => item.id === activeSection)?.label || "Control centre";
+
   return (
-    <main id="main-content" tabIndex={-1} className="admin-page">
+    <main id="main-content" tabIndex={-1} className="admin-page admin-shell-saas">
       <IdleTimeoutWatcher
         enabled={Boolean(authUser)}
         timeoutMs={ADMIN_IDLE_TIMEOUT_MS}
@@ -1225,128 +1291,149 @@ export default function AdminPage() {
         }}
       />
       <ActionFeedback state={actionFeedback} />
-      <header className="admin-header">
-        <div className="logo">
-          <BrandMark size={28} />
-          <span>
-            leadglut <small>admin</small>
-          </span>
-        </div>
-        <div className="admin-header-actions">
-          <ThemeToggleButton className="icon-button" />
-          <button
-            className="text-button"
-            onClick={() => {
-              void fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => undefined);
-              void signOut(auth);
-            }}
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
-      <div className="admin-content">
-        <div className="admin-heading">
-          <div>
-            <span className="panel-kicker">Control centre</span>
-            <h1>{getTimeGreeting()}, admin.</h1>
-            <p>
-              Manage pricing, rewards, coupons and your lead library from one
-              place.
-            </p>
+      <aside className="admin-sidebar" aria-label="Admin navigation">
+        <div className="admin-sidebar-top">
+          <div className="logo">
+            <BrandMark size={28} />
+            <span>
+              leadglut <small>admin</small>
+            </span>
           </div>
           <span className="admin-status">
-            {data.quotaDegraded ? "● Quota fallback mode" : "● System live"}
+            {data.quotaDegraded ? "● Quota fallback" : "● System live"}
           </span>
         </div>
+
         <nav className="admin-section-menu" aria-label="Admin sections">
-          {(() => {
-            const openErrorCount = (data.trackedErrors || []).filter((item) => !item.resolved).length;
-            return [
-              ["users", "Users"],
-              ["reports", "Reports"],
-              ["messages", "Messages"],
-              ["maintenance", "Maintenance"],
-              ["flags", "Feature flags"],
-              ["errors", openErrorCount > 0 ? `Error tracker (${openErrorCount})` : "Error tracker"],
-              ["manual_upi", manualUpiCounts.pending > 0 ? `Manual UPI (${manualUpiCounts.pending})` : "Manual UPI"],
-              ["otp_sender", "OTP SMS Sender"],
-              ["wallet", "Wallet & pricing"],
-              ["coupons", "Coupons"],
-              ["push", "Push notifications"],
-              ["popups", "Popups"],
-              ["leads", "Lead library"],
-            ] as Array<[string, string]>;
-          })().map(([section, label]) => (
-            <button
-              type="button"
-              className={activeSection === section ? "active" : ""}
-              aria-current={activeSection === section ? "page" : undefined}
-              key={section}
-              onClick={(event) => openSection(section, event.currentTarget)}
-            >
-              {label}
-            </button>
+          {adminNavGroups.map((group) => (
+            <div key={group.title} className="admin-nav-group">
+              <span className="admin-nav-group-label">{group.title}</span>
+              {group.items.map(({ id, label, badge, Icon }) => (
+                <button
+                  type="button"
+                  key={id}
+                  className={activeSection === id ? "active" : ""}
+                  aria-current={activeSection === id ? "page" : undefined}
+                  onClick={(event) => openSection(id, event.currentTarget)}
+                >
+                  <Icon size={15} className="admin-nav-icon" aria-hidden="true" />
+                  <span className="admin-nav-text">{label}</span>
+                  {typeof badge === "number" && badge > 0 && (
+                    <span className="admin-nav-badge">{badge}</span>
+                  )}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
-        {message && <div className="admin-message">{message}</div>}
-        {loginError && (
-          <div className="admin-error admin-message">{loginError}</div>
-        )}
-        <div className="admin-stats">
-          <div>
-            <small>Total leads</small>
-            <strong>{data.stats.leads}</strong>
-          </div>
-          <div>
-            <small>Users</small>
-            <strong>{data.stats.users}</strong>
-          </div>
-          <div>
-            <small>Coupons</small>
-            <strong>{data.stats.coupons}</strong>
-          </div>
-          <div>
-            <small>Today&apos;s top-up</small>
-            <strong>₹{data.stats.todayTopup.toLocaleString("en-IN")}</strong>
-          </div>
-          <div>
-            <small>Total wallet balance</small>
-            <strong>₹{data.stats.walletBalance.toLocaleString("en-IN")}</strong>
-          </div>
-          <div>
-            <small>Active in 7 days</small>
-            <strong>{data.stats.activeUsers}</strong>
-          </div>
-          <div>
-            <small>Inactive 7 days</small>
-            <strong>{data.stats.inactiveWeek}</strong>
-          </div>
-          <div>
-            <small>Inactive 30 days</small>
-            <strong>{data.stats.inactiveMonth}</strong>
-          </div>
-          <div>
-            <small>+91 verified</small>
-            <strong>{data.stats.phoneVerifiedUsers ?? 0}</strong>
-          </div>
-          <div>
-            <small>Paid users</small>
-            <strong>{data.stats.paidUsers ?? 0}</strong>
-          </div>
-          <div>
-            <small>Ready to nudge (+91, ₹0)</small>
-            <strong>{data.stats.readyToNudgeUsers ?? 0}</strong>
-          </div>
-          <div>
-            <small>Verified → paid conversion</small>
-            <strong>
-              {data.stats.phoneVerifiedUsers
-                ? `${Math.round(((data.stats.paidUsers ?? 0) / Math.max(1, data.stats.phoneVerifiedUsers)) * 100)}%`
-                : "0%"}
-            </strong>
+
+        <div className="admin-sidebar-footer">
+          <div className="admin-sidebar-actions">
+            <ThemeToggleButton className="icon-button" />
+            <button
+              type="button"
+              className="text-button admin-signout-btn"
+              onClick={() => {
+                void fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => undefined);
+                void signOut(auth);
+              }}
+            >
+              <LogOut size={14} aria-hidden="true" />
+              <span>Sign out</span>
+            </button>
           </div>
         </div>
+      </aside>
+
+      <div className="admin-shell-body">
+        <header className="admin-header admin-topbar">
+          <div className="admin-topbar-title">
+            <span className="panel-kicker">Control centre</span>
+            <h1>{activeAdminLabel}</h1>
+            <p>
+              {getTimeGreeting()}, admin. Manage pricing, manual UPI approvals, OTP SMS sender, and your lead library.
+            </p>
+          </div>
+          <div className="admin-header-actions">
+            <span className="admin-status admin-topbar-status">
+              {data.quotaDegraded ? "● Quota fallback mode" : "● System live"}
+            </span>
+            <ThemeToggleButton className="icon-button" />
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                void fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => undefined);
+                void signOut(auth);
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        </header>
+        <div className="admin-content">
+          {message && <div className="admin-message">{message}</div>}
+          {loginError && (
+            <div className="admin-error admin-message">{loginError}</div>
+          )}
+          <div className="admin-stats">
+            <div className="admin-kpi-primary">
+              <span className="kpi-icon-badge is-indigo" aria-hidden="true"><Database size={15} /></span>
+              <small>Total leads</small>
+              <strong>{data.stats.leads.toLocaleString("en-IN")}</strong>
+            </div>
+            <div className="admin-kpi-primary">
+              <span className="kpi-icon-badge is-blue" aria-hidden="true"><Users size={15} /></span>
+              <small>Users</small>
+              <strong>{data.stats.users.toLocaleString("en-IN")}</strong>
+            </div>
+            <div className="admin-kpi-primary">
+              <span className="kpi-icon-badge is-emerald" aria-hidden="true"><IndianRupee size={15} /></span>
+              <small>Today&apos;s top-up</small>
+              <strong>₹{data.stats.todayTopup.toLocaleString("en-IN")}</strong>
+            </div>
+            <div className="admin-kpi-primary">
+              <span className="kpi-icon-badge is-amber" aria-hidden="true"><CreditCard size={15} /></span>
+              <small>Total wallet balance</small>
+              <strong>₹{data.stats.walletBalance.toLocaleString("en-IN")}</strong>
+            </div>
+            <div>
+              <small>Coupons</small>
+              <strong>{data.stats.coupons}</strong>
+            </div>
+            <div>
+              <small>Active in 7 days</small>
+              <strong>{data.stats.activeUsers}</strong>
+            </div>
+            <div>
+              <small>Inactive 7 days</small>
+              <strong>{data.stats.inactiveWeek}</strong>
+            </div>
+            <div>
+              <small>Inactive 30 days</small>
+              <strong>{data.stats.inactiveMonth}</strong>
+            </div>
+            <div>
+              <small>+91 verified</small>
+              <strong>{data.stats.phoneVerifiedUsers ?? 0}</strong>
+            </div>
+            <div>
+              <small>Paid users</small>
+              <strong>{data.stats.paidUsers ?? 0}</strong>
+            </div>
+            <div>
+              <small>Ready to nudge (+91, ₹0)</small>
+              <strong>{data.stats.readyToNudgeUsers ?? 0}</strong>
+            </div>
+            <div>
+              <small><TrendingUp size={12} style={{ verticalAlign: "-1px" }} /> Verified → paid</small>
+              <strong>
+                {data.stats.phoneVerifiedUsers
+                  ? `${Math.round(((data.stats.paidUsers ?? 0) / Math.max(1, data.stats.phoneVerifiedUsers)) * 100)}%`
+                  : "0%"}
+              </strong>
+            </div>
+          </div>
         {activeSection === "push" && (
           <section
             className={
@@ -3485,6 +3572,7 @@ export default function AdminPage() {
             </button>
           </form>
         </section>
+      </div>
       </div>
       {manualUpiApproveTarget && (
         <div className="admin-upi-modal-backdrop" onClick={() => setManualUpiApproveTarget(null)}>

@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AnimatePresence } from "framer-motion";
 import { Mail, MessageCircle, MessageSquare, Phone, Send, X } from "lucide-react";
+import { ButtonToProgress } from "../ButtonToProgress";
+import { StackRecedeBackdrop } from "../MotionFeel";
+import { RubberBandSheet } from "../RubberBandSheet";
 import { CALL_OUTCOMES, buildTelHref, type CallOutcomeId } from "../../lib/lead-crm";
 
 type InboxLead = {
@@ -82,12 +86,11 @@ export function LeadInboxModal({ lead, getToken, onClose, onUpdated, onNotify }:
     void loadThread();
   }, [loadThread]);
 
-  if (!lead) return null;
-  const telHref = buildTelHref(lead.phone);
+  const telHref = buildTelHref(lead?.phone);
 
-  const sendReply = async () => {
+  const sendReply = async (): Promise<boolean> => {
     const clean = replyText.trim();
-    if (!clean || sending) return;
+    if (!lead || !clean || sending) return false;
     setSending(true);
     setError("");
     try {
@@ -118,15 +121,17 @@ export function LeadInboxModal({ lead, getToken, onClose, onUpdated, onNotify }:
       setReplyText("");
       onNotify(`Reply ${channel === "email" ? "sent" : "queued"} to ${lead.name}.`);
       await loadThread();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Reply could not be sent.");
+      throw err;
     } finally {
       setSending(false);
     }
   };
 
   const handleLogCall = async (outcome: CallOutcomeId) => {
-    if (loggingCall) return;
+    if (!lead || loggingCall) return;
     setLoggingCall(outcome);
     setError("");
     try {
@@ -163,14 +168,26 @@ export function LeadInboxModal({ lead, getToken, onClose, onUpdated, onNotify }:
   };
 
   return (
-    <div className="modal-backdrop" onClick={() => !sending && onClose()}>
-      <div
-        className="whatsapp-modal queue-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Inbox and Call Log for ${lead.name}`}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {lead && (
+        <StackRecedeBackdrop
+          key="inbox-modal-backdrop"
+          open={Boolean(lead)}
+          busy={sending}
+          onClose={onClose}
+          sheetKey="lead-inbox"
+        >
+          <RubberBandSheet
+            open={Boolean(lead)}
+            onClose={onClose}
+            closeDisabled={sending}
+            sheetKey="lead-inbox-sheet"
+            className="whatsapp-modal queue-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Inbox and Call Log for ${lead.name}`}
+            onClick={(e) => e.stopPropagation()}
+          >
         <button type="button" className="close-button" onClick={onClose} aria-label="Close inbox">
           <X size={16} />
         </button>
@@ -253,9 +270,19 @@ export function LeadInboxModal({ lead, getToken, onClose, onUpdated, onNotify }:
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
             />
-            <button type="button" className="primary-button macos-control" disabled={sending || !replyText.trim()} onClick={() => void sendReply()}>
-              <Send size={14} /> {sending ? "Sending…" : "Reply"}
-            </button>
+            <ButtonToProgress
+              type="button"
+              className="primary-button macos-control"
+              disabled={sending || !replyText.trim()}
+              idleLabel={
+                <>
+                  <Send size={14} /> Reply
+                </>
+              }
+              loadingLabel="Sending…"
+              successLabel="Sent"
+              onAction={() => sendReply()}
+            />
           </div>
         </div>
 
@@ -281,7 +308,9 @@ export function LeadInboxModal({ lead, getToken, onClose, onUpdated, onNotify }:
             ))}
           </div>
         </div>
-      </div>
-    </div>
+          </RubberBandSheet>
+        </StackRecedeBackdrop>
+      )}
+    </AnimatePresence>
   );
 }

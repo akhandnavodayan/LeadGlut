@@ -18,6 +18,7 @@ const VALID_TABS = new Set([
 const VALID_SAVED_FILTERS = new Set([
   "all",
   "ready",
+  "starred",
   "whatsapp_sent",
   "ig_active",
   "replied",

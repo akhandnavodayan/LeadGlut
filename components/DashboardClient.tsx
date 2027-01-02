@@ -3,23 +3,32 @@
 import dynamic from "next/dynamic";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Script from "next/script";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
+  ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   Calendar,
   Check,
   Copy,
+  Crown,
   Download,
   FileText,
   Globe,
   Mail,
   MessageCircle,
   MessageSquare,
+  MoreHorizontal,
   Phone,
+  Search as SearchIcon,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
   Trash2,
+  TrendingUp,
+  Users,
+  Wallet as WalletIcon,
   X,
 } from "lucide-react";
 import { selectPriorityWhatsAppLeads } from "../lib/lead-priority";
@@ -99,9 +108,29 @@ import { SavedLeadsPage } from "../components/pages/SavedLeadsPage";
 import { WalletPage } from "../components/pages/WalletPage";
 import { SettingsPage } from "../components/pages/SettingsPage";
 import { ActionFeedback } from "../components/ActionFeedback";
+import { ButtonToProgress } from "../components/ButtonToProgress";
+import { ExpandableSearchDock } from "../components/ExpandableSearchDock";
+import { GlassSurface } from "../components/GlassSurface";
+import { HoldToConfirmButton } from "../components/HoldToConfirmButton";
+import { LiquidGlassPillBar } from "../components/LiquidGlassPillBar";
+import { LiquidHeartButton } from "../components/LiquidHeartButton";
+import { StackRecedeStage, useDelayedSkeleton } from "../components/MotionFeel";
+import { OriginMenuPopover } from "../components/OriginMenuPopover";
+import { ProgressiveBlurBackdrop } from "../components/ProgressiveBlurBackdrop";
+import { RollingNumber } from "../components/RollingNumber";
+import {
+  FEEL_EASE_CROSSFADE,
+  FEEL_SPRING_SMALL,
+  SAVED_FILTER_ORDER,
+  SKELETON_CROSSFADE_S,
+  SKELETON_HANDOFF_DELAY_MS,
+  WORKSPACE_SECTION_ORDER,
+  computeDirectionalSlide,
+  resolveCardStaggerDelay,
+} from "../lib/motion-feel";
 import { PasswordInput } from "../components/PasswordInput";
 import { ThemeModeSelector, ThemeToggleButton } from "../components/ThemeToggle";
-import { pushAppToast } from "../components/ToastViewport";
+import { getLastErrorToastAt, pushAppToast } from "../components/ToastViewport";
 import { InlineRetryAlert } from "../components/InlineRetryAlert";
 import { SectionErrorBoundary } from "../components/SectionErrorBoundary";
 import { useDialogEscapeAndFocus } from "../components/useDialogEscapeAndFocus";
@@ -313,6 +342,7 @@ type Lead = {
   lastReplyText?: string | null;
   lastReplyAt?: string | null;
   unreadReply?: boolean;
+  isFavorite?: boolean;
   dndBlocked?: boolean;
   dndReason?: string | null;
   lastAuditToken?: string | null;
@@ -862,10 +892,12 @@ export default function DashboardClient({
   });
   const [followingLeadId, setFollowingLeadId] = useState<string | null>(null);
   const [openLeadMenuId, setOpenLeadMenuId] = useState<string | null>(null);
+  const [openLeadMenuAnchor, setOpenLeadMenuAnchor] = useState<HTMLElement | null>(null);
+  const [dockQuickQuery, setDockQuickQuery] = useState("");
   const [savedLeadSearch, setSavedLeadSearch] = useState("");
   const [debouncedSavedSearch, setDebouncedSavedSearch] = useState("");
   const [savedLeadFilter, setSavedLeadFilter] = useState<
-    "all" | "ready" | "whatsapp_sent" | "ig_active" | "replied" | "followup" | "no_website"
+    "all" | "ready" | "starred" | "whatsapp_sent" | "ig_active" | "replied" | "followup" | "no_website"
   >("all");
   const [savedLeadCategory, setSavedLeadCategory] = useState("all");
   const [savedLeadStageFilter, setSavedLeadStageFilter] = useState("all");
@@ -989,9 +1021,20 @@ export default function DashboardClient({
     category?: string;
     city?: string;
   }>({});
+  const prefersReducedMotion = useReducedMotion();
+  const [sectionDirection, setSectionDirection] = useState<1 | -1>(1);
+  const [savedFilterDirection, setSavedFilterDirection] = useState<1 | -1>(1);
+  const [favoriteSyncingIds, setFavoriteSyncingIds] = useState<string[]>([]);
+  const favoriteSeqRef = useRef<Record<string, number>>({});
+  const showWorkspaceSkeleton = useDelayedSkeleton(!workspaceResolved, SKELETON_HANDOFF_DELAY_MS);
+  const showSavedLeadsSkeleton = useDelayedSkeleton(
+    Boolean(workspaceResolved && !walletReady && savedLeads.length === 0),
+    SKELETON_HANDOFF_DELAY_MS,
+  );
   const [actionFeedback, setActionFeedback] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const actionBusy = Boolean(paymentLoading || couponLoading || discoveryStarting || contactingLeadIds.length > 0 || unlockingLeadId || whatsappConnecting || whatsappDisconnecting || emailingLeadIds.length > 0 || sendingSmsLeadIds.length > 0 || batchSendingChannel || deletingLeads || crmSaving || teamLoading || savingTemplate || savingAutomation || queueActing || billingSaving || referralApplying || followingLeadId || integrationSaving);
+  const actionBusy = Boolean(paymentLoading || couponLoading || discoveryStarting || contactingLeadIds.length > 0 || unlockingLeadId || whatsappConnecting || whatsappDisconnecting || emailingLeadIds.length > 0 || sendingSmsLeadIds.length > 0 || batchSendingChannel || teamLoading || savingAutomation || queueActing || billingSaving || referralApplying || followingLeadId || integrationSaving);
   const previousActionBusy = useRef(false);
+  const actionBusyStartedAtRef = useRef(0);
   useEffect(() => {
     setSelectedSavedLeadIds((current) => {
       if (!current.length) return current;
@@ -1001,10 +1044,14 @@ export default function DashboardClient({
     });
   }, [savedLeads]);
   useEffect(() => {
-    if (actionBusy && !previousActionBusy.current) setActionFeedback("loading");
+    if (actionBusy && !previousActionBusy.current) {
+      actionBusyStartedAtRef.current = Date.now();
+      setActionFeedback("loading");
+    }
     if (!actionBusy && previousActionBusy.current) {
-      setActionFeedback("success");
-      window.setTimeout(() => setActionFeedback("idle"), 1200);
+      const hadError = getLastErrorToastAt() >= actionBusyStartedAtRef.current;
+      setActionFeedback(hadError ? "error" : "success");
+      window.setTimeout(() => setActionFeedback("idle"), hadError ? 1700 : 1200);
     }
     previousActionBusy.current = actionBusy;
   }, [actionBusy]);
@@ -2447,6 +2494,9 @@ export default function DashboardClient({
     if (typeof window !== "undefined") {
       saveScrollPosition(`section:${activeNav}`, window.scrollY);
     }
+    setSectionDirection(
+      computeDirectionalSlide(WORKSPACE_SECTION_ORDER, activeNav, section),
+    );
     setActiveNav(section);
     window.localStorage.setItem("leadglut-active-nav", section);
     if (typeof window !== "undefined") {
@@ -3437,7 +3487,7 @@ export default function DashboardClient({
     }
   };
 
-  const saveDefaultChannelPitch = (channel: "whatsapp" | "sms" | "email") => {
+  const saveDefaultChannelPitch = async (channel: "whatsapp" | "sms" | "email"): Promise<boolean> => {
     if (channel === "whatsapp") {
       const template = removeLegacyAttribution(whatsappTemplate);
       setWhatsappTemplate(template);
@@ -3473,6 +3523,7 @@ export default function DashboardClient({
     }
     clearLocalDraft("dashboard", auth.currentUser?.uid);
     setHasUnsavedComposerDraft(false);
+    return true;
   };
 
   const renderEmailForLead = (lead: Lead) => {
@@ -4865,9 +4916,9 @@ export default function DashboardClient({
     logCall?: boolean;
     markReplyRead?: boolean;
     expectedVersion?: number;
-  }) => {
+  }): Promise<boolean> => {
     const user = auth.currentUser;
-    if (!user || crmSaving) return;
+    if (!user || crmSaving) return false;
     const previousSavedLeads = savedLeads;
     const previousModalLead = crmModalLead;
     // Optimistic UI update (non-payment CRM edit), automatically rolled back if server refuses.
@@ -4895,7 +4946,7 @@ export default function DashboardClient({
       setOfflinePendingCount(nextQ.length);
       closeCrmModal(true);
       showToast("Saved offline — will sync automatically when reconnected.", { type: "info" });
-      return;
+      return true;
     }
 
     setCrmSaving(true);
@@ -4926,7 +4977,7 @@ export default function DashboardClient({
           error: parsed.data.error || "Another teammate saved newer changes.",
           currentRecord: parsed.data.conflict,
         });
-        return;
+        return false;
       }
       if (!parsed.ok) {
         throw new Error(parsed.data.error || "Lead CRM details could not be updated.");
@@ -4946,6 +4997,7 @@ export default function DashboardClient({
       closeCrmModal(true);
       showToast("Lead CRM details saved.", { type: "success" });
       scheduleIdleTask(() => void refreshAnalyticsAndAlerts(token));
+      return true;
     } catch (error) {
       if (isBrowserOffline()) {
         const nextQ = enqueueOfflineMutation(user.uid, {
@@ -4955,13 +5007,14 @@ export default function DashboardClient({
         setOfflinePendingCount(nextQ.length);
         closeCrmModal(true);
         showToast("Connection lost — saved locally and queued for reconnect sync.", { type: "info" });
-        return;
+        return true;
       }
       setSavedLeads(previousSavedLeads);
       setCrmModalLead(previousModalLead);
       const message = sanitizeUiError(error, "Lead CRM details could not be saved.");
       setPaymentError(message);
       showToast(`${message} Changes reverted.`, { type: "error" });
+      return false;
     } finally {
       setCrmSaving(false);
     }
@@ -7115,6 +7168,9 @@ export default function DashboardClient({
     if (savedLeadFilter === "ready") {
       return !isLeadConnected(lead) || (Boolean(lead.instagram) && !isLeadFollowed(lead));
     }
+    if (savedLeadFilter === "starred") {
+      return Boolean(lead.isFavorite);
+    }
     if (savedLeadFilter === "replied") {
       return Boolean(lead.whatsappReplied || lead.crmStage === "replied");
     }
@@ -7141,7 +7197,60 @@ export default function DashboardClient({
   const allowedNavTabs = getAllowedTabsForWorkspace(workspaceContext);
   const allowedSettingsTabs = getAllowedSettingsTabsForWorkspace(workspaceContext);
   const isTelecallerSeat = workspaceCaps.isTelecaller;
+  const starredLeadCount = savedLeads.filter((lead) => Boolean(lead.isFavorite)).length;
   const repliedLeadCount = savedLeads.filter((lead) => Boolean(lead.whatsappReplied || lead.crmStage === "replied")).length;
+
+  const toggleLeadFavorite = async (lead: Lead) => {
+    const user = auth.currentUser;
+    if (!user || !lead?.id) return;
+    const nextFavorite = !Boolean(lead.isFavorite);
+    const nextSeq = (favoriteSeqRef.current[lead.id] || 0) + 1;
+    favoriteSeqRef.current[lead.id] = nextSeq;
+
+    // Optimistic UI update immediately under finger; silently persists in background.
+    setSavedLeads((current) =>
+      current.map((item) =>
+        item?.id === lead.id ? { ...item, isFavorite: nextFavorite } : item,
+      ),
+    );
+    setFavoriteSyncingIds((current) =>
+      current.includes(lead.id) ? current : [...current, lead.id],
+    );
+
+    try {
+      const token = await user.getIdToken();
+      const response = await fetchWithTimeout(
+        "/api/leads",
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ leadId: lead.id, isFavorite: nextFavorite }),
+        },
+        10_000,
+      );
+      const parsed = await readApiJson<{ isFavorite?: boolean; error?: string }>(response);
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || "Could not update favorite status.");
+      }
+      markLocalWrite(user.uid, "leads");
+    } catch {
+      if (favoriteSeqRef.current[lead.id] === nextSeq) {
+        setSavedLeads((current) =>
+          current.map((item) =>
+            item?.id === lead.id ? { ...item, isFavorite: !nextFavorite } : item,
+          ),
+        );
+        showToast("Could not update favorite flag. Reverted.", { type: "error" });
+      }
+    } finally {
+      if (favoriteSeqRef.current[lead.id] === nextSeq) {
+        setFavoriteSyncingIds((current) => current.filter((id) => id !== lead.id));
+      }
+    }
+  };
   const followupDueCount = savedLeads.filter((lead) => {
     const due = isFollowUpDue(lead.followUpAt);
     return due === "overdue" || due === "today" || lead.crmStage === "followup";
@@ -7278,6 +7387,23 @@ export default function DashboardClient({
     });
   };
 
+  const hasActiveSheetOverlay = Boolean(
+    crmModalLead ||
+      auditQuoteLead ||
+      inboxModalLead ||
+      queueModalOpen ||
+      autoLeadModalOpen ||
+      popup ||
+      whatsappLead ||
+      whatsappConnectOpen ||
+      googleMessagesConnectOpen ||
+      instagramConnectOpen ||
+      (phonePopupOpen && !phoneVerified) ||
+      signOutConfirmOpen ||
+      commandPaletteOpen ||
+      (workspaceResolved && pendingInvites.length > 0),
+  );
+
   const workspaceTitle = businessName || userName || "Personal workspace";
   const workspaceInitials =
     workspaceTitle
@@ -7296,6 +7422,7 @@ export default function DashboardClient({
           strategy="afterInteractive"
         />
       )}
+      <StackRecedeStage active={hasActiveSheetOverlay}>
       <main id="main-content" tabIndex={-1} className="dashboard-page macos-window">
         <aside className="sidebar macos-sidebar">
           <Logo />
@@ -7367,10 +7494,18 @@ export default function DashboardClient({
                       key={label}
                       onClick={() => changeSection(label)}
                     >
+                      {activeNav === label && (
+                        <motion.span
+                          layoutId="workspace-sidebar-pill"
+                          className="lg-sidebar-active-pill"
+                          transition={prefersReducedMotion ? { duration: 0.12 } : FEEL_SPRING_SMALL}
+                          aria-hidden="true"
+                        />
+                      )}
                       <span className="nav-icon">
                         <Icon size={15} />
                       </span>
-                      {label}
+                      <span className="nav-item-label">{label}</span>
                     </button>
                   ))
               )}
@@ -7385,11 +7520,53 @@ export default function DashboardClient({
                   }
                   onClick={() => changeSection("Settings")}
                 >
+                  {activeNav === "Settings" && (
+                    <motion.span
+                      layoutId="workspace-sidebar-pill"
+                      className="lg-sidebar-active-pill"
+                      transition={prefersReducedMotion ? { duration: 0.12 } : FEEL_SPRING_SMALL}
+                      aria-hidden="true"
+                    />
+                  )}
                   <span className="nav-icon">
                     <SettingsGlyph size={15} />
                   </span>
-                  Settings
+                  <span className="nav-item-label">Settings</span>
                 </button>
+              )}
+              {workspaceResolved && !isTelecallerSeat && (
+                <div className="sidebar-upgrade-card">
+                  <div className="sidebar-upgrade-top">
+                    <span className="sidebar-upgrade-icon" aria-hidden="true">
+                      <Crown size={15} />
+                    </span>
+                    <strong className="sidebar-upgrade-title">
+                      {activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
+                        ? activeWorkspacePlan.planId === "starter"
+                          ? "Starter Growth"
+                          : activeWorkspacePlan.planId === "agency"
+                            ? "Agency Pro"
+                            : activeWorkspacePlan.planId === "scale"
+                              ? "Scale Agency"
+                              : "Active Plan"
+                        : "Upgrade plan"}
+                    </strong>
+                  </div>
+                  <p className="sidebar-upgrade-copy">
+                    {activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
+                      ? `₹${Math.round(balance).toLocaleString("en-IN")} wallet balance ready for outreach.`
+                      : "Unlock auto-leads, team seats & Growth plans."}
+                  </p>
+                  <button
+                    type="button"
+                    className="primary-button sidebar-upgrade-cta macos-control"
+                    onClick={() => changeSection("Wallet")}
+                  >
+                    {activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
+                      ? "Add balance"
+                      : "Upgrade now"}
+                  </button>
+                </div>
               )}
               <button className="user-row sidebar-user-card" onClick={requestSignOut}>
                 <span className="avatar dark">
@@ -7416,179 +7593,296 @@ export default function DashboardClient({
                     Sign out
                   </button>
                 </div>
-                <div className="mobile-nav-scroll">
-                  {navItems
-                    .filter(({ label }) => allowedNavTabs.includes(label))
-                    .map(({ label, icon: Icon }) => (
-                      <button
-                        type="button"
-                        key={`mob-${label}`}
-                        className={`mobile-nav-pill${activeNav === label ? " active" : ""}`}
-                        onClick={() => changeSection(label)}
-                      >
-                        <Icon size={14} />
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  <button
-                    type="button"
-                    className={`mobile-nav-pill${activeNav === "Settings" ? " active" : ""}`}
-                    onClick={() => changeSection("Settings")}
-                  >
-                    <SettingsGlyph size={14} />
-                    <span>Settings</span>
-                  </button>
-                </div>
+                <ExpandableSearchDock
+                  className="is-mobile-dock"
+                  query={dockQuickQuery}
+                  onOpenStateChange={(open) => {
+                    if (open) {
+                      setOpenLeadMenuId(null);
+                      setOpenLeadMenuAnchor(null);
+                    }
+                  }}
+                  onQueryChange={(nextVal) => {
+                    setDockQuickQuery(nextVal);
+                    if (activeNav === "Saved leads") {
+                      setSavedLeadSearch(nextVal);
+                      setSavedPage(1);
+                    }
+                  }}
+                  placeholder="Jump tab or filter saved leads…"
+                  searchAriaLabel="Expand search across tabs and leads"
+                  collapsedTabsAriaLabel="Restore navigation tabs"
+                  quickItems={[
+                    ...navItems
+                      .filter(({ label }) => allowedNavTabs.includes(label))
+                      .map(({ label }) => ({
+                        id: `mob-q-${label}`,
+                        label: `Go to ${label}`,
+                        hint: "Tab",
+                        onSelect: () => changeSection(label),
+                      })),
+                    {
+                      id: "mob-q-Settings",
+                      label: "Go to Settings",
+                      hint: "Tab",
+                      onSelect: () => changeSection("Settings"),
+                    },
+                    ...(dockQuickQuery.trim()
+                      ? [
+                          {
+                            id: "mob-q-saved-filter",
+                            label: `Filter Saved leads: "${dockQuickQuery.trim()}"`,
+                            hint: "Saved leads",
+                            onSelect: () => {
+                              setSavedLeadSearch(dockQuickQuery.trim());
+                              setSavedPage(1);
+                              changeSection("Saved leads");
+                            },
+                          },
+                        ]
+                      : []),
+                  ]}
+                >
+                  <LiquidGlassPillBar
+                    role="navigation"
+                    ariaLabel="Workspace sections"
+                    className="mobile-nav-scroll"
+                    buttonClassName="mobile-nav-pill"
+                    activeButtonClassName="active"
+                    activeId={activeNav}
+                    onSelect={(sectionId) => changeSection(sectionId)}
+                    items={[
+                      ...navItems
+                        .filter(({ label }) => allowedNavTabs.includes(label))
+                        .map(({ label, icon: Icon }) => ({
+                          id: label,
+                          label,
+                          icon: <Icon size={14} />,
+                        })),
+                      {
+                        id: "Settings",
+                        label: "Settings",
+                        icon: <SettingsGlyph size={14} />,
+                      },
+                    ]}
+                  />
+                </ExpandableSearchDock>
               </nav>
             )}
-            <header className="dashboard-header macos-header">
-              <div className="dashboard-header-intro">
-                <p className="eyebrow">
-                  {new Date().toLocaleDateString("en-IN", {
-                    weekday: "short",
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                  })}
-                </p>
-                <h1>
-                  {!workspaceResolved ? (
-                    <span
-                      className="skeleton-block skeleton-kpi-value"
-                      style={{ width: 220, height: 28, display: "inline-block" }}
-                    />
-                  ) : (
-                    <>
-                      {activeNav === "Overview" ? getTimeGreeting() : activeNav},{" "}
-                      {userName}
-                    </>
-                  )}
-                </h1>
-              </div>
-              <div className="header-actions">
-                <button
-                  className={
-                    whatsappConnected
-                      ? "whatsapp-connected macos-control"
-                      : "whatsapp-connect macos-control"
-                  }
-                  disabled={
-                    whatsappConnected ||
-                    whatsappConnecting ||
-                    !whatsappStatusReady ||
-                    whatsappState === "starting" ||
-                    whatsappState === "queued" ||
-                    whatsappState === "reconnecting" ||
-                    whatsappState === "authenticated"
-                  }
-                  onClick={connectWhatsApp}
-                >
-                  {whatsappConnected && (
-                    <span className="whatsapp-status-dot" aria-hidden="true" />
-                  )}
-                  <WhatsAppGlyph size={16} />
-                  <span>
-                    {whatsappConnected
-                      ? "WhatsApp connected"
-                      : whatsappConnecting
-                        ? "Connecting…"
-                        : whatsappState === "queued"
-                          ? "WhatsApp queued…"
-                          : whatsappState === "reconnecting"
-                            ? "WhatsApp reconnecting…"
-                            : !whatsappStatusReady ||
-                                whatsappState === "starting" ||
-                                whatsappState === "authenticated"
-                              ? "WhatsApp loading…"
-                              : "Connect WhatsApp"}
-                  </span>
-                </button>
-                <button
-                  className={
-                    instagramIntegration.connected
-                      ? "instagram-connect instagram-connected macos-control"
-                      : "instagram-connect macos-control"
-                  }
-                  onClick={connectInstagram}
-                  aria-label="Connect Instagram"
-                >
-                  <InstagramGlyph size={16} />
-                  <span>
-                    {instagramIntegration.connected
-                      ? instagramIntegration.displayHandle
-                      : "Connect Instagram"}
-                  </span>
-                  <span className="instagram-button-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="macos-control queue-pill-btn header-util-btn"
-                  aria-label="Open Outreach Queue Monitor"
-                  title="Monitor & pause queued WhatsApp / SMS / Instagram tasks"
-                  onClick={() => {
-                    setQueueModalOpen(true);
-                    void refreshQueueSummary();
-                  }}
-                >
-                  <Activity size={14} />
-                  <span>
-                    {queueSummary?.paused
-                      ? "Queue Paused"
-                      : queueSummary?.totalQueued
-                        ? `Queue (${queueSummary.totalQueued})`
-                        : "Queue"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="macos-control queue-pill-btn header-util-btn header-search-cmd-btn has-tooltip"
-                  aria-label="Open command menu (Cmd+K or Ctrl+K)"
-                  data-tooltip="Quick actions (⌘K / Ctrl+K)"
-                  onClick={() => setCommandPaletteOpen(true)}
-                >
-                  <span>Search ⌘K</span>
-                </button>
-                <ThemeToggleButton className="icon-button macos-control header-util-btn has-tooltip" />
-                <button
-                  className="icon-button macos-control header-util-btn has-tooltip"
-                  aria-label="Contact and support"
-                  data-tooltip="Support"
-                  title="Contact and support"
-                  onClick={openHelp}
-                >
-                  <ContactGlyph size={15} />
-                </button>
-                <button
-                  className="icon-button macos-control header-util-btn has-tooltip"
-                  aria-label="Enable notifications"
-                  data-tooltip="Notifications"
-                  title="Enable notifications"
-                  onClick={enablePushNotifications}
-                >
-                  <NotificationGlyph size={15} />
-                </button>
-                <button
-                  className="icon-button macos-control header-util-btn has-tooltip"
-                  aria-label="Search leads"
-                  data-tooltip="Find leads"
-                  title="Search leads"
-                  onClick={focusLeadSearch}
-                >
-                  <SearchGlyph size={15} />
-                </button>
-                <button
-                  className="avatar macos-control profile-avatar-button header-util-btn has-tooltip"
-                  aria-label="Open profile settings"
-                  data-tooltip="Profile & security"
-                  title="Open profile settings"
-                  onClick={openProfile}
-                >
-                  {renderProfileAvatar(18)}
-                </button>
-              </div>
-            </header>
+            <div className="lg-header-progressive-shell">
+              <ProgressiveBlurBackdrop direction="top" maxBlurPx={20} layers={5} />
+              <GlassSurface
+                as="header"
+                blur={10}
+                tint={0.62}
+                edge={0.9}
+                bend={12}
+                borderRadius={18}
+                specularTracking
+                className="dashboard-header macos-header lg-header-glass"
+              >
+                <div className="dashboard-header-intro">
+                  <h1>
+                    {!workspaceResolved ? (
+                      <span
+                        className="skeleton-block skeleton-kpi-value"
+                        style={{ width: 220, height: 28, display: "inline-block" }}
+                      />
+                    ) : (
+                      activeNav
+                    )}
+                  </h1>
+                  <p className="eyebrow dashboard-header-subtitle">
+                    {workspaceResolved
+                      ? activeNav === "Overview"
+                        ? `${getTimeGreeting()}, ${userName} · ${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
+                        : `${userName} · ${
+                            activeWorkspacePlan?.planId === "starter"
+                              ? "Starter Growth"
+                              : activeWorkspacePlan?.planId === "agency"
+                                ? "Agency Pro"
+                                : activeWorkspacePlan?.planId === "scale"
+                                  ? "Scale Agency"
+                                  : "Pay-As-You-Go"
+                          }`
+                      : "Loading workspace…"}
+                  </p>
+                </div>
+                <div className="header-actions">
+                  <ExpandableSearchDock
+                    className="is-desktop-header"
+                    query={dockQuickQuery}
+                    onOpenStateChange={(open) => {
+                      if (open) {
+                        setOpenLeadMenuId(null);
+                        setOpenLeadMenuAnchor(null);
+                      }
+                    }}
+                    onQueryChange={(nextVal) => {
+                      setDockQuickQuery(nextVal);
+                      if (activeNav === "Saved leads") {
+                        setSavedLeadSearch(nextVal);
+                        setSavedPage(1);
+                      }
+                    }}
+                    placeholder="Jump tab, search leads, or filter…"
+                    searchAriaLabel="Search leads and quick actions"
+                    collapsedTabsAriaLabel="Show header tools"
+                    quickItems={[
+                      ...navItems
+                        .filter(({ label }) => allowedNavTabs.includes(label))
+                        .map(({ label }) => ({
+                          id: `desk-q-${label}`,
+                          label: `Go to ${label}`,
+                          hint: "Tab",
+                          onSelect: () => changeSection(label),
+                        })),
+                      {
+                        id: "desk-q-palette",
+                        label: "Open Command Menu",
+                        hint: "⌘K",
+                        onSelect: () => setCommandPaletteOpen(true),
+                      },
+                      {
+                        id: "desk-q-lead-search",
+                        label: "Jump to Find leads input",
+                        hint: "Leads",
+                        onSelect: focusLeadSearch,
+                      },
+                      ...(dockQuickQuery.trim()
+                        ? [
+                            {
+                              id: "desk-q-filter-saved",
+                              label: `Filter Saved leads for "${dockQuickQuery.trim()}"`,
+                              hint: "CRM",
+                              onSelect: () => {
+                                setSavedLeadSearch(dockQuickQuery.trim());
+                                setSavedPage(1);
+                                changeSection("Saved leads");
+                              },
+                            },
+                          ]
+                        : []),
+                    ]}
+                  >
+                    <button
+                      className={
+                        whatsappConnected
+                          ? "whatsapp-connected macos-control"
+                          : "whatsapp-connect macos-control"
+                      }
+                      disabled={
+                        whatsappConnected ||
+                        whatsappConnecting ||
+                        !whatsappStatusReady ||
+                        whatsappState === "starting" ||
+                        whatsappState === "queued" ||
+                        whatsappState === "reconnecting" ||
+                        whatsappState === "authenticated"
+                      }
+                      onClick={connectWhatsApp}
+                    >
+                      {whatsappConnected && (
+                        <span className="whatsapp-status-dot" aria-hidden="true" />
+                      )}
+                      <WhatsAppGlyph size={16} />
+                      <span>
+                        {whatsappConnected
+                          ? "WhatsApp connected"
+                          : whatsappConnecting
+                            ? "Connecting…"
+                            : whatsappState === "queued"
+                              ? "WhatsApp queued…"
+                              : whatsappState === "reconnecting"
+                                ? "WhatsApp reconnecting…"
+                                : !whatsappStatusReady ||
+                                    whatsappState === "starting" ||
+                                    whatsappState === "authenticated"
+                                  ? "WhatsApp loading…"
+                                  : "Connect WhatsApp"}
+                      </span>
+                    </button>
+                    <button
+                      className={
+                        instagramIntegration.connected
+                          ? "instagram-connect instagram-connected macos-control"
+                          : "instagram-connect macos-control"
+                      }
+                      onClick={connectInstagram}
+                      aria-label="Connect Instagram"
+                    >
+                      <InstagramGlyph size={16} />
+                      <span>
+                        {instagramIntegration.connected
+                          ? instagramIntegration.displayHandle
+                          : "Connect Instagram"}
+                      </span>
+                      <span className="instagram-button-arrow" aria-hidden="true">
+                        →
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="macos-control queue-pill-btn header-util-btn"
+                      aria-label="Open Outreach Queue Monitor"
+                      title="Monitor & pause queued WhatsApp / SMS / Instagram tasks"
+                      onClick={() => {
+                        setQueueModalOpen(true);
+                        void refreshQueueSummary();
+                      }}
+                    >
+                      <Activity size={14} />
+                      <span>
+                        {queueSummary?.paused
+                          ? "Queue Paused"
+                          : queueSummary?.totalQueued
+                            ? `Queue (${queueSummary.totalQueued})`
+                            : "Queue"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="macos-control queue-pill-btn header-util-btn header-search-cmd-btn has-tooltip"
+                      aria-label="Open command menu (Cmd+K or Ctrl+K)"
+                      data-tooltip="Quick actions (⌘K / Ctrl+K)"
+                      onClick={() => setCommandPaletteOpen(true)}
+                    >
+                      <SearchIcon size={14} aria-hidden="true" />
+                      <span>Search…</span>
+                      <kbd className="header-search-kbd">⌘K</kbd>
+                    </button>
+                    <ThemeToggleButton className="icon-button macos-control header-util-btn has-tooltip" />
+                    <button
+                      className="icon-button macos-control header-util-btn has-tooltip"
+                      aria-label="Contact and support"
+                      data-tooltip="Support"
+                      title="Contact and support"
+                      onClick={openHelp}
+                    >
+                      <ContactGlyph size={15} />
+                    </button>
+                    <button
+                      className="icon-button macos-control header-util-btn has-tooltip"
+                      aria-label="Enable notifications"
+                      data-tooltip="Notifications"
+                      title="Enable notifications"
+                      onClick={enablePushNotifications}
+                    >
+                      <NotificationGlyph size={15} />
+                    </button>
+                  </ExpandableSearchDock>
+                  <button
+                    className="avatar macos-control profile-avatar-button header-util-btn has-tooltip"
+                    aria-label="Open profile settings"
+                    data-tooltip="Profile & security"
+                    title="Open profile settings"
+                    onClick={openProfile}
+                  >
+                    {renderProfileAvatar(18)}
+                  </button>
+                </div>
+              </GlassSurface>
+            </div>
             {(isOffline || offlinePendingCount > 0) && (
               <div className="offline-sync-banner" role="status" aria-live="polite">
                 <strong>
@@ -7603,35 +7897,64 @@ export default function DashboardClient({
             )}
             {!workspaceResolved && (
               <section
-                className="page-panel macos-card workspace-resolving-gate"
+                className={`page-panel macos-card workspace-resolving-gate${showWorkspaceSkeleton ? " is-visible" : " is-delayed"}`}
                 role="status"
                 aria-live="polite"
                 aria-label="Resolving workspace permissions"
               >
-                <span className="panel-kicker">Workspace access</span>
-                <div className="skeleton-block skeleton-kpi-value" style={{ width: "42%", height: 26, marginTop: 8 }} />
-                <div className="skeleton-block skeleton-meta" style={{ width: "68%", height: 14, marginTop: 12 }} />
-                <div className="stats-grid" style={{ marginTop: 18 }}>
-                  <div className="stat-card macos-card">
-                    <span className="skeleton-block skeleton-meta" style={{ width: "45%", height: 12 }} />
-                    <span className="skeleton-block skeleton-kpi-value" style={{ width: "65%", height: 24, marginTop: 10 }} />
-                  </div>
-                  <div className="stat-card macos-card">
-                    <span className="skeleton-block skeleton-meta" style={{ width: "45%", height: 12 }} />
-                    <span className="skeleton-block skeleton-kpi-value" style={{ width: "65%", height: 24, marginTop: 10 }} />
-                  </div>
-                </div>
+                {showWorkspaceSkeleton && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: SKELETON_CROSSFADE_S, ease: FEEL_EASE_CROSSFADE }}
+                  >
+                    <span className="panel-kicker">Workspace access</span>
+                    <div className="skeleton-block skeleton-kpi-value" style={{ width: "42%", height: 26, marginTop: 8 }} />
+                    <div className="skeleton-block skeleton-meta" style={{ width: "68%", height: 14, marginTop: 12 }} />
+                    <div className="stats-grid" style={{ marginTop: 18 }}>
+                      <div className="stat-card macos-card">
+                        <span className="skeleton-block skeleton-meta" style={{ width: "45%", height: 12 }} />
+                        <span className="skeleton-block skeleton-kpi-value" style={{ width: "65%", height: 24, marginTop: 10 }} />
+                      </div>
+                      <div className="stat-card macos-card">
+                        <span className="skeleton-block skeleton-meta" style={{ width: "45%", height: 12 }} />
+                        <span className="skeleton-block skeleton-kpi-value" style={{ width: "65%", height: 24, marginTop: 10 }} />
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
               </section>
             )}
             {workspaceResolved && (
+              <div className="lg-tabs-viewport">
+                <AnimatePresence mode="popLayout" initial={false} custom={sectionDirection}>
+                  <motion.div
+                    key={activeNav}
+                    custom={sectionDirection}
+                    className="lg-tab-pane"
+                    variants={{
+                      enter: (dir: number) =>
+                        prefersReducedMotion
+                          ? { opacity: 0 }
+                          : { opacity: 0, x: (dir || 1) * 26 },
+                      center: { opacity: 1, x: 0 },
+                      exit: (dir: number) =>
+                        prefersReducedMotion
+                          ? { opacity: 0 }
+                          : { opacity: 0, x: -(dir || 1) * 26 },
+                    }}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0.16, ease: FEEL_EASE_CROSSFADE }
+                        : FEEL_SPRING_SMALL
+                    }
+                  >
+            {activeNav === "Overview" && (
             <OverviewPage>
-              <div
-                className={
-                  activeNav === "Overview"
-                    ? "dashboard-overview"
-                    : "dashboard-overview hidden-panel"
-                }
-              >
+              <div className="dashboard-overview">
                 {!onboardingDismissed && (
                   <section className="onboarding-quickcard" aria-label="Getting started guide">
                     <div className="onboarding-quickcard-head">
@@ -7698,65 +8021,117 @@ export default function DashboardClient({
                     </div>
                   </section>
                 )}
-                <div className="stats-grid">
+                <div className="stats-grid stats-grid-4">
                   {workspaceCaps.canViewWallet && (
-                  <article className="stat-card macos-card">
-                    <span className="stat-label">Wallet balance</span>
+                  <article className="stat-card macos-card kpi-saas-card">
+                    <div className="kpi-card-top">
+                      <span className="kpi-icon-badge is-indigo" aria-hidden="true">
+                        <WalletIcon size={15} />
+                      </span>
+                      <span className="stat-label">Wallet balance</span>
+                    </div>
                     <strong>
                       {walletReady ? (
-                        `₹${balance.toLocaleString("en-IN")}`
+                        <RollingNumber prefix="₹" value={balance} />
                       ) : (
                         <span className="skeleton-block skeleton-kpi-value" aria-label="Loading balance" />
                       )}
                     </strong>
-                    <span className="stat-meta">
+                    <span className="stat-meta kpi-delta-row">
                       {!walletReady ? (
                         <span className="skeleton-block skeleton-meta" />
                       ) : walletHistory.length ? (
-                        `${walletHistory.length} recent transactions`
+                        <>
+                          <span className="kpi-delta-pill is-up">↑ {walletHistory.length} txns</span>
+                          <span>recent ledger</span>
+                        </>
                       ) : (
-                        "No transactions yet"
+                        <span>Ready to top up</span>
                       )}
                     </span>
                   </article>
                   )}
                   {workspaceCaps.canViewDiscoveryPool && (
-                  <article className="stat-card macos-card">
-                    <span className="stat-label">Available leads</span>
+                  <article className="stat-card macos-card kpi-saas-card">
+                    <div className="kpi-card-top">
+                      <span className="kpi-icon-badge is-blue" aria-hidden="true">
+                        <Users size={15} />
+                      </span>
+                      <span className="stat-label">Available pool</span>
+                    </div>
                     <strong>
                       {walletReady || availableLeads.length > 0 ? (
-                        availableLeads.length
+                        <RollingNumber value={availableLeads.length} />
                       ) : (
                         <span className="skeleton-block skeleton-kpi-value" aria-label="Loading available leads" />
                       )}
                     </strong>
-                    <span className="stat-meta">
+                    <span className="stat-meta kpi-delta-row">
                       {!walletReady && availableLeads.length === 0 ? (
                         <span className="skeleton-block skeleton-meta" />
                       ) : availableLeads.length ? (
-                        "Ready to review"
+                        <>
+                          <span className="kpi-delta-pill is-up">Verified</span>
+                          <span>ready to unlock</span>
+                        </>
                       ) : (
-                        "No leads available"
+                        <span>Run Finder for more</span>
                       )}
                     </span>
                   </article>
                   )}
-                  <article className="stat-card macos-card">
-                    <span className="stat-label">Saved leads</span>
+                  <article className="stat-card macos-card kpi-saas-card">
+                    <div className="kpi-card-top">
+                      <span className="kpi-icon-badge is-emerald" aria-hidden="true">
+                        <Sparkles size={15} />
+                      </span>
+                      <span className="stat-label">Saved pipeline</span>
+                    </div>
                     <strong>
                       {walletReady || savedLeads.length > 0 ? (
-                        savedLeads.length
+                        <RollingNumber value={savedLeads.length} />
                       ) : (
                         <span className="skeleton-block skeleton-kpi-value" aria-label="Loading saved leads" />
                       )}
                     </strong>
-                    <span className="stat-meta">
+                    <span className="stat-meta kpi-delta-row">
                       {!walletReady && savedLeads.length === 0 ? (
                         <span className="skeleton-block skeleton-meta" />
-                      ) : savedLeads.length ? (
-                        `${repliedLeadCount} replied · ${followupDueCount} follow-ups`
                       ) : (
-                        "No leads saved yet"
+                        <>
+                          <span className="kpi-delta-pill is-up">↑ {repliedLeadCount} replied</span>
+                          <span>{followupDueCount} due today</span>
+                        </>
+                      )}
+                    </span>
+                  </article>
+                  <article className="stat-card macos-card kpi-saas-card">
+                    <div className="kpi-card-top">
+                      <span className="kpi-icon-badge is-amber" aria-hidden="true">
+                        <TrendingUp size={15} />
+                      </span>
+                      <span className="stat-label">Reply rate</span>
+                    </div>
+                    <strong>
+                      {walletReady || savedLeads.length > 0 ? (
+                        `${savedLeads.length > 0 ? Math.round((repliedLeadCount / savedLeads.length) * 1000) / 10 : 0}%`
+                      ) : (
+                        <span className="skeleton-block skeleton-kpi-value" aria-label="Loading reply rate" />
+                      )}
+                    </strong>
+                    <span className="stat-meta kpi-delta-row">
+                      {!walletReady && savedLeads.length === 0 ? (
+                        <span className="skeleton-block skeleton-meta" />
+                      ) : followupDueCount > 0 ? (
+                        <>
+                          <span className="kpi-delta-pill is-warn">{followupDueCount} due</span>
+                          <span>follow-ups active</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="kpi-delta-pill is-neutral">{overviewAnalytics?.funnel?.wonCount ?? 0} won</span>
+                          <span>in pipeline</span>
+                        </>
                       )}
                     </span>
                   </article>
@@ -7768,6 +8143,9 @@ export default function DashboardClient({
                   <OverviewAnalyticsSection
                     analytics={overviewAnalytics}
                     alerts={workspaceAlerts}
+                    savedLeads={savedLeads}
+                    walletHistory={walletHistory}
+                    onOpenSavedLeads={() => changeSection("Saved leads")}
                     readAlertIds={readAlertIds}
                     onMarkAlertRead={(alertId) => {
                       const next = saveReadAlertIds(auth.currentUser?.uid, [...readAlertIds, alertId]);
@@ -8734,9 +9112,10 @@ export default function DashboardClient({
                       <div className="saved-header-title-row">
                         <h2>Saved leads</h2>
                         <span className="saved-count-badge">
-                          {filteredSavedLeads.length === savedLeads.length
-                            ? savedLeads.length
-                            : `${filteredSavedLeads.length} / ${savedLeads.length}`}
+                          <RollingNumber value={filteredSavedLeads.length} />
+                          {filteredSavedLeads.length !== savedLeads.length && (
+                            <> / {savedLeads.length.toLocaleString("en-IN")}</>
+                          )}
                         </span>
                       </div>
                       <div className="saved-inline-metrics">
@@ -8793,7 +9172,8 @@ export default function DashboardClient({
                           onClick={() => openSettingsOutreach("whatsapp")}
                         >
                           <FileText size={13} strokeWidth={1.9} />
-                          Outreach Config →
+                          <span>Outreach Config</span>
+                          <ArrowRight size={13} strokeWidth={1.9} aria-hidden="true" />
                         </button>
                       )}
                       {filteredSavedLeads.length > 0 && (
@@ -9159,13 +9539,18 @@ export default function DashboardClient({
                                         ? `${smsLen} chars · ~${smsSegments} SMS segment${smsSegments === 1 ? "" : "s"}`
                                         : "Sent via your verified SMTP mailbox."}
                                   </span>
-                                  <button
+                                  <ButtonToProgress
                                     type="button"
                                     className="primary-button macos-control saved-template-save-btn"
-                                    onClick={() => saveDefaultChannelPitch(savedTemplateTab)}
-                                  >
-                                    Save {channelLabel} Pitch →
-                                  </button>
+                                    idleLabel={
+                                      <>
+                                        Save {channelLabel} Pitch <ArrowRight size={13} aria-hidden="true" />
+                                      </>
+                                    }
+                                    loadingLabel="Saving…"
+                                    successLabel="Pitch Saved"
+                                    onAction={() => saveDefaultChannelPitch(savedTemplateTab)}
+                                  />
                                 </div>
                               </>
                             )}
@@ -9261,31 +9646,48 @@ export default function DashboardClient({
                         </select>
                       </div>
                       <div className="saved-toolbar-bottom">
-                        <div className="saved-segment-track" role="tablist" aria-label="Filter saved leads">
-                          {(
-                            [
-                              ["all", "All"],
-                              ["ready", "Ready"],
-                              ["replied", `Replied${repliedLeadCount ? ` (${repliedLeadCount})` : ""}`],
-                              ["followup", `Follow-ups${followupDueCount ? ` (${followupDueCount})` : ""}`],
-                              ["no_website", "No Website"],
-                            ] as const
-                          ).map(([filterKey, label]) => (
-                            <button
-                              key={filterKey}
-                              type="button"
-                              role="tab"
-                              aria-selected={savedLeadFilter === filterKey}
-                              className={`saved-segment-btn${savedLeadFilter === filterKey ? " active" : ""}`}
-                              onClick={() => {
-                                setSavedLeadFilter(filterKey);
-                                setSavedPage(1);
-                              }}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
+                        <LiquidGlassPillBar
+                          role="tablist"
+                          ariaLabel="Filter saved leads"
+                          className="saved-segment-track"
+                          buttonClassName="saved-segment-btn"
+                          activeButtonClassName="active"
+                          activeId={savedLeadFilter}
+                          onSelect={(filterKey) => {
+                            setSavedFilterDirection(
+                              computeDirectionalSlide(SAVED_FILTER_ORDER, savedLeadFilter, filterKey),
+                            );
+                            setSavedLeadFilter(
+                              filterKey as
+                                | "all"
+                                | "ready"
+                                | "starred"
+                                | "whatsapp_sent"
+                                | "ig_active"
+                                | "replied"
+                                | "followup"
+                                | "no_website",
+                            );
+                            setSavedPage(1);
+                          }}
+                          items={[
+                            { id: "all", label: "All" },
+                            { id: "ready", label: "Ready" },
+                            {
+                              id: "starred",
+                              label: `Starred${starredLeadCount ? ` (${starredLeadCount})` : ""}`,
+                            },
+                            {
+                              id: "replied",
+                              label: `Replied${repliedLeadCount ? ` (${repliedLeadCount})` : ""}`,
+                            },
+                            {
+                              id: "followup",
+                              label: `Follow-ups${followupDueCount ? ` (${followupDueCount})` : ""}`,
+                            },
+                            { id: "no_website", label: "No Website" },
+                          ]}
+                        />
                         {(Boolean(savedLeadSearch.trim()) ||
                           savedLeadFilter !== "all" ||
                           savedLeadCategory !== "all" ||
@@ -9327,9 +9729,15 @@ export default function DashboardClient({
                             aria-label="Select all visible saved leads"
                           />
                           <span>
-                            {selectedSavedLeadIds.length > 0
-                              ? `${selectedSavedLeadIds.length} selected`
-                              : `Select visible (${visibleSelectableIds.length})`}
+                            {selectedSavedLeadIds.length > 0 ? (
+                              <>
+                                <RollingNumber value={selectedSavedLeadIds.length} /> selected
+                              </>
+                            ) : (
+                              <>
+                                Select visible (<RollingNumber value={visibleSelectableIds.length} />)
+                              </>
+                            )}
                           </span>
                         </label>
                         <button
@@ -9461,25 +9869,54 @@ export default function DashboardClient({
                             </div>
                           )}
                           {!isTelecallerSeat && (
-                            <button
-                              type="button"
+                            <HoldToConfirmButton
                               className="saved-bulk-btn danger macos-control"
-                              onClick={() => void deleteLeadsWithUndo([...selectedSavedLeadIds])}
                               disabled={deletingLeads}
-                              title={`Delete ${selectedSavedLeadIds.length} selected lead(s)`}
-                            >
-                              <Trash2 size={13} strokeWidth={1.9} aria-hidden="true" />{" "}
-                              {deletingLeads
-                                ? "Deleting…"
-                                : `Delete (${selectedSavedLeadIds.length})`}
-                            </button>
+                              idleLabel={
+                                <>
+                                  <Trash2 size={13} strokeWidth={1.9} aria-hidden="true" />{" "}
+                                  {deletingLeads
+                                    ? "Deleting…"
+                                    : `Delete (${selectedSavedLeadIds.length})`}
+                                </>
+                              }
+                              holdingLabel="Hold 1s to delete…"
+                              armedLabel="Press again to delete"
+                              ariaLabel={`Hold to delete ${selectedSavedLeadIds.length} selected saved leads`}
+                              title={`Hold 1 second to delete ${selectedSavedLeadIds.length} selected lead(s)`}
+                              onConfirm={() => deleteLeadsWithUndo([...selectedSavedLeadIds])}
+                            />
                           )}
                         </div>
                       )}
                     </div>
                   )}
-                  <div className="saved-leads-list">
-                    {paginatedSavedLeads.filter((lead) => Boolean(lead?.id)).map((lead) => {
+                  <AnimatePresence mode="popLayout" initial={false} custom={savedFilterDirection}>
+                    <motion.div
+                      key={`${savedLeadFilter}:${safeSavedPage}`}
+                      custom={savedFilterDirection}
+                      className="saved-leads-list"
+                      variants={{
+                        enter: (dir: number) =>
+                          prefersReducedMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, x: (dir || 1) * 18 },
+                        center: { opacity: 1, x: 0 },
+                        exit: (dir: number) =>
+                          prefersReducedMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, x: -(dir || 1) * 18 },
+                      }}
+                      initial="enter"
+                      animate="center"
+                      exit="exit"
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: SKELETON_CROSSFADE_S, ease: FEEL_EASE_CROSSFADE }
+                          : FEEL_SPRING_SMALL
+                      }
+                    >
+                    {paginatedSavedLeads.filter((lead) => Boolean(lead?.id)).map((lead, idx) => {
                       const websiteAudit = auditLeadWebsite(lead.website, lead.instagram);
                       const leadStageId = lead.crmStage || (lead.whatsappReplied ? "replied" : (isLeadConnected(lead) || isLeadSmsSent(lead) || isLeadEmailSent(lead) ? "contacted" : "new"));
                       const followDue = isFollowUpDue(lead.followUpAt);
@@ -9496,9 +9933,16 @@ export default function DashboardClient({
                       const isRowEmailBusy = emailingLeadIds.includes(lead.id);
                       const hasCrmMeta = Boolean(lead.crmNotes || lead.followUpAt || lead.unreadReply);
                       return (
-                      <div
-                        className={`saved-lead saved-lead-row macos-card${isSelected ? " selected" : ""}${openLeadMenuId === lead.id ? " menu-open" : ""}`}
+                      <motion.div
+                        className={`saved-lead saved-lead-row macos-card${lead.isFavorite ? " is-favorite" : ""}${isSelected ? " selected" : ""}${openLeadMenuId === lead.id ? " menu-open" : ""}`}
                         key={lead.id}
+                        initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{
+                          duration: SKELETON_CROSSFADE_S,
+                          delay: prefersReducedMotion ? 0 : resolveCardStaggerDelay(idx),
+                          ease: FEEL_EASE_CROSSFADE,
+                        }}
                       >
                         <div className="saved-lead-left">
                           <label className="saved-lead-select" aria-label={`Select ${lead.name}`}>
@@ -9589,14 +10033,14 @@ export default function DashboardClient({
                             </div>
                             {lead.whatsappReplied && lead.lastReplyText && (
                               <div className="lead-reply-snippet">
-                                <MessageCircle size={12} />{" "}
+                                <MessageCircle size={12} aria-hidden="true" />{" "}
                                 <strong>Reply:</strong> &ldquo;{lead.lastReplyText}&rdquo;
                                 <button
                                   type="button"
                                   className="variable-chip-btn"
                                   onClick={() => setInboxModalLead(lead)}
                                 >
-                                  Open Inbox →
+                                  Open Inbox <ArrowRight size={11} aria-hidden="true" />
                                 </button>
                               </div>
                             )}
@@ -9765,6 +10209,11 @@ export default function DashboardClient({
                           </div>
                           <span className="saved-dock-divider" aria-hidden="true" />
                           <div className="saved-util-group">
+                            <LiquidHeartButton
+                              active={Boolean(lead.isFavorite)}
+                              busy={favoriteSyncingIds.includes(lead.id)}
+                              onToggle={() => void toggleLeadFavorite(lead)}
+                            />
                             <button
                               type="button"
                               className={`saved-ch-btn crm-btn macos-control${hasCrmMeta ? " has-meta" : ""}`}
@@ -9778,177 +10227,205 @@ export default function DashboardClient({
                                 type="button"
                                 className="saved-more-btn macos-control"
                                 aria-label="More lead actions"
-                                onClick={() =>
-                                  setOpenLeadMenuId((current) =>
-                                    current === lead.id ? null : lead.id,
-                                  )
-                                }
+                                aria-expanded={openLeadMenuId === lead.id}
+                                aria-haspopup="menu"
+                                onClick={(event) => {
+                                  const trigger = event.currentTarget;
+                                  setOpenLeadMenuId((current) => {
+                                    const nextId = current === lead.id ? null : lead.id;
+                                    setOpenLeadMenuAnchor(nextId ? trigger : null);
+                                    return nextId;
+                                  });
+                                }}
                               >
-                                ⋯
+                                <MoreHorizontal size={15} strokeWidth={2} aria-hidden="true" />
                               </button>
-                              {openLeadMenuId === lead.id && (
-                                <div className="lead-more-popover" role="menu">
-                                  {lead.instagram && (
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenLeadMenuId(null);
-                                        openLeadInstagramProfile(lead.instagram);
-                                      }}
-                                    >
-                                      <InstagramGlyph size={13} /> Open Instagram profile
-                                    </button>
-                                  )}
-                                  {lead.website && (
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenLeadMenuId(null);
-                                        const websiteUrl = safeHttpUrl(lead.website, {
-                                          fallback: "",
-                                          allowBareDomain: true,
-                                        });
-                                        if (websiteUrl) {
-                                          window.open(websiteUrl, "_blank", "noopener,noreferrer");
-                                        }
-                                      }}
-                                    >
-                                      <Globe size={13} strokeWidth={1.8} /> Visit website
-                                    </button>
-                                  )}
-                                  {lead.phone && (
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenLeadMenuId(null);
-                                        void copyLeadValue(lead.phone || "", "Phone number");
-                                      }}
-                                    >
-                                      <Copy size={13} strokeWidth={1.8} /> Copy phone number
-                                    </button>
-                                  )}
-                                  {lead.email && (
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenLeadMenuId(null);
-                                        void copyLeadValue(lead.email || "", "Email address");
-                                      }}
-                                    >
-                                      <Copy size={13} strokeWidth={1.8} /> Copy email
-                                    </button>
-                                  )}
-                                  {igDisplay && (
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenLeadMenuId(null);
-                                        void copyLeadValue(igDisplay, "Instagram ID");
-                                      }}
-                                    >
-                                      <Copy size={13} strokeWidth={1.8} /> Copy Instagram
-                                    </button>
-                                  )}
-                                  <div className="lead-menu-divider" role="separator" />
-                                  {telHref && (
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenLeadMenuId(null);
-                                        void quickUpdateLeadsCrm(
-                                          [lead.id],
-                                          { lastCallOutcome: "connected", logCall: true },
-                                          "Opening phone dialer…",
-                                        );
-                                        window.location.href = telHref;
-                                      }}
-                                    >
-                                      <Phone size={13} strokeWidth={1.8} /> Call now
-                                    </button>
-                                  )}
+                              <OriginMenuPopover
+                                open={openLeadMenuId === lead.id}
+                                anchorEl={openLeadMenuAnchor}
+                                ariaLabel={`Actions for ${lead.name}`}
+                                onClose={() => {
+                                  setOpenLeadMenuId(null);
+                                  setOpenLeadMenuAnchor(null);
+                                }}
+                              >
+                                {lead.instagram && (
                                   <button
                                     type="button"
                                     role="menuitem"
                                     onClick={() => {
                                       setOpenLeadMenuId(null);
-                                      openCrmModal(lead);
+                                      setOpenLeadMenuAnchor(null);
+                                      openLeadInstagramProfile(lead.instagram);
                                     }}
                                   >
-                                    <Calendar size={13} strokeWidth={1.8} /> Edit CRM & Follow-up
+                                    <InstagramGlyph size={13} /> Open Instagram profile
                                   </button>
+                                )}
+                                {lead.website && (
                                   <button
                                     type="button"
                                     role="menuitem"
                                     onClick={() => {
                                       setOpenLeadMenuId(null);
-                                      setAuditQuoteLead(lead);
+                                      setOpenLeadMenuAnchor(null);
+                                      const websiteUrl = safeHttpUrl(lead.website, {
+                                        fallback: "",
+                                        allowBareDomain: true,
+                                      });
+                                      if (websiteUrl) {
+                                        window.open(websiteUrl, "_blank", "noopener,noreferrer");
+                                      }
                                     }}
                                   >
-                                    <Globe size={13} strokeWidth={1.8} /> Website Audit & UPI Quote
+                                    <Globe size={13} strokeWidth={1.8} /> Visit website
                                   </button>
+                                )}
+                                {lead.phone && (
                                   <button
                                     type="button"
                                     role="menuitem"
                                     onClick={() => {
                                       setOpenLeadMenuId(null);
-                                      setInboxModalLead(lead);
+                                      setOpenLeadMenuAnchor(null);
+                                      void copyLeadValue(lead.phone || "", "Phone number");
                                     }}
                                   >
-                                    <MessageSquare size={13} strokeWidth={1.8} /> 2-Way Inbox & Call Log
+                                    <Copy size={13} strokeWidth={1.8} /> Copy phone number
                                   </button>
+                                )}
+                                {lead.email && (
                                   <button
                                     type="button"
                                     role="menuitem"
                                     onClick={() => {
                                       setOpenLeadMenuId(null);
+                                      setOpenLeadMenuAnchor(null);
+                                      void copyLeadValue(lead.email || "", "Email address");
+                                    }}
+                                  >
+                                    <Copy size={13} strokeWidth={1.8} /> Copy email
+                                  </button>
+                                )}
+                                {igDisplay && (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenLeadMenuId(null);
+                                      setOpenLeadMenuAnchor(null);
+                                      void copyLeadValue(igDisplay, "Instagram ID");
+                                    }}
+                                  >
+                                    <Copy size={13} strokeWidth={1.8} /> Copy Instagram
+                                  </button>
+                                )}
+                                <div className="lead-menu-divider" role="separator" />
+                                {telHref && (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenLeadMenuId(null);
+                                      setOpenLeadMenuAnchor(null);
                                       void quickUpdateLeadsCrm(
                                         [lead.id],
-                                        { crmStage: "won", markReplyRead: true },
-                                        `${lead.name} marked as Deal Won.`,
+                                        { lastCallOutcome: "connected", logCall: true },
+                                        "Opening phone dialer…",
                                       );
+                                      window.location.href = telHref;
                                     }}
                                   >
-                                    <Check size={13} strokeWidth={1.8} /> Mark Deal Won
+                                    <Phone size={13} strokeWidth={1.8} /> Call now
                                   </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setOpenLeadMenuId(null);
-                                      void toggleLeadDnd(lead, !lead.dndBlocked);
-                                    }}
-                                  >
-                                    <SlidersHorizontal size={13} strokeWidth={1.8} />{" "}
-                                    {lead.dndBlocked ? "Remove from DND" : "Mark DND Opt-Out"}
-                                  </button>
-                                  {!isTelecallerSeat && (
-                                    <>
-                                      <div className="lead-menu-divider" role="separator" />
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        className="lead-menu-danger"
-                                        onClick={() => {
-                                          setOpenLeadMenuId(null);
-                                          void deleteLeadsWithUndo([lead.id]);
-                                        }}
-                                      >
-                                        <Trash2 size={13} strokeWidth={1.8} /> Delete lead
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              )}
+                                )}
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenLeadMenuId(null);
+                                    setOpenLeadMenuAnchor(null);
+                                    openCrmModal(lead);
+                                  }}
+                                >
+                                  <Calendar size={13} strokeWidth={1.8} /> Edit CRM & Follow-up
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenLeadMenuId(null);
+                                    setOpenLeadMenuAnchor(null);
+                                    setAuditQuoteLead(lead);
+                                  }}
+                                >
+                                  <Globe size={13} strokeWidth={1.8} /> Website Audit & UPI Quote
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenLeadMenuId(null);
+                                    setOpenLeadMenuAnchor(null);
+                                    setInboxModalLead(lead);
+                                  }}
+                                >
+                                  <MessageSquare size={13} strokeWidth={1.8} /> 2-Way Inbox & Call Log
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenLeadMenuId(null);
+                                    setOpenLeadMenuAnchor(null);
+                                    void quickUpdateLeadsCrm(
+                                      [lead.id],
+                                      { crmStage: "won", markReplyRead: true },
+                                      `${lead.name} marked as Deal Won.`,
+                                    );
+                                  }}
+                                >
+                                  <Check size={13} strokeWidth={1.8} /> Mark Deal Won
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenLeadMenuId(null);
+                                    setOpenLeadMenuAnchor(null);
+                                    void toggleLeadDnd(lead, !lead.dndBlocked);
+                                  }}
+                                >
+                                  <SlidersHorizontal size={13} strokeWidth={1.8} />{" "}
+                                  {lead.dndBlocked ? "Remove from DND" : "Mark DND Opt-Out"}
+                                </button>
+                                {!isTelecallerSeat && (
+                                  <>
+                                    <div className="lead-menu-divider" role="separator" />
+                                    <HoldToConfirmButton
+                                      role="menuitem"
+                                      className="lead-menu-danger"
+                                      idleLabel={
+                                        <>
+                                          <Trash2 size={13} strokeWidth={1.8} /> Delete lead
+                                        </>
+                                      }
+                                      holdingLabel="Hold to delete…"
+                                      armedLabel="Press again to delete"
+                                      ariaLabel={`Hold to delete ${lead.name}`}
+                                      onConfirm={() => {
+                                        setOpenLeadMenuId(null);
+                                        setOpenLeadMenuAnchor(null);
+                                        return deleteLeadsWithUndo([lead.id]);
+                                      }}
+                                    />
+                                  </>
+                                )}
+                              </OriginMenuPopover>
                             </div>
                           </div>
                         </div>
-                      </div>
+                      </motion.div>
                       );
                     })}
                     {savedLeads.length > 0 && filteredSavedLeads.length === 0 && (
@@ -9968,15 +10445,16 @@ export default function DashboardClient({
                             setSavedPage(1);
                           }}
                         >
-                          Show all saved leads <span>→</span>
+                          <span>Show all saved leads</span>
+                          <ArrowRight size={14} aria-hidden="true" />
                         </button>
                       </div>
                     )}
                     {filteredSavedLeads.length > 25 && (
                       <div className="saved-pagination-bar macos-card">
                         <div className="pagination-info">
-                          Page {safeSavedPage} of {savedTotalPages} · Showing {paginatedSavedLeads.length} of{" "}
-                          {filteredSavedLeads.length}
+                          Page <RollingNumber value={safeSavedPage} /> of {savedTotalPages} · Showing{" "}
+                          {paginatedSavedLeads.length} of {filteredSavedLeads.length}
                         </div>
                         <div className="pagination-controls">
                           <select
@@ -9999,7 +10477,7 @@ export default function DashboardClient({
                             disabled={safeSavedPage <= 1 || savedPageSize === 0}
                             onClick={() => setSavedPage((p) => Math.max(1, p - 1))}
                           >
-                            ← Prev
+                            <ArrowLeft size={13} aria-hidden="true" /> Prev
                           </button>
                           <button
                             type="button"
@@ -10007,24 +10485,40 @@ export default function DashboardClient({
                             disabled={safeSavedPage >= savedTotalPages || savedPageSize === 0}
                             onClick={() => setSavedPage((p) => Math.min(savedTotalPages, p + 1))}
                           >
-                            Next →
+                            Next <ArrowRight size={13} aria-hidden="true" />
                           </button>
                         </div>
                       </div>
                     )}
-                    {!walletReady && savedLeads.length === 0 && (
-                      <>
-                        {[0, 1, 2].map((idx) => (
-                          <div className="lead-row-skeleton macos-card" key={`saved-skel-${idx}`} aria-hidden="true">
-                            <span className="skeleton-block skeleton-avatar" />
-                            <div className="skeleton-copy">
-                              <span className="skeleton-block skeleton-title" />
-                              <span className="skeleton-block skeleton-subtitle" />
+                    {showSavedLeadsSkeleton && (
+                      <motion.div
+                        className="saved-skeleton-stack"
+                        aria-hidden="true"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={{ duration: SKELETON_CROSSFADE_S, ease: FEEL_EASE_CROSSFADE }}
+                      >
+                        {[0, 1, 2, 3].map((idx) => (
+                          <div className="lead-row-skeleton saved-row-skeleton-card" key={`saved-skel-${idx}`}>
+                            <div className="saved-skel-left">
+                              <span className="skeleton-block saved-skel-check" />
+                              <span className="skeleton-block skeleton-avatar" />
+                              <div className="skeleton-copy">
+                                <div className="saved-skel-headline">
+                                  <span className="skeleton-block skeleton-title" />
+                                  <span className="skeleton-block saved-skel-chip" />
+                                </div>
+                                <span className="skeleton-block skeleton-subtitle" />
+                              </div>
                             </div>
-                            <span className="skeleton-block skeleton-pill" />
+                            <div className="saved-skel-dock">
+                              <span className="skeleton-block skeleton-pill" />
+                              <span className="skeleton-block skeleton-pill" />
+                              <span className="skeleton-block saved-skel-mini-btn" />
+                            </div>
                           </div>
                         ))}
-                      </>
+                      </motion.div>
                     )}
                     {walletReady && savedLeads.length === 0 && (
                       <div className="empty-state macos-card">
@@ -10039,11 +10533,13 @@ export default function DashboardClient({
                           type="button"
                           onClick={() => changeSection("Find leads")}
                         >
-                          {availableLeads.length > 0 ? "Browse available leads" : "Go to Find leads"} <span>→</span>
+                          <span>{availableLeads.length > 0 ? "Browse available leads" : "Go to Find leads"}</span>
+                          <ArrowRight size={14} aria-hidden="true" />
                         </button>
                       </div>
                     )}
-                  </div>
+                    </motion.div>
+                  </AnimatePresence>
                 </section>
               </SavedLeadsPage>
             )}
@@ -10054,7 +10550,7 @@ export default function DashboardClient({
                     <div className="wallet-hero-copy">
                       <span className="panel-kicker">Your wallet</span>
                       <h2 className="wallet-balance-amount">
-                        ₹{balance.toLocaleString("en-IN")}
+                        <RollingNumber prefix="₹" value={balance} />
                       </h2>
                       <div className="wallet-hero-meta-row">
                         <span className="wallet-hero-chip">₹1 / qualified lead</span>
@@ -10075,32 +10571,26 @@ export default function DashboardClient({
                     </div>
                   </div>
                   <div className="wallet-tab-nav-wrap macos-card">
-                    <div className="wallet-tab-nav" role="tablist" aria-label="Wallet sections">
-                      {(
-                        [
-                          ["all", "Overview"],
-                          ["recharge", "Recharge Wallet"],
-                          ["plans", "Growth Plans"],
-                          ["referral", "Refer & Earn"],
-                          ["activity", `Activity (${walletHistory.length})`],
-                        ] as const
-                      ).map(([tabKey, label]) => (
-                        <button
-                          key={tabKey}
-                          type="button"
-                          role="tab"
-                          aria-selected={walletSectionTab === tabKey}
-                          className={
-                            walletSectionTab === tabKey
-                              ? "wallet-tab-btn macos-control active"
-                              : "wallet-tab-btn macos-control"
-                          }
-                          onClick={() => setWalletSectionTab(tabKey)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
+                    <LiquidGlassPillBar
+                      role="tablist"
+                      ariaLabel="Wallet sections"
+                      className="wallet-tab-nav"
+                      buttonClassName="wallet-tab-btn macos-control"
+                      activeButtonClassName="active"
+                      activeId={walletSectionTab}
+                      onSelect={(tabKey) =>
+                        setWalletSectionTab(
+                          tabKey as "all" | "recharge" | "plans" | "referral" | "activity",
+                        )
+                      }
+                      items={[
+                        { id: "all", label: "Overview" },
+                        { id: "recharge", label: "Recharge Wallet" },
+                        { id: "plans", label: "Growth Plans" },
+                        { id: "referral", label: "Refer & Earn" },
+                        { id: "activity", label: `Activity (${walletHistory.length})` },
+                      ]}
+                    />
                   </div>
                   {insufficientBalanceMessage && (
                     <div className="insufficient-balance-banner macos-card" role="alert">
@@ -11967,6 +12457,13 @@ export default function DashboardClient({
                 </section>
               </SettingsPage>
             )}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            )}
+          </section>
+      </main>
+      </StackRecedeStage>
             {autoLeadModalOpen && (
               <div
                 className="modal-backdrop"
@@ -13304,8 +13801,6 @@ export default function DashboardClient({
               }}
               onIdleLogout={signOut}
             />
-          </section>
-      </main>
     </>
   );
 }

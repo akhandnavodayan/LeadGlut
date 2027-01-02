@@ -30,7 +30,11 @@ import {
   sanitizeUiError,
 } from "../../lib/safe-fetch";
 import { ActionFeedback } from "../../components/ActionFeedback";
+import { Compass, Sparkles, Wrench } from "lucide-react";
 import { BrandMark, Logo } from "../../components/BrandGlyphs";
+import { GlassSurface } from "../../components/GlassSurface";
+import { LiquidGlassPillBar } from "../../components/LiquidGlassPillBar";
+import { ProgressiveBlurBackdrop } from "../../components/ProgressiveBlurBackdrop";
 import { captureBrowserGrowthAttribution } from "../../lib/growth-attribution-core";
 import { ShareActions } from "../../components/seo/ShareActions";
 import { PasswordInput } from "../../components/PasswordInput";
@@ -223,6 +227,7 @@ export function HomeClient({
     pendingInvites: PendingTeamInviteView[];
   }>({ resolved: false, workspace: null, pendingInvites: [] });
 
+  const [landingNavId, setLandingNavId] = useState("how");
   const [authOpen, setAuthOpen] = useState(false);
   useDialogEscapeAndFocus(authOpen, () => setAuthOpen(false));
   const [authMode, setAuthMode] = useState<"signin" | "signup" | "reset" | "verify" | "phone">(
@@ -1298,16 +1303,50 @@ export function HomeClient({
       <ActionFeedback state={authLoading ? "loading" : "idle"} />
       <div className="landing-page">
         <LandingPage>
-          <header>
-            <nav className="top-nav" aria-label="Primary navigation">
+          <header className="lg-landing-header-shell">
+            <ProgressiveBlurBackdrop direction="top" maxBlurPx={20} layers={5} />
+            <GlassSurface
+              as="nav"
+              blur={12}
+              tint={0.62}
+              edge={0.86}
+              bend={10}
+              borderRadius={0}
+              specularTracking
+              className="top-nav lg-landing-top-nav"
+              aria-label="Primary navigation"
+            >
               <Logo />
-              <div className="nav-links">
-                <a href="#how">How it works</a>
-                <SmartLink href="/leads">Lead Directory</SmartLink>
-                <SmartLink href="/tools">Free Tools</SmartLink>
-                <a href="#pricing">Plans &amp; pricing</a>
-                <a href="#faq">FAQ answers</a>
-              </div>
+              <LiquidGlassPillBar
+                role="navigation"
+                ariaLabel="Sections"
+                className="nav-links"
+                buttonClassName="lg-landing-nav-link"
+                activeButtonClassName="active"
+                activeId={landingNavId}
+                onSelect={(id) => {
+                  setLandingNavId(id);
+                  if (id === "leads") {
+                    window.location.assign("/leads");
+                  } else if (id === "tools") {
+                    window.location.assign("/tools");
+                  } else {
+                    const prefersReduced =
+                      typeof window !== "undefined" &&
+                      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+                    document
+                      .getElementById(id)
+                      ?.scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth" });
+                  }
+                }}
+                items={[
+                  { id: "how", label: "How it works", href: "#how" },
+                  { id: "leads", label: "Lead Directory", href: "/leads" },
+                  { id: "tools", label: "Free Tools", href: "/tools" },
+                  { id: "pricing", label: "Plans & pricing", href: "#pricing" },
+                  { id: "faq", label: "FAQ answers", href: "#faq" },
+                ]}
+              />
               <div className="nav-actions">
                 <ThemeToggleButton className="icon-button" />
                 <button
@@ -1320,7 +1359,7 @@ export function HomeClient({
                   Get started <span>→</span>
                 </button>
               </div>
-            </nav>
+            </GlassSurface>
           </header>
           <main id="main-content" tabIndex={-1}>
             <section className="hero">
@@ -1474,7 +1513,7 @@ export function HomeClient({
             </div>
             <div className="feature-grid">
               <article>
-                <span className="feature-icon">⌕</span>
+                <span className="feature-icon" aria-hidden="true"><Compass size={18} /></span>
                 <h3>Google Maps lead finder</h3>
                 <p>
                   Search by industry, Indian city, website gap, and buying intent instead of
@@ -1482,7 +1521,7 @@ export function HomeClient({
                 </p>
               </article>
               <article>
-                <span className="feature-icon">✦</span>
+                <span className="feature-icon" aria-hidden="true"><Sparkles size={18} /></span>
                 <h3>Smart lead scoring &amp; audits</h3>
                 <p>
                   See which prospects lack a fast website or SSL certificate and share instant
@@ -1633,7 +1672,7 @@ export function HomeClient({
             </div>
             <div className="why-points">
               <div>
-                <span className="why-point-icon">⌕</span>
+                <span className="why-point-icon" aria-hidden="true"><Compass size={16} /></span>
                 <span>
                   <strong>Relevant from the start</strong>
                   <small>
@@ -2244,7 +2283,7 @@ export function HomeClient({
                 >
                   ×
                 </button>
-                <div className="maintenance-icon">✦</div>
+                <div className="maintenance-icon" aria-hidden="true"><Wrench size={20} /></div>
                 <span className="modal-kicker">Temporarily unavailable</span>
                 <h2>Sign in is taking a short break</h2>
                 <p>{maintenance.message}</p>

@@ -178,6 +178,7 @@ async function handlePatch(request: NextRequest) {
     const lastCallOutcome = body.lastCallOutcome !== undefined ? normalizeCallOutcome(body.lastCallOutcome) : undefined;
     const logCall = Boolean(body.logCall || lastCallOutcome);
     const markReplyRead = Boolean(body.markReplyRead);
+    const isFavorite = typeof body.isFavorite === "boolean" ? body.isFavorite : undefined;
 
     if (
       crmStage === undefined &&
@@ -185,7 +186,8 @@ async function handlePatch(request: NextRequest) {
       followUpAt === undefined &&
       lastCallOutcome === undefined &&
       !logCall &&
-      !markReplyRead
+      !markReplyRead &&
+      isFavorite === undefined
     ) {
       return NextResponse.json({ error: "No valid CRM fields provided." }, { status: 400 });
     }
@@ -198,6 +200,7 @@ async function handlePatch(request: NextRequest) {
       ...(lastCallOutcome !== undefined ? { lastCallOutcome } : {}),
       logCall,
       markReplyRead,
+      ...(isFavorite !== undefined ? { isFavorite } : {}),
       ...(body.expectedVersion !== undefined ? { expectedVersion: body.expectedVersion } : {}),
       actorLabel: user.email || user.name || user.uid,
       restrictToActor:
@@ -248,6 +251,7 @@ async function handlePatch(request: NextRequest) {
         ...(crmNotes !== undefined ? { crmNotes } : {}),
         ...(followUpAt !== undefined ? { followUpAt } : {}),
         ...(lastCallOutcome !== undefined ? { lastCallOutcome } : {}),
+        ...(isFavorite !== undefined ? { isFavorite } : {}),
       },
       { headers: { "Cache-Control": "no-store" } },
     );

@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AnimatePresence } from "framer-motion";
 import { AlertTriangle, Calendar, Check, History, MessageCircle, Phone, X } from "lucide-react";
+import { ButtonToProgress, type ProgressButtonStatus } from "../ButtonToProgress";
+import { StackRecedeBackdrop } from "../MotionFeel";
+import { RubberBandSheet } from "../RubberBandSheet";
 import {
   CALL_OUTCOMES,
   CRM_STAGES,
@@ -68,7 +72,7 @@ type LeadCrmModalProps = {
     logCall?: boolean;
     markReplyRead?: boolean;
     expectedVersion?: number;
-  }) => Promise<void>;
+  }) => Promise<boolean | void>;
 };
 
 function toLocalInputValue(iso: string | null | undefined) {
@@ -98,15 +102,15 @@ export function LeadCrmModal({
   const [logNewCall, setLogNewCall] = useState(false);
   const [expectedVersion, setExpectedVersion] = useState<number>(Number(lead?.version ?? 0));
   const [showHistory, setShowHistory] = useState(false);
+  const [saveButtonStatus, setSaveButtonStatus] = useState<ProgressButtonStatus>("idle");
 
   useEffect(() => {
     setExpectedVersion(Number(lead?.version ?? 0));
+    setSaveButtonStatus("idle");
   }, [lead?.id, lead?.version]);
 
-  if (!lead) return null;
-
-  const historyList = conflict?.currentRecord.versionHistory || lead.versionHistory || [];
-  const telHref = buildTelHref(lead.phone);
+  const historyList = conflict?.currentRecord.versionHistory || lead?.versionHistory || [];
+  const telHref = buildTelHref(lead?.phone);
 
   const setFollowUpDaysOffset = (days: number) => {
     const target = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
@@ -117,31 +121,60 @@ export function LeadCrmModal({
     }
   };
 
+  const submitCrm = async (overrideExpectedVersion?: number) => {
+    if (!lead) return;
+    setSaveButtonStatus("loading");
+    const followUpAt = followUpInput ? new Date(followUpInput).toISOString() : null;
+    try {
+      const result = await onSave({
+        leadId: lead.id,
+        crmStage: stage,
+        crmNotes: notes,
+        followUpAt,
+        expectedVersion:
+          typeof overrideExpectedVersion === "number" ? overrideExpectedVersion : expectedVersion,
+        ...(callOutcome ? { lastCallOutcome: callOutcome } : {}),
+        logCall: logNewCall,
+        markReplyRead: Boolean(lead.unreadReply),
+      });
+      if (result === false) {
+        setSaveButtonStatus("error");
+        window.setTimeout(() => setSaveButtonStatus("idle"), 900);
+      } else {
+        setSaveButtonStatus("success");
+      }
+    } catch {
+      setSaveButtonStatus("error");
+      window.setTimeout(() => setSaveButtonStatus("idle"), 900);
+    }
+  };
+
   const handleSubmit = async (event: React.FormEvent, overrideExpectedVersion?: number) => {
     event.preventDefault();
-    const followUpAt = followUpInput ? new Date(followUpInput).toISOString() : null;
-    await onSave({
-      leadId: lead.id,
-      crmStage: stage,
-      crmNotes: notes,
-      followUpAt,
-      expectedVersion:
-        typeof overrideExpectedVersion === "number" ? overrideExpectedVersion : expectedVersion,
-      ...(callOutcome ? { lastCallOutcome: callOutcome } : {}),
-      logCall: logNewCall,
-      markReplyRead: Boolean(lead.unreadReply),
-    });
+    await submitCrm(overrideExpectedVersion);
   };
 
   return (
-    <div className="modal-backdrop" onClick={() => !saving && onClose()}>
-      <div
-        className="whatsapp-modal crm-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="lead-crm-modal-title"
-        onClick={(event) => event.stopPropagation()}
-      >
+    <AnimatePresence>
+      {lead && (
+        <StackRecedeBackdrop
+          key="crm-modal-backdrop"
+          open={Boolean(lead)}
+          busy={saving}
+          onClose={onClose}
+          sheetKey="lead-crm"
+        >
+          <RubberBandSheet
+            open={Boolean(lead)}
+            onClose={onClose}
+            closeDisabled={saving}
+            sheetKey="lead-crm-sheet"
+            className="whatsapp-modal crm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lead-crm-modal-title"
+            onClick={(event) => event.stopPropagation()}
+          >
         <button
           type="button"
           className="close-button"
@@ -381,16 +414,24 @@ export function LeadCrmModal({
             >
               Cancel
             </button>
-            <button
+            <ButtonToProgress
               type="submit"
               className="primary-button macos-control"
               disabled={saving}
-            >
-              <Check size={14} /> {saving ? "Saving…" : "Save CRM Update"}
-            </button>
+              status={saveButtonStatus}
+              idleLabel={
+                <>
+                  <Check size={14} /> Save CRM Update
+                </>
+              }
+              loadingLabel="Saving…"
+              successLabel="CRM Saved"
+            />
           </div>
         </form>
-      </div>
-    </div>
+          </RubberBandSheet>
+        </StackRecedeBackdrop>
+      )}
+    </AnimatePresence>
   );
 }

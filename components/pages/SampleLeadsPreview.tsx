@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { LiquidGlassPillBar } from "../LiquidGlassPillBar";
+import { MomentumCardDeck } from "../MomentumCardDeck";
 import { SmartLink } from "../SmartLink";
 
 type SampleCategoryKey = "clinics" | "salons" | "agencies" | "realestate";
@@ -220,25 +222,18 @@ export function SampleLeadsPreview({
         </p>
       </div>
 
-      <div className="sample-preview-tabs" role="tablist" aria-label="Sample lead categories">
-        {SAMPLE_CATEGORIES.map((tab) => {
-          const active = tab.id === selectedCategory;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={active ? "sample-preview-tab active" : "sample-preview-tab"}
-              onClick={() => setSelectedCategory(tab.id)}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <LiquidGlassPillBar
+        role="tablist"
+        ariaLabel="Sample lead categories"
+        className="sample-preview-tabs"
+        buttonClassName="sample-preview-tab"
+        activeButtonClassName="active"
+        activeId={selectedCategory}
+        onSelect={(id) => setSelectedCategory(id as SampleCategoryKey)}
+        items={SAMPLE_CATEGORIES.map((tab) => ({ id: tab.id, label: tab.label }))}
+      />
 
-      <div className="sample-preview-grid">
+      <MomentumCardDeck className="sample-preview-grid is-carousel" ariaLabel="Sample business lead cards">
         {sampleLeads.map((item) => (
           <article key={item.id} className="sample-preview-card">
             <div className="sample-preview-head">
@@ -277,7 +272,7 @@ export function SampleLeadsPreview({
             </div>
           </article>
         ))}
-      </div>
+      </MomentumCardDeck>
 
       <div className="sample-preview-actions">
         <SmartLink href={currentTab.marketHref} className="text-button">

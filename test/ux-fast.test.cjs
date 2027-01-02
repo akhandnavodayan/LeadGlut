@@ -35,15 +35,16 @@ test("#11 Dark mode defaults to system without flash and preserves >= 4.5:1 AA c
   assert.match(toggleSrc, /return\s+"system";/);
   assert.match(toggleSrc, /useState<ThemeMode>\("system"\)/);
 
-  // Light mode contrast: #17211d and #59645d on #ffffff
-  assert.ok(contrastRatio("#17211d", "#ffffff") >= 4.5, "light ink must meet WCAG AA");
-  assert.match(cssSrc, /--muted:#59645d/);
-  assert.ok(contrastRatio("#59645d", "#ffffff") >= 4.5, "light muted must meet WCAG AA");
+  // Light mode contrast: #121324 and #52556b on #ffffff / #f6f5fc
+  assert.ok(contrastRatio("#121324", "#ffffff") >= 4.5, "light ink must meet WCAG AA");
+  assert.match(cssSrc, /--muted:#52556b/);
+  assert.ok(contrastRatio("#52556b", "#ffffff") >= 4.5, "light muted must meet WCAG AA");
+  assert.ok(contrastRatio("#52556b", "#f6f5fc") >= 4.5, "light muted on canvas must meet WCAG AA");
 
-  // Dark mode contrast: #e8f0ea & #95a69b on #0d1310, plus #121c16 on #bbef75 CTA
-  assert.ok(contrastRatio("#e8f0ea", "#0d1310") >= 4.5, "dark ink must meet WCAG AA");
-  assert.ok(contrastRatio("#95a69b", "#0d1310") >= 4.5, "dark muted must meet WCAG AA");
-  assert.ok(contrastRatio("#121c16", "#bbef75") >= 4.5, "dark CTA contrast must meet WCAG AA");
+  // Dark mode contrast: #f8fafc & #94a3b8 on #0e0f17, plus #ffffff on #5b4cf5 CTA
+  assert.ok(contrastRatio("#f8fafc", "#0e0f17") >= 4.5, "dark ink must meet WCAG AA");
+  assert.ok(contrastRatio("#94a3b8", "#0e0f17") >= 4.5, "dark muted must meet WCAG AA");
+  assert.ok(contrastRatio("#ffffff", "#5b4cf5") >= 4.5, "dark/indigo CTA contrast must meet WCAG AA");
   assert.match(cssSrc, /\[data-theme="dark"\] \.button-primary/);
 });
 
@@ -220,15 +221,14 @@ test("anonymous landing defers auth startup and keeps its resources accessible a
     assert.ok(cssSrc.includes(color), `${color} must be applied to light-footer text`);
     assert.ok(contrastRatio(color, "#ffffff") >= 4.5, `${color} must meet WCAG AA in the light footer`);
   }
-  assert.match(cssSrc, /\.landing-page \.aeo-answer-card \.panel-kicker\s*\{\s*color:\s*#536b54;/);
-  assert.match(cssSrc, /\.landing-page \.aeo-answer-card p\s*\{\s*color:\s*#59645d;/);
-  assert.ok(contrastRatio("#536b54", "#fbfdfb") >= 4.5);
-  assert.ok(contrastRatio("#59645d", "#fbfdfb") >= 4.5);
-  assert.match(cssSrc, /\.landing-page \.panel-kicker\{color:#536b54\}/);
-  assert.match(cssSrc, /\.landing-page \.preview-heading em\{background:#edf3e9;color:#536b54\}/);
+  assert.match(cssSrc, /\.landing-page \.aeo-answer-card \.panel-kicker\s*\{\s*color:\s*#4f40e8;/);
+  assert.match(cssSrc, /\.landing-page \.aeo-answer-card p\s*\{\s*color:\s*#52556b;/);
+  assert.ok(contrastRatio("#4f40e8", "#ffffff") >= 4.5);
+  assert.ok(contrastRatio("#52556b", "#ffffff") >= 4.5);
+  assert.match(cssSrc, /\.landing-page \.panel-kicker\s*\{[\s\S]*color:\s*#4f40e8;/);
+  assert.match(cssSrc, /\.landing-page \.preview-heading em\s*\{[\s\S]*background:\s*#eef0ff;[\s\S]*color:\s*#4f40e8;/);
   assert.match(cssSrc, /\.landing-page \.preview-sidebar span\.active b\{color:inherit\}/);
-  assert.match(cssSrc, /\[data-theme="dark"\] \.landing-page \.panel-kicker\s*\{\s*color:\s*#b4d598;/);
-  assert.ok(contrastRatio("#536b54", "#edf3e9") >= 4.5);
-  assert.ok(contrastRatio("#526b50", "#edf2e9") >= 4.5);
-  assert.ok(contrastRatio("#b4d598", "#0b1110") >= 4.5);
+  assert.match(cssSrc, /\[data-theme="dark"\] \.landing-page \.panel-kicker\s*\{\s*color:\s*#a5b4fc/);
+  assert.ok(contrastRatio("#4f40e8", "#eef0ff") >= 4.5);
+  assert.ok(contrastRatio("#a5b4fc", "#0e0f17") >= 4.5);
 });
