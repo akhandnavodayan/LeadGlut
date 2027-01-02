@@ -18840,3 +18840,646 @@ body {
     font-size: 12px;
   }
 }
+
+/* === V5 FIXES: PINNED SIDEBAR/HEADER, INTERACTIVE OVERVIEW CHART, REFER & EARN SPACING, DARK THEME PARITY === */
+
+/* 1. Keep Sidebar & Top Header Fixed/Sticky while only page content scrolls */
+.lg-recede-root:not(.is-receded) .lg-workspace-stage {
+  transform: none !important;
+  will-change: auto !important;
+}
+
+@media (min-width: 901px) {
+  .dashboard-page.macos-window .sidebar.macos-sidebar {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    height: 100vh !important;
+    width: 224px !important;
+    min-width: 224px !important;
+    z-index: 50 !important;
+  }
+
+  .dashboard-page.macos-window .dashboard-content.macos-content {
+    margin-left: 224px !important;
+    width: calc(100% - 224px) !important;
+    min-width: 0 !important;
+  }
+}
+
+.dashboard-page.macos-window .lg-header-progressive-shell {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 45 !important;
+}
+
+@media (min-width: 901px) {
+  .dashboard-page.macos-window .lg-header-progressive-shell {
+    position: fixed !important;
+    top: 0 !important;
+    left: 224px !important;
+    right: 0 !important;
+    z-index: 45 !important;
+  }
+
+  .dashboard-page.macos-window .lg-tabs-viewport {
+    padding-top: 90px !important;
+  }
+}
+
+.dashboard-page.macos-window .dashboard-overview .panel {
+  animation: none !important;
+}
+
+/* 2. Overview Interactive Bitcoin-Style Chart & Lower Detail Cards */
+.overview-live-ticker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.overview-live-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: #111827;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-live-sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.overview-live-delta {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.overview-live-delta.is-up {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.overview-live-delta.is-down {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.overview-svg-stage {
+  position: relative;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.overview-crosshair-line {
+  stroke: rgba(109, 93, 252, 0.45);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+}
+
+.overview-crosshair-line.is-horizontal {
+  stroke: rgba(109, 93, 252, 0.25);
+}
+
+.overview-crosshair-halo {
+  fill: rgba(109, 93, 252, 0.18);
+}
+
+.overview-crosshair-dot {
+  fill: #6d5dfc;
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.overview-chart-tooltip {
+  position: absolute;
+  top: 6px;
+  transform: translateX(-50%);
+  min-width: 148px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(17, 24, 39, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.25);
+  pointer-events: none;
+  z-index: 12;
+  display: grid;
+  gap: 3px;
+  font-size: 11.5px;
+  backdrop-filter: blur(8px);
+}
+
+.overview-tooltip-date {
+  font-weight: 700;
+  color: #c4b5fd;
+  margin-bottom: 2px;
+}
+
+.overview-tooltip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.overview-tooltip-row span {
+  color: #cbd5e1;
+}
+
+.overview-tooltip-row strong {
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.dashboard-page .overview-detail-card {
+  background: #ffffff !important;
+  border: 1px solid #ececf3 !important;
+  border-radius: 14px !important;
+  padding: 20px 22px !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.025) !important;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.overview-card-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.overview-funnel-chips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.overview-mini-metric {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8f8fc;
+  border: 1px solid #ececf3;
+  display: grid;
+  gap: 3px;
+}
+
+.overview-mini-metric span {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.overview-mini-metric strong {
+  font-size: 17px;
+  font-weight: 700;
+  color: #111827;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-channel-bars {
+  display: grid;
+  gap: 11px;
+}
+
+.overview-channel-row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.overview-channel-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #374151;
+  white-space: nowrap;
+}
+
+.overview-channel-stat {
+  font-size: 12px;
+  font-weight: 600;
+  color: #111827;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.overview-activity-feed {
+  display: grid;
+  gap: 8px;
+}
+
+.overview-activity-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8f8fc;
+  border: 1px solid #ececf3;
+  text-align: left;
+  width: 100%;
+}
+
+.overview-activity-row.is-clickable:hover {
+  border-color: rgba(109, 93, 252, 0.35);
+  background: #f4f2fe;
+}
+
+.overview-activity-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.overview-activity-icon.is-warning {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.overview-activity-icon.is-info,
+.overview-activity-icon.is-indigo {
+  background: #f1effe;
+  color: #5b4cf5;
+}
+
+.overview-activity-icon.is-success {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.overview-activity-icon.is-neutral {
+  background: #eef2f6;
+  color: #475569;
+}
+
+.overview-activity-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.overview-activity-text strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #111827;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.overview-activity-text small {
+  font-size: 11.5px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.overview-activity-arrow {
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.overview-activity-amount {
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.overview-activity-amount.is-credit { color: #15803d; }
+.overview-activity-amount.is-debit { color: #475569; }
+
+.overview-activity-empty {
+  margin: 0;
+  padding: 16px;
+  font-size: 12.5px;
+  color: #64748b;
+  text-align: center;
+}
+
+@media (max-width: 980px) {
+  .overview-details-grid {
+    grid-template-columns: 1fr;
+  }
+  .overview-funnel-chips {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .overview-channel-row {
+    grid-template-columns: 120px minmax(0, 1fr) auto;
+  }
+}
+
+/* 3. Refer & Earn Spacing Fixes (Prevent touching pills & cramped elements) */
+.referral-saas-stack {
+  gap: 18px !important;
+}
+
+.referral-kpi-grid {
+  margin-bottom: 0 !important;
+  gap: 16px !important;
+}
+
+.referral-link-card-v2 {
+  padding: 22px 24px !important;
+}
+
+.referral-share-bar {
+  margin: 16px 0 18px !important;
+  gap: 10px !important;
+}
+
+.referral-steps-row-v2 {
+  gap: 10px !important;
+  margin-bottom: 16px !important;
+}
+
+.referral-applied-pill {
+  margin-top: 2px !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 11px 14px !important;
+}
+
+.referral-apply-inline {
+  margin-top: 4px !important;
+  padding-top: 14px !important;
+}
+
+.referral-history-card {
+  padding: 22px 24px !important;
+}
+
+.referral-panel .saved-milestone-strip {
+  margin-bottom: 18px !important;
+  padding: 14px 18px !important;
+}
+
+/* 4. Comprehensive Dark Theme Readability & Contrast Fixes */
+[data-theme="dark"] .dashboard-page.macos-window .nav-item.macos-nav-item {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .nav-item.macos-nav-item:hover {
+  background: #1b1e2e !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .nav-item.macos-nav-item.active {
+  color: #a5b4fc !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .nav-item.macos-nav-item.active .nav-icon {
+  color: #a5b4fc !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .lg-sidebar-active-pill {
+  background: rgba(124, 110, 255, 0.16) !important;
+}
+
+[data-theme="dark"] .nav-wallet-hint {
+  color: #94a3b8 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .sidebar-upgrade-card {
+  background: #1b1e2e !important;
+  border-color: rgba(124, 110, 255, 0.28) !important;
+}
+
+[data-theme="dark"] .sidebar-upgrade-title,
+[data-theme="dark"] .overview-card-head h2,
+[data-theme="dark"] .overview-live-value,
+[data-theme="dark"] .overview-mini-metric strong,
+[data-theme="dark"] .overview-channel-stat,
+[data-theme="dark"] .overview-activity-text strong,
+[data-theme="dark"] .kpi-saas-card strong,
+[data-theme="dark"] .referral-history-head h3,
+[data-theme="dark"] .plan-tier-title,
+[data-theme="dark"] .settings-card h3,
+[data-theme="dark"] .toggle-row strong,
+[data-theme="dark"] .header-popover-head strong,
+[data-theme="dark"] .header-popover-alert-item strong,
+[data-theme="dark"] .header-popover-account-head strong {
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .page-canvas-head .dashboard-header-subtitle,
+[data-theme="dark"] .sidebar-upgrade-copy,
+[data-theme="dark"] .kpi-saas-card .stat-label,
+[data-theme="dark"] .kpi-delta-row,
+[data-theme="dark"] .overview-live-sub,
+[data-theme="dark"] .overview-card-sub,
+[data-theme="dark"] .overview-mini-metric span,
+[data-theme="dark"] .overview-channel-label,
+[data-theme="dark"] .overview-activity-text small,
+[data-theme="dark"] .overview-chart-yaxis,
+[data-theme="dark"] .overview-chart-xlabels,
+[data-theme="dark"] .finder-bar-field label,
+[data-theme="dark"] .finder-leads-count-label,
+[data-theme="dark"] .finder-rate-note,
+[data-theme="dark"] .finder-slider-ticks,
+[data-theme="dark"] .table-lead-name-cell small,
+[data-theme="dark"] .table-email-cell,
+[data-theme="dark"] .table-time-cell,
+[data-theme="dark"] .saas-table-card-head p,
+[data-theme="dark"] .saas-table-footer,
+[data-theme="dark"] .table-empty-cell,
+[data-theme="dark"] .wallet-balance-meta,
+[data-theme="dark"] .recharge-subtitle,
+[data-theme="dark"] .coupon-helper-lines,
+[data-theme="dark"] .wallet-reward-head small,
+[data-theme="dark"] .recharge-summary-meta,
+[data-theme="dark"] .referral-link-v2-head p,
+[data-theme="dark"] .referral-apply-inline label,
+[data-theme="dark"] .referral-history-head small,
+[data-theme="dark"] .plan-tier-desc,
+[data-theme="dark"] .plan-feature-item,
+[data-theme="dark"] .plan-price-period,
+[data-theme="dark"] .settings-card p,
+[data-theme="dark"] .settings-card label,
+[data-theme="dark"] .toggle-row small,
+[data-theme="dark"] .header-popover-alert-item small,
+[data-theme="dark"] .header-popover-account-head small,
+[data-theme="dark"] .header-popover-empty,
+[data-theme="dark"] .saas-breadcrumb .crumb-muted,
+[data-theme="dark"] .saas-breadcrumb .crumb-sep {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .dashboard-page .overview-detail-card,
+[data-theme="dark"] .dashboard-page .referral-link-card-v2,
+[data-theme="dark"] .dashboard-page .referral-history-card,
+[data-theme="dark"] .dashboard-page .recharge-card,
+[data-theme="dark"] .dashboard-page .coupon-card,
+[data-theme="dark"] .dashboard-page .wallet-hero-compact,
+[data-theme="dark"] .dashboard-page .settings-card {
+  background: #151724 !important;
+  border-color: rgba(226, 232, 255, 0.13) !important;
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .overview-mini-metric,
+[data-theme="dark"] .overview-activity-row,
+[data-theme="dark"] .referral-history-table th,
+[data-theme="dark"] .dashboard-page .finder-mode-link,
+[data-theme="dark"] .dashboard-page .recharge-currency-prefix {
+  background: #1b1e2e !important;
+  border-color: rgba(226, 232, 255, 0.13) !important;
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] .overview-activity-row.is-clickable:hover {
+  background: #22263b !important;
+  border-color: rgba(124, 110, 255, 0.4) !important;
+}
+
+[data-theme="dark"] .overview-grid-line {
+  stroke: rgba(226, 232, 255, 0.08) !important;
+}
+
+[data-theme="dark"] .overview-progress-track {
+  background: rgba(226, 232, 255, 0.12) !important;
+}
+
+[data-theme="dark"] .referral-history-table td {
+  color: #e2e8f0 !important;
+  border-bottom-color: rgba(226, 232, 255, 0.08) !important;
+}
+
+[data-theme="dark"] .dashboard-page .referral-applied-pill {
+  background: rgba(124, 110, 255, 0.14) !important;
+  border-color: rgba(124, 110, 255, 0.28) !important;
+  color: #e0e7ff !important;
+}
+
+[data-theme="dark"] .dashboard-page .top-saas-actions .header-clean-icon-btn {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .dashboard-page .top-saas-actions .header-clean-icon-btn:hover {
+  background: rgba(124, 110, 255, 0.18) !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .dashboard-page input::placeholder,
+[data-theme="dark"] .dashboard-page textarea::placeholder {
+  color: #64748b !important;
+}
+
+[data-theme="dark"] .header-popover-wrap .lead-more-popover.lg-origin-menu-surface {
+  background: #151724 !important;
+  border-color: rgba(226, 232, 255, 0.16) !important;
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .header-popover-head,
+[data-theme="dark"] .header-popover-account-head {
+  border-bottom-color: rgba(226, 232, 255, 0.12) !important;
+}
+
+[data-theme="dark"] .mobile-dashboard-nav {
+  background: rgba(21, 23, 36, 0.94) !important;
+  border-color: rgba(226, 232, 255, 0.14) !important;
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .mobile-nav-pill {
+  background: #1b1e2e !important;
+  border-color: rgba(226, 232, 255, 0.16) !important;
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] .mobile-nav-pill.active {
+  background: #6d5dfc !important;
+  border-color: #6d5dfc !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .saas-soft-pill.is-neutral {
+  background: rgba(148, 163, 184, 0.16) !important;
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] .saas-soft-pill.is-emerald,
+[data-theme="dark"] .kpi-delta-pill.is-up,
+[data-theme="dark"] .overview-live-delta.is-up {
+  background: rgba(34, 197, 94, 0.18) !important;
+  color: #86efac !important;
+}
+
+[data-theme="dark"] .saas-soft-pill.is-amber {
+  background: rgba(245, 158, 11, 0.2) !important;
+  color: #fcd34d !important;
+}
+
+[data-theme="dark"] .saas-soft-pill.is-rose,
+[data-theme="dark"] .kpi-delta-pill.is-down,
+[data-theme="dark"] .overview-live-delta.is-down {
+  background: rgba(239, 68, 68, 0.2) !important;
+  color: #fca5a5 !important;
+}
+
+[data-theme="dark"] .kpi-circle-badge,
+[data-theme="dark"] .recharge-live-pill {
+  background: rgba(124, 110, 255, 0.18) !important;
+  color: #c4b5fd !important;
+}
+
+[data-theme="dark"] .overview-activity-icon.is-indigo,
+[data-theme="dark"] .overview-activity-icon.is-info {
+  background: rgba(124, 110, 255, 0.2) !important;
+  color: #c4b5fd !important;
+}
+
+[data-theme="dark"] .overview-activity-icon.is-neutral {
+  background: rgba(148, 163, 184, 0.16) !important;
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] .overview-activity-amount.is-credit {
+  color: #86efac !important;
+}
+
+[data-theme="dark"] .overview-activity-amount.is-debit {
+  color: #cbd5e1 !important;
+}
+
+.dashboard-page.macos-window .dashboard-header.macos-header.lg-header-glass.top-saas-bar {
+  background: rgba(255, 255, 255, 0.96) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  border-bottom: 1px solid #ececf3 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .dashboard-header.macos-header.lg-header-glass.top-saas-bar {
+  background: rgba(21, 23, 36, 0.96) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  border-bottom: 1px solid rgba(226, 232, 255, 0.12) !important;
+}
