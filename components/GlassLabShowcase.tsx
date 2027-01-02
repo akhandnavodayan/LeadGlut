@@ -806,6 +806,10 @@ export function GlassLabShowcase() {
                   <p className="eyebrow dashboard-header-subtitle">Welcome back, Akhand!</p>
                 </div>
                 <div className="header-actions">
+                  <button type="button" className="whatsapp-connected macos-control" disabled>
+                    <span className="whatsapp-status-dot" aria-hidden="true" />
+                    <span>WhatsApp connected</span>
+                  </button>
                   <button type="button" className="macos-control queue-pill-btn header-util-btn header-search-cmd-btn">
                     <Search size={14} aria-hidden="true" />
                     <span>Search…</span>

@@ -198,10 +198,12 @@ export function OverviewAnalyticsSection({
     { id: "email", label: "Email Outreach", count: analytics?.channels?.email?.sent ?? 0, tone: "emerald", Icon: Mail },
     { id: "ig", label: "Instagram DM", count: analytics?.channels?.instagram?.sent ?? 0, tone: "amber", Icon: AtSign },
   ];
-  const topSegments = analytics?.topCategories ?? [];
-  const breakdownItems = topSegments.length > 0
-    ? topSegments.slice(0, 4).map((item, idx) => ({
-        id: `seg-${item.name}`,
+  const topCategories = analytics?.topCategories ?? [];
+  const topCities = analytics?.topCities ?? [];
+  const activeSegments = segmentTab === "cities" && topCities.length > 0 ? topCities : topCategories;
+  const breakdownItems = activeSegments.length > 0
+    ? activeSegments.slice(0, 4).map((item, idx) => ({
+        id: `seg-${segmentTab}-${item.name}`,
         label: item.name,
         count: item.total,
         tone: (["indigo", "blue", "emerald", "amber"] as const)[idx % 4],
@@ -298,17 +300,37 @@ export function OverviewAnalyticsSection({
         <section className="panel macos-card overview-breakdown-card" aria-label="Top Niches and Channels">
           <div className="overview-card-head">
             <div>
-              <h2>{topSegments.length > 0 ? "Top Segments" : "Top Channels"}</h2>
+              <h2>{activeSegments.length > 0 ? "Top Segments" : "Top Channels"}</h2>
             </div>
-            {onOpenSavedLeads && (
-              <button
-                type="button"
-                className="text-button overview-view-all-btn"
-                onClick={onOpenSavedLeads}
-              >
-                View all
-              </button>
-            )}
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {topCategories.length > 0 && topCities.length > 0 && (
+                <div className="segment-toggle" role="tablist" aria-label="Segment dimension">
+                  <button
+                    type="button"
+                    className={segmentTab === "categories" ? "active" : ""}
+                    onClick={() => setSegmentTab("categories")}
+                  >
+                    Niches
+                  </button>
+                  <button
+                    type="button"
+                    className={segmentTab === "cities" ? "active" : ""}
+                    onClick={() => setSegmentTab("cities")}
+                  >
+                    Cities
+                  </button>
+                </div>
+              )}
+              {onOpenSavedLeads && (
+                <button
+                  type="button"
+                  className="text-button overview-view-all-btn"
+                  onClick={onOpenSavedLeads}
+                >
+                  View all
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="overview-breakdown-list">
@@ -549,45 +571,7 @@ export function OverviewAnalyticsSection({
             </section>
           </div>
 
-          <div className="analytics-two-col">
-            <section className="panel macos-card analytics-card">
-              <div className="panel-heading compact">
-                <div>
-                  <span className="panel-kicker">Top Segments</span>
-                  <h2>Best Performing Niches</h2>
-                </div>
-                <div className="segment-toggle" role="tablist">
-                  <button
-                    type="button"
-                    className={segmentTab === "categories" ? "active" : ""}
-                    onClick={() => setSegmentTab("categories")}
-                  >
-                    Categories
-                  </button>
-                  <button
-                    type="button"
-                    className={segmentTab === "cities" ? "active" : ""}
-                    onClick={() => setSegmentTab("cities")}
-                  >
-                    Cities
-                  </button>
-                </div>
-              </div>
-              <div className="bucket-list">
-                {segmentItems.slice(0, 5).map((item) => (
-                  <div className="bucket-row" key={item.name}>
-                    <span>{item.name}</span>
-                    <small>
-                      {item.total} leads · {item.replied} replies · {item.won} won
-                    </small>
-                  </div>
-                ))}
-                {segmentItems.length === 0 && (
-                  <p className="history-empty">No segment data recorded yet.</p>
-                )}
-              </div>
-            </section>
-
+          <div className="analytics-single-col">
             <section className="panel macos-card analytics-card">
               <div className="panel-heading compact">
                 <div>

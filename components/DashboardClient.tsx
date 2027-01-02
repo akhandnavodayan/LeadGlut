@@ -777,8 +777,8 @@ export default function DashboardClient({
   const [manualUpiRequests, setManualUpiRequests] = useState<ManualUpiRequestDto[]>([]);
   const [manualUpiLoading, setManualUpiLoading] = useState(false);
   const [walletSectionTab, setWalletSectionTab] = useState<
-    "all" | "recharge" | "plans" | "referral" | "activity"
-  >("all");
+    "recharge" | "plans" | "referral" | "activity"
+  >("recharge");
   const [topUpError, setTopUpError] = useState("");
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [paymentError, setPaymentError] = useState("");
@@ -2558,19 +2558,6 @@ export default function DashboardClient({
     window.location.href = "/contact";
   };
 
-  const focusLeadSearch = () => {
-    if (!getWorkspaceCapabilities(workspaceContextRef.current).canViewDiscoveryPool) {
-      changeSection("Saved leads");
-      window.setTimeout(() => {
-        document.getElementById("saved-lead-search-input")?.focus();
-      }, 0);
-      return;
-    }
-    changeSection("Find leads");
-    window.setTimeout(() => {
-      document.getElementById("lead-search-input")?.focus();
-    }, 0);
-  };
 
   const openProfile = () => {
     setSettingsTab("general");
@@ -7520,7 +7507,10 @@ export default function DashboardClient({
                   <button
                     type="button"
                     className="primary-button sidebar-upgrade-cta macos-control"
-                    onClick={() => changeSection("Wallet")}
+                    onClick={() => {
+                      setWalletSectionTab(activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg" ? "recharge" : "plans");
+                      changeSection("Wallet");
+                    }}
                   >
                     {activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
                       ? "Add balance"
@@ -7528,8 +7518,8 @@ export default function DashboardClient({
                   </button>
                 </div>
               )}
-              <div className="workspace-switcher sidebar-workspace-meta">
-                <span className="avatar">
+              <button className="user-row sidebar-user-card" onClick={requestSignOut}>
+                <span className="avatar dark">
                   {profilePhotoUrl ? (
                     <img
                       className="profile-avatar-image"
@@ -7544,41 +7534,10 @@ export default function DashboardClient({
                   )}
                 </span>
                 <span>
-                  <strong>
-                    {workspaceResolved ? (
-                      workspaceTitle
-                    ) : (
-                      <span
-                        className="skeleton-block skeleton-meta"
-                        style={{ width: 96, height: 12, display: "inline-block" }}
-                      />
-                    )}
-                  </strong>
-                  <small>
-                    {!workspaceResolved ? (
-                      <span
-                        className="skeleton-block skeleton-meta"
-                        style={{ width: 78, height: 10, display: "inline-block", marginTop: 3 }}
-                      />
-                    ) : isTelecallerSeat ? (
-                      `Telecaller (${workspaceContext.ownerBusinessName || "Team"})`
-                    ) : workspaceCaps.isManager ? (
-                      `Manager (${workspaceContext.ownerBusinessName || "Team"})`
-                    ) : businessName ? (
-                      "Business workspace"
-                    ) : (
-                      "Personal workspace"
-                    )}
-                  </small>
-                </span>
-              </div>
-              <button className="user-row sidebar-user-card" onClick={requestSignOut}>
-                <span className="avatar dark">
-                  {renderProfileAvatar(17)}
-                </span>
-                <span>
                   <strong>{userName}</strong>
-                  <small className="sidebar-signout-label">Sign out</small>
+                  <small className="sidebar-signout-label">
+                    {businessName ? `${businessName} · ` : isTelecallerSeat ? "Telecaller · " : workspaceCaps.isManager ? "Manager · " : ""}Sign out
+                  </small>
                 </span>
                 <ArrowUpRight size={14} strokeWidth={1.7} aria-hidden="true" />
               </button>
@@ -7713,62 +7672,7 @@ export default function DashboardClient({
                   </p>
                 </div>
                 <div className="header-actions">
-                  <ExpandableSearchDock
-                    className="is-desktop-header"
-                    query={dockQuickQuery}
-                    onOpenStateChange={(open) => {
-                      if (open) {
-                        setOpenLeadMenuId(null);
-                        setOpenLeadMenuAnchor(null);
-                      }
-                    }}
-                    onQueryChange={(nextVal) => {
-                      setDockQuickQuery(nextVal);
-                      if (activeNav === "Saved leads") {
-                        setSavedLeadSearch(nextVal);
-                        setSavedPage(1);
-                      }
-                    }}
-                    placeholder="Jump tab, search leads, or filter…"
-                    searchAriaLabel="Search leads and quick actions"
-                    collapsedTabsAriaLabel="Show header tools"
-                    quickItems={[
-                      ...navItems
-                        .filter(({ label }) => allowedNavTabs.includes(label))
-                        .map(({ label }) => ({
-                          id: `desk-q-${label}`,
-                          label: `Go to ${label}`,
-                          hint: "Tab",
-                          onSelect: () => changeSection(label),
-                        })),
-                      {
-                        id: "desk-q-palette",
-                        label: "Open Command Menu",
-                        hint: "⌘K",
-                        onSelect: () => setCommandPaletteOpen(true),
-                      },
-                      {
-                        id: "desk-q-lead-search",
-                        label: "Jump to Find leads input",
-                        hint: "Leads",
-                        onSelect: focusLeadSearch,
-                      },
-                      ...(dockQuickQuery.trim()
-                        ? [
-                            {
-                              id: "desk-q-filter-saved",
-                              label: `Filter Saved leads for "${dockQuickQuery.trim()}"`,
-                              hint: "CRM",
-                              onSelect: () => {
-                                setSavedLeadSearch(dockQuickQuery.trim());
-                                setSavedPage(1);
-                                changeSection("Saved leads");
-                              },
-                            },
-                          ]
-                        : []),
-                    ]}
-                  >
+
                     <button
                       className={
                         whatsappConnected
@@ -7874,7 +7778,6 @@ export default function DashboardClient({
                     >
                       <NotificationGlyph size={15} />
                     </button>
-                  </ExpandableSearchDock>
                   <button
                     className="avatar macos-control profile-avatar-button header-util-btn has-tooltip"
                     aria-label="Open profile settings"
@@ -9114,41 +9017,7 @@ export default function DashboardClient({
                           )}
                         </span>
                       </div>
-                      <div className="saved-inline-metrics">
-                        <span>
-                          WhatsApp: <strong>{savedLeads.filter((lead) => isLeadConnected(lead)).length}</strong> sent
-                        </span>
-                        {repliedLeadCount > 0 && (
-                          <span>
-                            Replies: <strong>{repliedLeadCount}</strong>
-                          </span>
-                        )}
-                        {followupDueCount > 0 && (
-                          <span>
-                            Follow-ups: <strong>{followupDueCount}</strong>
-                          </span>
-                        )}
-                        {(instagramIntegration.connected ||
-                          instagramFollowQuota.usedToday > 0 ||
-                          instagramFollowQuota.queuedCount > 0) && (
-                          <span>
-                            IG: <strong>{instagramFollowQuota.usedToday}/{instagramFollowQuota.dailyLimit}</strong>
-                            {instagramFollowQuota.queuedCount > 0
-                              ? ` (${instagramFollowQuota.queuedCount} queued)`
-                              : ""}
-                          </span>
-                        )}
-                        {((smsIntegration.configured && smsIntegration.provider === "google_messages") ||
-                          googleMessagesQuota.linked ||
-                          googleMessagesQuota.usedToday > 0) && (
-                          <span>
-                            SIM SMS: <strong>{googleMessagesQuota.usedToday}/{googleMessagesQuota.dailyLimit}</strong>
-                            {googleMessagesQuota.queuedCount > 0
-                              ? ` (${googleMessagesQuota.queuedCount} queued)`
-                              : ""}
-                          </span>
-                        )}
-                      </div>
+
                     </div>
                     <div className="saved-header-actions">
                       {(savedLeads.length > 0 || Boolean(savedLeadSearch.trim())) && (
@@ -10640,15 +10509,14 @@ export default function DashboardClient({
                       activeId={walletSectionTab}
                       onSelect={(tabKey) =>
                         setWalletSectionTab(
-                          tabKey as "all" | "recharge" | "plans" | "referral" | "activity",
+                          tabKey as "recharge" | "plans" | "referral" | "activity",
                         )
                       }
                       items={[
-                        { id: "all", label: "Overview" },
                         { id: "recharge", label: "Recharge Wallet" },
-                        { id: "plans", label: "Growth Plans" },
+                        { id: "plans", label: "Subscription & Plans" },
                         { id: "referral", label: "Refer & Earn" },
-                        { id: "activity", label: `Activity (${walletHistory.length})` },
+                        { id: "activity", label: `Transactions (${walletHistory.length})` },
                       ]}
                     />
                   </div>
@@ -10668,7 +10536,7 @@ export default function DashboardClient({
                     </div>
                   )}
                   <div className="wallet-grid">
-                    {(walletSectionTab === "all" || walletSectionTab === "recharge") && phoneVerified && (
+                    {(walletSectionTab === "recharge") && phoneVerified && (
                       <div className="wallet-card macos-card phone-verification-card verified">
                         <div className="phone-verified-row">
                           <span className="phone-card-icon verified" aria-hidden="true">
@@ -10695,7 +10563,7 @@ export default function DashboardClient({
                         </span>
                       </div>
                     )}
-                    {(walletSectionTab === "all" || walletSectionTab === "recharge") && !phoneVerified && (
+                    {(walletSectionTab === "recharge") && !phoneVerified && (
                       <div
                         className="wallet-card macos-card phone-verification-card"
                       >
@@ -10734,7 +10602,7 @@ export default function DashboardClient({
                         {renderPhoneVerificationFlow("card")}
                       </div>
                     )}
-                    {(walletSectionTab === "all" || walletSectionTab === "recharge") && (
+                    {(walletSectionTab === "recharge") && (
                       <>
                         {paymentConfig.enabled ? (
                           <ManualUpiRechargeCard
@@ -10890,7 +10758,7 @@ export default function DashboardClient({
                         )}
                       </>
                     )}
-                    {(walletSectionTab === "all" || walletSectionTab === "referral") && (
+                    {(walletSectionTab === "referral") && (
                     <SectionErrorBoundary sectionName="Referral Program">
                       <ReferralWalletCard
                         referral={referralSummary}
@@ -10900,7 +10768,7 @@ export default function DashboardClient({
                       />
                     </SectionErrorBoundary>
                     )}
-                    {(walletSectionTab === "all" || walletSectionTab === "plans") && (
+                    {(walletSectionTab === "plans") && (
                     <SectionErrorBoundary sectionName="Workspace Plans">
                       <WorkspacePlansCard
                         getToken={getStableAuthToken}
@@ -11005,7 +10873,7 @@ export default function DashboardClient({
                       onDismiss={() => setPaymentError("")}
                     />
                   )}
-                  {(walletSectionTab === "all" || walletSectionTab === "activity") && (
+                  {(walletSectionTab === "activity") && (
                   <div className="history-card panel wallet-activity-card macos-card">
                     <div className="panel-heading compact">
                       <div>
