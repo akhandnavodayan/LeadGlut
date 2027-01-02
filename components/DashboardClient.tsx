@@ -545,6 +545,10 @@ type CashfreeSdkInstance = {
     paymentSessionId: string;
     redirectTarget?: "_self" | "_blank" | "_top" | "_modal" | HTMLElement;
   }) => Promise<{ error?: { message?: string }; redirect?: boolean; paymentDetails?: unknown }>;
+  subscriptionsCheckout?: (options: {
+    subsSessionId: string;
+    redirectTarget?: "_self" | "_blank" | "_top" | "_modal" | HTMLElement;
+  }) => Promise<{ error?: { message?: string }; redirect?: boolean; [key: string]: unknown }>;
 };
 
 declare global {
@@ -820,29 +824,33 @@ export default function DashboardClient({
   const [topUpAmount, setTopUpAmount] = useState(1);
   const [minRechargeInr, setMinRechargeInr] = useState(1);
   const [paymentConfig, setPaymentConfig] = useState<ManualUpiConfigView>(() => {
-    const enabled =
-      String(process.env.NEXT_PUBLIC_MANUAL_UPI_ENABLED || "").trim().toLowerCase() === "true";
+    const manualFlagRaw = String(process.env.NEXT_PUBLIC_MANUAL_UPI_ENABLED || "").trim().toLowerCase();
+    const enabled = manualFlagRaw === "true";
     const envProvider = String(process.env.NEXT_PUBLIC_PAYMENTS_PROVIDER || "").trim().toLowerCase();
-    const provider: ManualUpiConfigView["provider"] = enabled
-      ? "manual_upi"
-      : envProvider === "cashfree_test"
-        ? "cashfree_test"
-        : envProvider === "cashfree_prod"
+    const provider: ManualUpiConfigView["provider"] =
+      manualFlagRaw === "false"
+        ? envProvider === "cashfree_prod"
           ? "cashfree_prod"
           : envProvider === "razorpay"
             ? "razorpay"
-            : "manual_upi";
+            : "cashfree_test"
+        : enabled
+          ? "manual_upi"
+          : envProvider === "cashfree_prod"
+            ? "cashfree_prod"
+            : envProvider === "razorpay"
+              ? "razorpay"
+              : "cashfree_test";
     const upiId = String(process.env.NEXT_PUBLIC_MANUAL_UPI_ID || "").trim();
     const payeeName = String(process.env.NEXT_PUBLIC_MANUAL_UPI_NAME || "LeadGlut").trim() || "LeadGlut";
     return {
       provider,
-      enabled: provider === "manual_upi",
+      enabled: provider === "manual_upi" && manualFlagRaw !== "false",
       upiId,
       payeeName,
       configured: Boolean(upiId),
     };
   });
-  const [cashfreeManualFallback, setCashfreeManualFallback] = useState(false);
   const [manualUpiRequests, setManualUpiRequests] = useState<ManualUpiRequestDto[]>([]);
   const [manualUpiLoading, setManualUpiLoading] = useState(false);
   const [headerNotifOpen, setHeaderNotifOpen] = useState(false);
@@ -10359,10 +10367,7 @@ export default function DashboardClient({
                   )}
 
                   <div className="wallet-two-col-grid">
-                    {paymentConfig.enabled ||
-                    ((paymentConfig.provider === "cashfree_test" || paymentConfig.provider === "cashfree_prod") &&
-                      paymentConfig.configured &&
-                      cashfreeManualFallback) ? (
+                    {paymentConfig.enabled ? (
                       <ManualUpiRechargeCard
                         minRechargeInr={minRechargeInr}
                         topUpAmount={topUpAmount}
@@ -10375,15 +10380,6 @@ export default function DashboardClient({
                         userEmail={profileEmail || auth.currentUser?.email || ""}
                         getToken={getStableAuthToken}
                         onNotify={notifyStableToast}
-                        {...(!paymentConfig.enabled
-                          ? {
-                              onSwitchToGateway: () => setCashfreeManualFallback(false),
-                              gatewayLabel:
-                                paymentConfig.provider === "cashfree_prod"
-                                  ? "Use Cashfree Instant Checkout"
-                                  : "Use Cashfree Sandbox Checkout",
-                            }
-                          : {})}
                         onRequestSubmitted={(created) => {
                           invalidateDedupedRequests(
                             `ws:${auth.currentUser?.uid || ""}:manual-upi-requests`,
@@ -10462,18 +10458,6 @@ export default function DashboardClient({
                           </button>
                         </div>
                         {topUpError && <p className="field-error-text">{topUpError}</p>}
-                        {(paymentConfig.provider === "cashfree_test" || paymentConfig.provider === "cashfree_prod") &&
-                          paymentConfig.configured && (
-                            <div style={{ marginTop: 8 }}>
-                              <button
-                                type="button"
-                                className="phone-link-action"
-                                onClick={() => setCashfreeManualFallback(true)}
-                              >
-                                Or pay via Manual UPI QR + 12-digit UTR fallback →
-                              </button>
-                            </div>
-                          )}
                       </form>
                     )}
 
@@ -10739,10 +10723,20 @@ export default function DashboardClient({
                           const cf = window.Cashfree({
                             mode: order.provider === "cashfree_prod" ? "production" : "sandbox",
                           });
-                          const cfOutcome = await cf.checkout({
-                            paymentSessionId: sessionId,
-                            redirectTarget: "_modal",
-                          });
+                          const cfOutcome =
+                            order.mode === "autopay"
+                              ? typeof cf.subscriptionsCheckout === "function"
+                                ? await cf.subscriptionsCheckout({
+                                    subsSessionId: sessionId,
+                                    redirectTarget: "_modal",
+                                  })
+                                : (() => {
+                                    throw new Error("Cashfree Subscriptions checkout SDK is unavailable.");
+                                  })()
+                              : await cf.checkout({
+                                  paymentSessionId: sessionId,
+                                  redirectTarget: "_modal",
+                                });
                           if (cfOutcome?.error) {
                             throw new Error(
                               cfOutcome.error.message || "Cashfree sandbox checkout was cancelled.",

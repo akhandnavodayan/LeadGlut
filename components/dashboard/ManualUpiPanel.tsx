@@ -76,8 +76,6 @@ export function ManualUpiRechargeCard({
   getToken,
   onNotify,
   onRequestSubmitted,
-  onSwitchToGateway,
-  gatewayLabel,
 }: {
   minRechargeInr: number;
   topUpAmount: number;
@@ -88,8 +86,6 @@ export function ManualUpiRechargeCard({
   getToken: () => Promise<string | null>;
   onNotify: (message: string, options?: { type?: "success" | "error" | "warning" | "info" }) => void;
   onRequestSubmitted: (request: ManualUpiRequestDto) => void;
-  onSwitchToGateway?: () => void;
-  gatewayLabel?: string;
 }) {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [utrInput, setUtrInput] = useState("");
@@ -326,17 +322,6 @@ export function ManualUpiRechargeCard({
             ? `Unlocks up to ${topUpAmount.toLocaleString("en-IN")} qualified lead${topUpAmount === 1 ? "" : "s"} · Opens LeadGlut UPI QR checkout`
             : `Enter ₹${minRechargeInr.toLocaleString("en-IN")} to ₹10,000 for LeadGlut UPI checkout.`}
         </small>
-        {onSwitchToGateway && (
-          <div style={{ marginTop: 8 }}>
-            <button
-              type="button"
-              className="phone-link-action"
-              onClick={onSwitchToGateway}
-            >
-              {gatewayLabel || "Use instant online checkout instead"} →
-            </button>
-          </div>
-        )}
       </form>
 
       {checkoutOpen &&

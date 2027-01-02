@@ -268,6 +268,7 @@ async function handlePost(request: NextRequest) {
       eventType === "SUBSCRIPTION_STATUS_CHANGED" ||
       eventType === "SUBSCRIPTION_PAYMENT_SUCCESS" ||
       eventType === "SUBSCRIPTION_PAYMENT_FAILED" ||
+      eventType === "SUBSCRIPTION_PAYMENT_CANCELLED" ||
       eventType === "SUBSCRIPTION_AUTH_STATUS"
     ) {
       const subDetails = data.subscription_details || data.subscription || {};
@@ -295,7 +296,7 @@ async function handlePost(request: NextRequest) {
         return NextResponse.json({ ok: true, skipped: true }, { headers: { "Cache-Control": "no-store" } });
       }
 
-      if (eventType === "SUBSCRIPTION_PAYMENT_FAILED") {
+      if (eventType === "SUBSCRIPTION_PAYMENT_FAILED" || eventType === "SUBSCRIPTION_PAYMENT_CANCELLED") {
         logger.warn("cashfree.webhook_subscription_payment_failed", {
           event: eventType,
           subscriptionId: subscriptionId.slice(0, 48),
@@ -383,7 +384,7 @@ async function handlePost(request: NextRequest) {
         );
       }
 
-      const activeStatuses = new Set(["active", "authenticated", "initialized"]);
+      const activeStatuses = new Set(["active", "authenticated", "initialized", "initialised"]);
       await updateWorkspaceAutopayState({
         db,
         userId: uid,

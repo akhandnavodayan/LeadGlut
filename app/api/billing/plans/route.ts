@@ -390,7 +390,8 @@ async function handlePost(request: NextRequest) {
         }
 
         const rawStatus = String(cfSubscription.subscription_status || "").trim().toUpperCase();
-        if (rawStatus !== "ACTIVE" && rawStatus !== "AUTHENTICATED" && rawStatus !== "INITIALIZED") {
+        const validVerifyStatuses = new Set(["ACTIVE", "AUTHENTICATED", "INITIALIZED", "INITIALISED"]);
+        if (!validVerifyStatuses.has(rawStatus)) {
           return NextResponse.json(
             {
               error: "Cashfree Autopay mandate authorization has not completed yet.",
@@ -757,7 +758,11 @@ async function handlePost(request: NextRequest) {
         const subscriptionId = `cf_sub_${plan.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8)}_${user.uid
           .replace(/[^a-zA-Z0-9]/g, "")
           .slice(0, 8)}_${Date.now()}`.slice(0, 48);
-        const appUrl = String(process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
+        const appUrl = String(
+          process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "",
+        )
+          .trim()
+          .replace(/\/+$/, "");
 
         let cfPlanId: string;
         let subscription: {
@@ -902,7 +907,11 @@ async function handlePost(request: NextRequest) {
       const orderId = `cf_ord_plan_${plan.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8)}_${user.uid
         .replace(/[^a-zA-Z0-9]/g, "")
         .slice(0, 8)}_${Date.now()}`.slice(0, 48);
-      const appUrl = String(process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
+      const appUrl = String(
+        process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "",
+      )
+        .trim()
+        .replace(/\/+$/, "");
 
       let gatewayOrder: {
         order_id?: string;

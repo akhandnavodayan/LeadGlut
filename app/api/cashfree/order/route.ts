@@ -37,7 +37,11 @@ function resolveCustomerPhone(rawPhone: unknown): string {
 }
 
 function buildSandboxNotifyUrl(): string | undefined {
-  const appUrl = String(process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
+  const appUrl = String(
+    process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "",
+  )
+    .trim()
+    .replace(/\/+$/, "");
   if (!appUrl.startsWith("https://")) return undefined;
   return `${appUrl}/api/webhooks/cashfree`;
 }

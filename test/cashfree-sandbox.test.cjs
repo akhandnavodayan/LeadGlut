@@ -965,10 +965,21 @@ test("Cashfree prod PG routing, webhook test button + x-idempotency-key dedupe, 
       },
     });
 
-    const orderRoute = loadModule("app/api/cashfree/order/route.ts");
-    const plansRoute = loadModule("app/api/billing/plans/route.ts");
-    const webhookRoute = loadModule("app/api/webhooks/cashfree/route.ts");
-    const manualSubmitRoute = loadModule("app/api/wallet/manual-upi/submit/route.ts");
+        // Seed a historical UTR record to verify historical ledger records stay readable while Manual UPI is disabled
+        db.seed("manual_upi_requests/hist-utr-1", {
+          id: "hist-utr-1",
+          uid: "uid-prod-owner",
+          amountInr: 100,
+          utr: "987654321012",
+          status: "approved",
+          createdAt: new Date("2027-01-01T10:00:00.000Z"),
+        });
+
+        const orderRoute = loadModule("app/api/cashfree/order/route.ts");
+        const plansRoute = loadModule("app/api/billing/plans/route.ts");
+        const webhookRoute = loadModule("app/api/webhooks/cashfree/route.ts");
+        const manualSubmitRoute = loadModule("app/api/wallet/manual-upi/submit/route.ts");
+        const manualMyRequestsRoute = loadModule("app/api/wallet/manual-upi/my-requests/route.ts");
 
     await withEnv(
       {
@@ -976,11 +987,16 @@ test("Cashfree prod PG routing, webhook test button + x-idempotency-key dedupe, 
         CASHFREE_PROD_CLIENT_ID: "cf_prod_pg_id_mock",
         CASHFREE_PROD_CLIENT_SECRET: "cf_prod_pg_secret_placeholder",
         CASHFREE_PROD_WEBHOOK_SECRET: "cf_prod_wh_secret_placeholder",
+        NEXT_PUBLIC_MANUAL_UPI_ENABLED: "false",
         NEXT_PUBLIC_MANUAL_UPI_ID: "merchant@ybl",
         NEXT_PUBLIC_MANUAL_UPI_NAME: "LeadGlut",
         MONGODB_URI: null,
       },
       async () => {
+        // Explicit NEXT_PUBLIC_MANUAL_UPI_ENABLED=false disables Manual UPI everywhere
+        assert.equal(getManualUpiConfig({ PAYMENTS_PROVIDER: "manual_upi", NEXT_PUBLIC_MANUAL_UPI_ENABLED: "false" }).enabled, false);
+        assert.equal(getPaymentsProvider({ NEXT_PUBLIC_MANUAL_UPI_ENABLED: "false" }), "cashfree_test");
+
         // Production Cashfree order routes exclusively to api.cashfree.com
         const orderRes = await orderRoute.POST(
           buildReq("https://leadglut.in/api/cashfree/order", { amount: 25 }),
@@ -1001,14 +1017,26 @@ test("Cashfree prod PG routing, webhook test button + x-idempotency-key dedupe, 
         assert.equal(subBlocked.status, 403);
         assert.equal((await subBlocked.json()).code, "CASHFREE_SUBSCRIPTIONS_NOT_ACTIVATED");
 
-        // Manual UPI fallback continues accepting 12-digit UTR submissions when configured
-        const fallbackRes = await manualSubmitRoute.POST(
+        // Manual UPI submissions are gated off (503) while historical UTR records remain readable
+        const blockedManualRes = await manualSubmitRoute.POST(
           buildReq("https://leadglut.in/api/wallet/manual-upi/submit", {
             amountInr: 100,
             utr: "987654321012",
           }),
         );
-        assert.equal(fallbackRes.status, 201);
+        assert.equal(blockedManualRes.status, 503);
+        assert.equal((await blockedManualRes.json()).code, "MANUAL_UPI_UNAVAILABLE");
+
+        const historyRes = await manualMyRequestsRoute.GET(
+          new NextRequest("https://leadglut.in/api/wallet/manual-upi/my-requests", {
+            headers: { authorization: "Bearer tok-prod-owner" },
+          }),
+        );
+        assert.equal(historyRes.status, 200);
+        const historyBody = await historyRes.json();
+        assert.equal(historyBody.requests.length, 1);
+        assert.equal(historyBody.requests[0].utr, "987654321012");
+        assert.equal(historyBody.paymentConfig.enabled, false);
 
         // Cashfree Webhook Test button payload returns 200 when signed & 401 when unsigned
         const tsHeader = "1798900010000";
@@ -1087,6 +1115,39 @@ test("Cashfree prod PG routing, webhook test button + x-idempotency-key dedupe, 
         const dupJson = await whDuplicate.json();
         assert.equal(dupJson.credited, false);
         assert.equal(dupJson.duplicate, true);
+
+        // Subscription payment cancellation webhook is safely acknowledged (200) and UI wires subscriptionsCheckout
+        const subCancelPayBody = JSON.stringify({
+          event: "SUBSCRIPTION_PAYMENT_CANCELLED",
+          event_id: "evt_cf_sub_cancel_1",
+          data: {
+            subscription: {
+              subscription_id: "cf_sub_cancel_test_1",
+              subscription_tags: { firebaseUid: "uid-prod-owner", planId: "starter" },
+            },
+            payment: {
+              cf_payment_id: "77001122",
+              payment_status: "CANCELLED",
+            },
+          },
+        });
+        const subCancelSig = signCashfreeWebhook({
+          rawBody: subCancelPayBody,
+          timestamp: tsHeader,
+          secret: "cf_prod_wh_secret_placeholder",
+        });
+        const subCancelRes = await webhookRoute.POST(
+          buildReq("https://leadglut.in/api/webhooks/cashfree", subCancelPayBody, {
+            token: "",
+            headers: { "x-webhook-timestamp": tsHeader, "x-webhook-signature": subCancelSig },
+          }),
+        );
+        assert.equal(subCancelRes.status, 200);
+        assert.equal((await subCancelRes.json()).recorded, true);
+
+        const dashSrc = fs.readFileSync(path.join(PROJECT_ROOT, "components/DashboardClient.tsx"), "utf8");
+        assert.match(dashSrc, /subscriptionsCheckout/);
+        assert.doesNotMatch(dashSrc, /Or pay via Manual UPI QR/);
       },
     );
   } finally {

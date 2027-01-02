@@ -21,12 +21,10 @@ async function handlePost(request: NextRequest) {
   try {
     const user = await requireUser(request, { allowQuotaFallback: true });
     const paymentConfig = getManualUpiConfig();
-    const allowFallbackForCashfree =
-      paymentConfig.provider === "cashfree_test" || paymentConfig.provider === "cashfree_prod";
-    if (!paymentConfig.configured || (!paymentConfig.enabled && !allowFallbackForCashfree)) {
+    if (!paymentConfig.enabled || !paymentConfig.configured) {
       return NextResponse.json(
         {
-          error: "Manual UPI recharge is not enabled or configured right now.",
+          error: "Manual UPI recharge is disabled right now.",
           code: "MANUAL_UPI_UNAVAILABLE",
         },
         { status: 503, headers: { "Cache-Control": "no-store" } },
