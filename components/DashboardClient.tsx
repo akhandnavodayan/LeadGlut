@@ -9,19 +9,24 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  BookmarkCheck,
   Calendar,
   Check,
+  Compass,
   Copy,
+  CreditCard,
   Crown,
   Download,
   FileText,
   Globe,
+  Home,
   Mail,
   MessageCircle,
   MessageSquare,
   MoreHorizontal,
   Phone,
   Search as SearchIcon,
+  Settings as SettingsCog,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -154,8 +159,6 @@ import { createLatestRequestGuard } from "../lib/debounced-search";
 import { scheduleIdleTask } from "../lib/idle-tasks";
 import {
   ContactGlyph,
-  HeartGlyph,
-  HomeGlyph,
   InstagramGlyph,
   Logo,
   NotificationGlyph,
@@ -548,10 +551,10 @@ declare global {
 }
 
 const navItems = [
-  { label: "Overview", icon: HomeGlyph },
-  { label: "Find leads", icon: SearchGlyph },
-  { label: "Saved leads", icon: HeartGlyph },
-  { label: "Wallet", icon: WalletGlyph },
+  { label: "Overview", icon: Home },
+  { label: "Find leads", icon: Compass },
+  { label: "Saved leads", icon: BookmarkCheck },
+  { label: "Wallet", icon: CreditCard },
 ];
 
 type WalletHistoryItem = {
@@ -7425,53 +7428,10 @@ export default function DashboardClient({
       <StackRecedeStage active={hasActiveSheetOverlay}>
       <main id="main-content" tabIndex={-1} className="dashboard-page macos-window">
         <aside className="sidebar macos-sidebar">
-          <Logo />
-          <div className="workspace-switcher">
-            <span className="avatar">
-              {profilePhotoUrl ? (
-                <img
-                    className="profile-avatar-image"
-                    src={profilePhotoUrl}
-                    alt={`${workspaceTitle} picture`}
-                    width={36}
-                    height={36}
-                    decoding="async"
-                  />
-                ) : (
-                  workspaceInitials
-                )}
-              </span>
-              <span>
-                <strong>
-                  {workspaceResolved ? (
-                    workspaceTitle
-                  ) : (
-                    <span
-                      className="skeleton-block skeleton-meta"
-                      style={{ width: 112, height: 14, display: "inline-block" }}
-                    />
-                  )}
-                </strong>
-                <small>
-                  {!workspaceResolved ? (
-                    <span
-                      className="skeleton-block skeleton-meta"
-                      style={{ width: 88, height: 11, display: "inline-block", marginTop: 4 }}
-                    />
-                  ) : isTelecallerSeat ? (
-                    `Telecaller (${workspaceContext.ownerBusinessName || "Team"})`
-                  ) : workspaceCaps.isManager ? (
-                    `Manager (${workspaceContext.ownerBusinessName || "Team"})`
-                  ) : businessName ? (
-                    "Business workspace"
-                  ) : (
-                    "Personal workspace"
-                  )}
-                </small>
-              </span>
-              <span className="chevron">⌄</span>
-            </div>
-            <nav className="side-nav" aria-label="Dashboard navigation">
+          <div className="sidebar-brand-wrap">
+            <Logo />
+          </div>
+          <nav className="side-nav" aria-label="Dashboard navigation">
               {!workspaceResolved ? (
                 <>
                   <div className="nav-item macos-nav-item" aria-hidden="true">
@@ -7482,63 +7442,63 @@ export default function DashboardClient({
                   </div>
                 </>
               ) : (
-                navItems
-                  .filter(({ label }) => allowedNavTabs.includes(label))
-                  .map(({ label, icon: Icon }) => (
-                    <button
-                      className={
-                        activeNav === label
-                          ? "nav-item macos-nav-item active"
-                          : "nav-item macos-nav-item"
-                      }
-                      key={label}
-                      onClick={() => changeSection(label)}
-                    >
-                      {activeNav === label && (
-                        <motion.span
-                          layoutId="workspace-sidebar-pill"
-                          className="lg-sidebar-active-pill"
-                          transition={prefersReducedMotion ? { duration: 0.12 } : FEEL_SPRING_SMALL}
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span className="nav-icon">
-                        <Icon size={15} />
-                      </span>
-                      <span className="nav-item-label">{label}</span>
-                    </button>
-                  ))
+                <>
+                  {navItems
+                    .filter(({ label }) => allowedNavTabs.includes(label))
+                    .map(({ label, icon: Icon }) => (
+                      <button
+                        className={
+                          activeNav === label
+                            ? "nav-item macos-nav-item active"
+                            : "nav-item macos-nav-item"
+                        }
+                        key={label}
+                        onClick={() => changeSection(label)}
+                      >
+                        {activeNav === label && (
+                          <motion.span
+                            layoutId="workspace-sidebar-pill"
+                            className="lg-sidebar-active-pill"
+                            transition={prefersReducedMotion ? { duration: 0.12 } : FEEL_SPRING_SMALL}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="nav-icon">
+                          <Icon size={17} strokeWidth={1.8} />
+                        </span>
+                        <span className="nav-item-label">{label}</span>
+                      </button>
+                    ))}
+                  <button
+                    className={
+                      activeNav === "Settings"
+                        ? "nav-item macos-nav-item active"
+                        : "nav-item macos-nav-item"
+                    }
+                    onClick={() => changeSection("Settings")}
+                  >
+                    {activeNav === "Settings" && (
+                      <motion.span
+                        layoutId="workspace-sidebar-pill"
+                        className="lg-sidebar-active-pill"
+                        transition={prefersReducedMotion ? { duration: 0.12 } : FEEL_SPRING_SMALL}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="nav-icon">
+                      <SettingsCog size={17} strokeWidth={1.8} />
+                    </span>
+                    <span className="nav-item-label">Settings</span>
+                  </button>
+                </>
               )}
             </nav>
             <div className="sidebar-bottom">
-              {workspaceResolved && (
-                <button
-                  className={
-                    activeNav === "Settings"
-                      ? "nav-item macos-nav-item active"
-                      : "nav-item macos-nav-item"
-                  }
-                  onClick={() => changeSection("Settings")}
-                >
-                  {activeNav === "Settings" && (
-                    <motion.span
-                      layoutId="workspace-sidebar-pill"
-                      className="lg-sidebar-active-pill"
-                      transition={prefersReducedMotion ? { duration: 0.12 } : FEEL_SPRING_SMALL}
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="nav-icon">
-                    <SettingsGlyph size={15} />
-                  </span>
-                  <span className="nav-item-label">Settings</span>
-                </button>
-              )}
               {workspaceResolved && !isTelecallerSeat && (
                 <div className="sidebar-upgrade-card">
                   <div className="sidebar-upgrade-top">
                     <span className="sidebar-upgrade-icon" aria-hidden="true">
-                      <Crown size={15} />
+                      <Crown size={16} strokeWidth={1.9} />
                     </span>
                     <strong className="sidebar-upgrade-title">
                       {activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
@@ -7555,7 +7515,7 @@ export default function DashboardClient({
                   <p className="sidebar-upgrade-copy">
                     {activeWorkspacePlan?.planId && activeWorkspacePlan.planId !== "payg"
                       ? `₹${Math.round(balance).toLocaleString("en-IN")} wallet balance ready for outreach.`
-                      : "Unlock auto-leads, team seats & Growth plans."}
+                      : "Unlock all features and take your outreach to the next level."}
                   </p>
                   <button
                     type="button"
@@ -7568,6 +7528,50 @@ export default function DashboardClient({
                   </button>
                 </div>
               )}
+              <div className="workspace-switcher sidebar-workspace-meta">
+                <span className="avatar">
+                  {profilePhotoUrl ? (
+                    <img
+                      className="profile-avatar-image"
+                      src={profilePhotoUrl}
+                      alt={`${workspaceTitle} picture`}
+                      width={36}
+                      height={36}
+                      decoding="async"
+                    />
+                  ) : (
+                    workspaceInitials
+                  )}
+                </span>
+                <span>
+                  <strong>
+                    {workspaceResolved ? (
+                      workspaceTitle
+                    ) : (
+                      <span
+                        className="skeleton-block skeleton-meta"
+                        style={{ width: 96, height: 12, display: "inline-block" }}
+                      />
+                    )}
+                  </strong>
+                  <small>
+                    {!workspaceResolved ? (
+                      <span
+                        className="skeleton-block skeleton-meta"
+                        style={{ width: 78, height: 10, display: "inline-block", marginTop: 3 }}
+                      />
+                    ) : isTelecallerSeat ? (
+                      `Telecaller (${workspaceContext.ownerBusinessName || "Team"})`
+                    ) : workspaceCaps.isManager ? (
+                      `Manager (${workspaceContext.ownerBusinessName || "Team"})`
+                    ) : businessName ? (
+                      "Business workspace"
+                    ) : (
+                      "Personal workspace"
+                    )}
+                  </small>
+                </span>
+              </div>
               <button className="user-row sidebar-user-card" onClick={requestSignOut}>
                 <span className="avatar dark">
                   {renderProfileAvatar(17)}
@@ -7695,8 +7699,8 @@ export default function DashboardClient({
                   <p className="eyebrow dashboard-header-subtitle">
                     {workspaceResolved
                       ? activeNav === "Overview"
-                        ? `${getTimeGreeting()}, ${userName} · ${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
-                        : `${userName} · ${
+                        ? `Welcome back, ${userName}!`
+                        : `${getTimeGreeting()}, ${userName} · ${
                             activeWorkspacePlan?.planId === "starter"
                               ? "Starter Growth"
                               : activeWorkspacePlan?.planId === "agency"
@@ -8024,12 +8028,10 @@ export default function DashboardClient({
                 <div className="stats-grid stats-grid-4">
                   {workspaceCaps.canViewWallet && (
                   <article className="stat-card macos-card kpi-saas-card">
-                    <div className="kpi-card-top">
-                      <span className="kpi-icon-badge is-indigo" aria-hidden="true">
-                        <WalletIcon size={15} />
-                      </span>
-                      <span className="stat-label">Wallet balance</span>
-                    </div>
+                    <span className="kpi-circle-badge is-indigo" aria-hidden="true">
+                      <WalletIcon size={16} strokeWidth={1.9} />
+                    </span>
+                    <span className="stat-label">Wallet Balance</span>
                     <strong>
                       {walletReady ? (
                         <RollingNumber prefix="₹" value={balance} />
@@ -8042,7 +8044,7 @@ export default function DashboardClient({
                         <span className="skeleton-block skeleton-meta" />
                       ) : walletHistory.length ? (
                         <>
-                          <span className="kpi-delta-pill is-up">↑ {walletHistory.length} txns</span>
+                          <span className="kpi-delta-text is-up">↑ {walletHistory.length} txns</span>
                           <span>recent ledger</span>
                         </>
                       ) : (
@@ -8053,12 +8055,10 @@ export default function DashboardClient({
                   )}
                   {workspaceCaps.canViewDiscoveryPool && (
                   <article className="stat-card macos-card kpi-saas-card">
-                    <div className="kpi-card-top">
-                      <span className="kpi-icon-badge is-blue" aria-hidden="true">
-                        <Users size={15} />
-                      </span>
-                      <span className="stat-label">Available pool</span>
-                    </div>
+                    <span className="kpi-circle-badge is-indigo" aria-hidden="true">
+                      <Users size={16} strokeWidth={1.9} />
+                    </span>
+                    <span className="stat-label">Available Pool</span>
                     <strong>
                       {walletReady || availableLeads.length > 0 ? (
                         <RollingNumber value={availableLeads.length} />
@@ -8071,8 +8071,8 @@ export default function DashboardClient({
                         <span className="skeleton-block skeleton-meta" />
                       ) : availableLeads.length ? (
                         <>
-                          <span className="kpi-delta-pill is-up">Verified</span>
-                          <span>ready to unlock</span>
+                          <span className="kpi-delta-text is-up">↑ Ready</span>
+                          <span>verified pool</span>
                         </>
                       ) : (
                         <span>Run Finder for more</span>
@@ -8081,12 +8081,10 @@ export default function DashboardClient({
                   </article>
                   )}
                   <article className="stat-card macos-card kpi-saas-card">
-                    <div className="kpi-card-top">
-                      <span className="kpi-icon-badge is-emerald" aria-hidden="true">
-                        <Sparkles size={15} />
-                      </span>
-                      <span className="stat-label">Saved pipeline</span>
-                    </div>
+                    <span className="kpi-circle-badge is-indigo" aria-hidden="true">
+                      <Sparkles size={16} strokeWidth={1.9} />
+                    </span>
+                    <span className="stat-label">Saved Leads</span>
                     <strong>
                       {walletReady || savedLeads.length > 0 ? (
                         <RollingNumber value={savedLeads.length} />
@@ -8099,19 +8097,17 @@ export default function DashboardClient({
                         <span className="skeleton-block skeleton-meta" />
                       ) : (
                         <>
-                          <span className="kpi-delta-pill is-up">↑ {repliedLeadCount} replied</span>
+                          <span className="kpi-delta-text is-up">↑ {repliedLeadCount} replied</span>
                           <span>{followupDueCount} due today</span>
                         </>
                       )}
                     </span>
                   </article>
                   <article className="stat-card macos-card kpi-saas-card">
-                    <div className="kpi-card-top">
-                      <span className="kpi-icon-badge is-amber" aria-hidden="true">
-                        <TrendingUp size={15} />
-                      </span>
-                      <span className="stat-label">Reply rate</span>
-                    </div>
+                    <span className="kpi-circle-badge is-indigo" aria-hidden="true">
+                      <TrendingUp size={16} strokeWidth={1.9} />
+                    </span>
+                    <span className="stat-label">Reply Rate</span>
                     <strong>
                       {walletReady || savedLeads.length > 0 ? (
                         `${savedLeads.length > 0 ? Math.round((repliedLeadCount / savedLeads.length) * 1000) / 10 : 0}%`
@@ -8124,12 +8120,12 @@ export default function DashboardClient({
                         <span className="skeleton-block skeleton-meta" />
                       ) : followupDueCount > 0 ? (
                         <>
-                          <span className="kpi-delta-pill is-warn">{followupDueCount} due</span>
+                          <span className="kpi-delta-text is-down">↓ {followupDueCount} due</span>
                           <span>follow-ups active</span>
                         </>
                       ) : (
                         <>
-                          <span className="kpi-delta-pill is-neutral">{overviewAnalytics?.funnel?.wonCount ?? 0} won</span>
+                          <span className="kpi-delta-text is-up">↑ {overviewAnalytics?.funnel?.wonCount ?? 0} won</span>
                           <span>in pipeline</span>
                         </>
                       )}

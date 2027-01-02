@@ -1376,41 +1376,64 @@ export default function AdminPage() {
           {loginError && (
             <div className="admin-error admin-message">{loginError}</div>
           )}
-          <div className="admin-stats">
-            <div className="admin-kpi-primary">
-              <span className="kpi-icon-badge is-indigo" aria-hidden="true"><Database size={15} /></span>
-              <small>Total leads</small>
+          <div className="admin-stats admin-stats-primary">
+            <article className="admin-kpi-primary">
+              <span className="kpi-circle-badge is-indigo" aria-hidden="true"><Database size={16} strokeWidth={1.9} /></span>
+              <span className="stat-label">Total leads</span>
               <strong>{data.stats.leads.toLocaleString("en-IN")}</strong>
-            </div>
-            <div className="admin-kpi-primary">
-              <span className="kpi-icon-badge is-blue" aria-hidden="true"><Users size={15} /></span>
-              <small>Users</small>
+              <span className="kpi-delta-row">
+                <span className="kpi-delta-text is-up">↑ Library</span>
+                <span>verified records</span>
+              </span>
+            </article>
+            <article className="admin-kpi-primary">
+              <span className="kpi-circle-badge is-indigo" aria-hidden="true"><Users size={16} strokeWidth={1.9} /></span>
+              <span className="stat-label">Total users</span>
               <strong>{data.stats.users.toLocaleString("en-IN")}</strong>
-            </div>
-            <div className="admin-kpi-primary">
-              <span className="kpi-icon-badge is-emerald" aria-hidden="true"><IndianRupee size={15} /></span>
-              <small>Today&apos;s top-up</small>
+              <span className="kpi-delta-row">
+                <span className="kpi-delta-text is-up">↑ {data.stats.activeUsers} active</span>
+                <span>in 7 days</span>
+              </span>
+            </article>
+            <article className="admin-kpi-primary">
+              <span className="kpi-circle-badge is-indigo" aria-hidden="true"><IndianRupee size={16} strokeWidth={1.9} /></span>
+              <span className="stat-label">Today&apos;s top-up</span>
               <strong>₹{data.stats.todayTopup.toLocaleString("en-IN")}</strong>
-            </div>
-            <div className="admin-kpi-primary">
-              <span className="kpi-icon-badge is-amber" aria-hidden="true"><CreditCard size={15} /></span>
-              <small>Total wallet balance</small>
+              <span className="kpi-delta-row">
+                <span className="kpi-delta-text is-up">↑ {manualUpiCounts.pending} pending</span>
+                <span>UPI queue</span>
+              </span>
+            </article>
+            <article className="admin-kpi-primary">
+              <span className="kpi-circle-badge is-indigo" aria-hidden="true"><CreditCard size={16} strokeWidth={1.9} /></span>
+              <span className="stat-label">Total wallet balance</span>
               <strong>₹{data.stats.walletBalance.toLocaleString("en-IN")}</strong>
-            </div>
+              <span className="kpi-delta-row">
+                <span className="kpi-delta-text is-up">
+                  ↑{" "}
+                  {data.stats.phoneVerifiedUsers
+                    ? `${Math.round(((data.stats.paidUsers ?? 0) / Math.max(1, data.stats.phoneVerifiedUsers)) * 100)}%`
+                    : "0%"}
+                </span>
+                <span>verified to paid</span>
+              </span>
+            </article>
+          </div>
+          <div className="admin-secondary-stats">
             <div>
               <small>Coupons</small>
               <strong>{data.stats.coupons}</strong>
             </div>
             <div>
-              <small>Active in 7 days</small>
+              <small>Active 7d</small>
               <strong>{data.stats.activeUsers}</strong>
             </div>
             <div>
-              <small>Inactive 7 days</small>
+              <small>Inactive 7d</small>
               <strong>{data.stats.inactiveWeek}</strong>
             </div>
             <div>
-              <small>Inactive 30 days</small>
+              <small>Inactive 30d</small>
               <strong>{data.stats.inactiveMonth}</strong>
             </div>
             <div>
@@ -1422,11 +1445,11 @@ export default function AdminPage() {
               <strong>{data.stats.paidUsers ?? 0}</strong>
             </div>
             <div>
-              <small>Ready to nudge (+91, ₹0)</small>
+              <small>Ready to nudge</small>
               <strong>{data.stats.readyToNudgeUsers ?? 0}</strong>
             </div>
             <div>
-              <small><TrendingUp size={12} style={{ verticalAlign: "-1px" }} /> Verified → paid</small>
+              <small><TrendingUp size={12} style={{ verticalAlign: "-1px" }} /> Paid conversion</small>
               <strong>
                 {data.stats.phoneVerifiedUsers
                   ? `${Math.round(((data.stats.paidUsers ?? 0) / Math.max(1, data.stats.phoneVerifiedUsers)) * 100)}%`

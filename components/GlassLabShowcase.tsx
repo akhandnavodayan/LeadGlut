@@ -2,6 +2,25 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import {
+  Bell,
+  BookmarkCheck,
+  Compass,
+  CreditCard,
+  Crown,
+  Database,
+  Home,
+  IndianRupee,
+  QrCode,
+  Search,
+  Settings,
+  Sparkles,
+  TrendingUp,
+  Users,
+  Wallet,
+} from "lucide-react";
+import { BrandMark, Logo } from "./BrandGlyphs";
+import { OverviewAnalyticsSection } from "./dashboard/OverviewAnalyticsSection";
 import { ButtonToProgress } from "./ButtonToProgress";
 import { GlassSurface, type GlassEngineMode } from "./GlassSurface";
 import { ProgressiveBlurBackdrop } from "./ProgressiveBlurBackdrop";
@@ -725,6 +744,217 @@ export function GlassLabShowcase() {
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      </section>
+      <section className="glass-lab-step2" aria-label="Full SaaS Overview and Admin Visual Parity Preview">
+        <div className="glass-lab-step2-head">
+          <div>
+            <span className="panel-kicker">Dev-only 1:1 Theme Verification</span>
+            <h2>User Dashboard Overview &amp; Admin Shell Parity Preview</h2>
+          </div>
+        </div>
+
+        <div data-testid="lab-saas-overview-preview" style={{ borderRadius: 20, overflow: "hidden", border: "1px solid rgba(15,23,42,0.08)" }}>
+          <div className="dashboard-page macos-window" style={{ minHeight: 740 }}>
+            <aside className="sidebar macos-sidebar" style={{ position: "relative", height: "auto" }}>
+              <div className="sidebar-brand-wrap">
+                <Logo />
+              </div>
+              <nav className="side-nav" aria-label="Preview navigation">
+                <button type="button" className="nav-item macos-nav-item active" style={{ position: "relative" }}>
+                  <span className="lg-sidebar-active-pill" aria-hidden="true" />
+                  <span className="nav-icon"><Home size={17} strokeWidth={1.8} /></span>
+                  <span className="nav-item-label">Overview</span>
+                </button>
+                <button type="button" className="nav-item macos-nav-item">
+                  <span className="nav-icon"><Compass size={17} strokeWidth={1.8} /></span>
+                  <span className="nav-item-label">Find leads</span>
+                </button>
+                <button type="button" className="nav-item macos-nav-item">
+                  <span className="nav-icon"><BookmarkCheck size={17} strokeWidth={1.8} /></span>
+                  <span className="nav-item-label">Saved leads</span>
+                </button>
+                <button type="button" className="nav-item macos-nav-item">
+                  <span className="nav-icon"><CreditCard size={17} strokeWidth={1.8} /></span>
+                  <span className="nav-item-label">Wallet</span>
+                </button>
+                <button type="button" className="nav-item macos-nav-item">
+                  <span className="nav-icon"><Settings size={17} strokeWidth={1.8} /></span>
+                  <span className="nav-item-label">Settings</span>
+                </button>
+              </nav>
+              <div className="sidebar-bottom">
+                <div className="sidebar-upgrade-card">
+                  <div className="sidebar-upgrade-top">
+                    <span className="sidebar-upgrade-icon"><Crown size={16} strokeWidth={1.9} /></span>
+                    <strong className="sidebar-upgrade-title">Upgrade plan</strong>
+                  </div>
+                  <p className="sidebar-upgrade-copy">
+                    Unlock all features and take your outreach to the next level.
+                  </p>
+                  <button type="button" className="primary-button sidebar-upgrade-cta macos-control">
+                    Upgrade now
+                  </button>
+                </div>
+              </div>
+            </aside>
+            <section className="dashboard-content macos-content" style={{ minHeight: "auto" }}>
+              <header className="dashboard-header macos-header lg-header-glass">
+                <div className="dashboard-header-intro">
+                  <h1>Overview</h1>
+                  <p className="eyebrow dashboard-header-subtitle">Welcome back, Akhand!</p>
+                </div>
+                <div className="header-actions">
+                  <button type="button" className="macos-control queue-pill-btn header-util-btn header-search-cmd-btn">
+                    <Search size={14} aria-hidden="true" />
+                    <span>Search…</span>
+                    <kbd className="header-search-kbd">⌘K</kbd>
+                  </button>
+                  <button type="button" className="icon-button macos-control header-util-btn" aria-label="Notifications preview">
+                    <Bell size={15} />
+                  </button>
+                  <span className="avatar macos-control">AP</span>
+                </div>
+              </header>
+              <div className="stats-grid stats-grid-4">
+                <article className="stat-card macos-card kpi-saas-card">
+                  <span className="kpi-circle-badge is-indigo"><Wallet size={16} strokeWidth={1.9} /></span>
+                  <span className="stat-label">Wallet Balance</span>
+                  <strong>₹1,450</strong>
+                  <span className="stat-meta kpi-delta-row"><span className="kpi-delta-text is-up">↑ 12.5%</span><span>vs last month</span></span>
+                </article>
+                <article className="stat-card macos-card kpi-saas-card">
+                  <span className="kpi-circle-badge is-indigo"><Users size={16} strokeWidth={1.9} /></span>
+                  <span className="stat-label">Available Leads</span>
+                  <strong>1,240</strong>
+                  <span className="stat-meta kpi-delta-row"><span className="kpi-delta-text is-up">↑ 8.2%</span><span>verified pool</span></span>
+                </article>
+                <article className="stat-card macos-card kpi-saas-card">
+                  <span className="kpi-circle-badge is-indigo"><Sparkles size={16} strokeWidth={1.9} /></span>
+                  <span className="stat-label">Saved Leads</span>
+                  <strong>362</strong>
+                  <span className="stat-meta kpi-delta-row"><span className="kpi-delta-text is-up">↑ 14.6%</span><span>vs last month</span></span>
+                </article>
+                <article className="stat-card macos-card kpi-saas-card">
+                  <span className="kpi-circle-badge is-indigo"><TrendingUp size={16} strokeWidth={1.9} /></span>
+                  <span className="stat-label">Reply Rate</span>
+                  <strong>19.6%</strong>
+                  <span className="stat-meta kpi-delta-row"><span className="kpi-delta-text is-up">↑ 4.2%</span><span>vs last month</span></span>
+                </article>
+              </div>
+              <OverviewAnalyticsSection
+                alerts={[]}
+                isTelecaller={false}
+                onAlertAction={() => {}}
+                onOpenLeadCrm={() => {}}
+                onOpenSavedLeads={() => {}}
+                savedLeads={[
+                  { id: "1", category: "Dental Clinics", contactedAt: Date.now() - 86_400_000 * 5 },
+                  { id: "2", category: "Dental Clinics", contactedAt: Date.now() - 86_400_000 * 4 },
+                  { id: "3", category: "Dental Clinics", contactedAt: Date.now() - 86_400_000 * 3, emailedAt: Date.now() - 86_400_000 * 3 },
+                  { id: "4", category: "Hair Salons", contactedAt: Date.now() - 86_400_000 * 1, smsSentAt: Date.now() - 86_400_000 * 1 },
+                  { id: "5", category: "Real Estate", contactedAt: Date.now(), emailedAt: Date.now(), smsSentAt: Date.now() },
+                ]}
+                analytics={{
+                  funnel: {
+                    totalSaved: 362,
+                    contactedAny: 184,
+                    repliedCount: 41,
+                    interestedCount: 22,
+                    wonCount: 9,
+                    noWebsiteCount: 112,
+                    socialOnlyCount: 64,
+                    followupDueCount: 4,
+                    contactRatePct: 50.8,
+                    replyRatePct: 22.3,
+                    winRatePct: 4.9,
+                  },
+                  channels: {
+                    whatsapp: { sent: 140, inProgress: 2, failed: 3, replied: 32, deliveryRatePct: 97.9 },
+                    sms: { sent: 62, inProgress: 0, failed: 1, deliveryRatePct: 98.4 },
+                    email: { sent: 48, inProgress: 0, failed: 0, deliveryRatePct: 100 },
+                    instagram: { sent: 28, inProgress: 0, failed: 0, deliveryRatePct: 100 },
+                  },
+                  roi: { totalSpentRupees: 362, totalTopupRupees: 1500, avgCostPerSavedLead: 1, costPerReply: 9, costPerWon: 40 },
+                  topCategories: [
+                    { name: "Dental Clinics", total: 142, contacted: 82, replied: 19, won: 4 },
+                    { name: "Hair Salons", total: 96, contacted: 54, replied: 11, won: 3 },
+                    { name: "Real Estate", total: 74, contacted: 32, replied: 7, won: 2 },
+                    { name: "Fitness Studios", total: 50, contacted: 16, replied: 4, won: 0 },
+                  ],
+                  topCities: [],
+                  dueFollowUps: [],
+                }}
+              />
+            </section>
+          </div>
+        </div>
+
+        <div data-testid="lab-saas-admin-preview" style={{ borderRadius: 20, overflow: "hidden", border: "1px solid rgba(15,23,42,0.08)", marginTop: 18 }}>
+          <div className="admin-page admin-shell-saas" style={{ minHeight: 520 }}>
+            <aside className="admin-sidebar" style={{ position: "relative", height: "auto" }}>
+              <div className="admin-sidebar-top">
+                <div className="logo">
+                  <BrandMark size={28} />
+                  <span>leadglut <small>admin</small></span>
+                </div>
+                <span className="admin-status">● System live</span>
+              </div>
+              <nav className="admin-section-menu" aria-label="Admin preview sections">
+                <div className="admin-nav-group">
+                  <span className="admin-nav-group-label">Operations</span>
+                  <button type="button" className="active"><Users size={15} /><span>Users</span></button>
+                  <button type="button"><QrCode size={15} /><span>Manual UPI</span><span className="admin-nav-badge">2</span></button>
+                  <button type="button"><Wallet size={15} /><span>Wallet &amp; pricing</span></button>
+                </div>
+              </nav>
+            </aside>
+            <div className="admin-shell-body">
+              <header className="admin-header admin-topbar">
+                <div className="admin-topbar-title">
+                  <span className="panel-kicker">Control centre</span>
+                  <h1>Users</h1>
+                  <p>Manage pricing, manual UPI approvals, OTP SMS sender, and your lead library.</p>
+                </div>
+              </header>
+              <div className="admin-stats admin-stats-primary">
+                <article className="admin-kpi-primary">
+                  <span className="kpi-circle-badge is-indigo"><Database size={16} strokeWidth={1.9} /></span>
+                  <span className="stat-label">Total leads</span>
+                  <strong>362</strong>
+                  <span className="kpi-delta-row"><span className="kpi-delta-text is-up">↑ Library</span><span>verified records</span></span>
+                </article>
+                <article className="admin-kpi-primary">
+                  <span className="kpi-circle-badge is-indigo"><Users size={16} strokeWidth={1.9} /></span>
+                  <span className="stat-label">Total users</span>
+                  <strong>12</strong>
+                  <span className="kpi-delta-row"><span className="kpi-delta-text is-up">↑ 6 active</span><span>in 7 days</span></span>
+                </article>
+                <article className="admin-kpi-primary">
+                  <span className="kpi-circle-badge is-indigo"><IndianRupee size={16} strokeWidth={1.9} /></span>
+                  <span className="stat-label">Today&apos;s top-up</span>
+                  <strong>₹1,500</strong>
+                  <span className="kpi-delta-row"><span className="kpi-delta-text is-up">↑ 2 pending</span><span>UPI queue</span></span>
+                </article>
+                <article className="admin-kpi-primary">
+                  <span className="kpi-circle-badge is-indigo"><CreditCard size={16} strokeWidth={1.9} /></span>
+                  <span className="stat-label">Total wallet balance</span>
+                  <strong>₹4,820</strong>
+                  <span className="kpi-delta-row"><span className="kpi-delta-text is-up">↑ 58%</span><span>verified to paid</span></span>
+                </article>
+              </div>
+              <div className="admin-secondary-stats">
+                <div><small>Coupons</small><strong>4</strong></div>
+                <div><small>Active 7d</small><strong>6</strong></div>
+                <div><small>Inactive 7d</small><strong>4</strong></div>
+                <div><small>Inactive 30d</small><strong>2</strong></div>
+                <div><small>+91 verified</small><strong>7</strong></div>
+                <div><small>Paid users</small><strong>4</strong></div>
+                <div><small>Ready to nudge</small><strong>3</strong></div>
+                <div><small>Paid conversion</small><strong>57%</strong></div>
+              </div>
+            </div>
           </div>
         </div>
       </section>

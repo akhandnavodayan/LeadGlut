@@ -9,10 +9,12 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronUp,
+  Layers,
   Mail,
   MessageCircle,
   Phone,
   Smartphone,
+  Sparkles,
 } from "lucide-react";
 import type { OutreachAnalyticsResult } from "../../lib/analytics";
 import { buildTelHref } from "../../lib/lead-crm";
@@ -177,16 +179,19 @@ export function OverviewAnalyticsSection({
     ? (analytics?.topCategories ?? [])
     : (analytics?.topCities ?? []);
 
+  const maxChartVal = Math.max(4, ...dailySeries.map((d) => d.touches));
+  const yMaxNice = maxChartVal <= 6 ? 6 : maxChartVal <= 15 ? 15 : maxChartVal <= 30 ? 30 : Math.ceil(maxChartVal / 10) * 10;
+  const yTicks = [yMaxNice, Math.round((yMaxNice * 2) / 3), Math.round(yMaxNice / 3), 0];
   const chartGeom = buildSmoothAreaPaths(
-    dailySeries.map((d) => d.touches),
+    dailySeries.map((d) => (d.touches / Math.max(1, yMaxNice)) * maxChartVal),
     540,
     182,
+    14,
+    14,
     18,
-    16,
-    24,
   );
-  const totalChartTouches = dailySeries.reduce((sum, item) => sum + item.touches, 0);
 
+  const segmentIcons = [Layers, Smartphone, Sparkles, Briefcase] as const;
   const channelSummary = [
     { id: "wa", label: "WhatsApp", count: analytics?.channels?.whatsapp?.sent ?? 0, tone: "indigo", Icon: MessageCircle },
     { id: "sms", label: "SMS Bridge", count: analytics?.channels?.sms?.sent ?? 0, tone: "blue", Icon: Smartphone },
@@ -200,7 +205,7 @@ export function OverviewAnalyticsSection({
         label: item.name,
         count: item.total,
         tone: (["indigo", "blue", "emerald", "amber"] as const)[idx % 4],
-        Icon: Briefcase,
+        Icon: segmentIcons[idx % 4],
       }))
     : channelSummary;
   const maxBreakdown = Math.max(1, ...breakdownItems.map((b) => b.count));
@@ -212,9 +217,6 @@ export function OverviewAnalyticsSection({
           <div className="overview-card-head">
             <div>
               <h2>Activity Overview</h2>
-              <small className="overview-card-sub">
-                {totalChartTouches} tracked touches &amp; wallet updates in last {chartDays} days
-              </small>
             </div>
             <div className="overview-range-switch" role="group" aria-label="Chart range">
               <button
@@ -222,7 +224,7 @@ export function OverviewAnalyticsSection({
                 className={`overview-range-btn${chartDays === 7 ? " active" : ""}`}
                 onClick={() => setChartDays(7)}
               >
-                7 days
+                This week
               </button>
               <button
                 type="button"
@@ -234,59 +236,61 @@ export function OverviewAnalyticsSection({
             </div>
           </div>
 
-          <div className="overview-chart-wrap">
-            <svg
-              className="overview-area-svg"
-              viewBox="0 0 540 182"
-              preserveAspectRatio="none"
-              role="img"
-              aria-label={`Area chart showing daily outreach and ledger events over the past ${chartDays} days`}
-            >
-              <defs>
-                <linearGradient id="overviewAreaIndigoFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#6d5dfc" stopOpacity="0.28" />
-                  <stop offset="100%" stopColor="#6d5dfc" stopOpacity="0.01" />
-                </linearGradient>
-              </defs>
-              {[0.2, 0.55, 0.9].map((ratio, idx) => {
-                const y = 16 + (182 - 16 - 24) * ratio;
-                return (
-                  <line
-                    key={idx}
-                    x1="18"
-                    y1={y.toFixed(1)}
-                    x2="522"
-                    y2={y.toFixed(1)}
-                    className="overview-grid-line"
-                  />
-                );
-              })}
-              {chartGeom.areaPath && (
-                <path d={chartGeom.areaPath} fill="url(#overviewAreaIndigoFill)" />
-              )}
-              {chartGeom.linePath && (
-                <path d={chartGeom.linePath} fill="none" stroke="#6d5dfc" strokeWidth="2.6" strokeLinecap="round" />
-              )}
-              {chartGeom.pts.map((pt, idx) => (
-                <circle key={idx} cx={pt.x} cy={pt.y} r="3.4" className="overview-chart-dot">
-                  <title>{`${dailySeries[idx]?.label || ""}: ${dailySeries[idx]?.touches ?? 0} events`}</title>
-                </circle>
+          <div className="overview-chart-grid">
+            <div className="overview-chart-yaxis" aria-hidden="true">
+              {yTicks.map((tick) => (
+                <span key={tick}>{tick}</span>
               ))}
-            </svg>
-            <div className="overview-chart-xlabels" aria-hidden="true">
-              {dailySeries.map((day, idx) => {
-                const show =
-                  chartDays === 7 ||
-                  idx === 0 ||
-                  idx === 4 ||
-                  idx === 9 ||
-                  idx === dailySeries.length - 1;
-                return (
-                  <span key={day.label} className={show ? "is-visible" : "is-hidden"}>
-                    {day.label}
-                  </span>
-                );
-              })}
+            </div>
+            <div className="overview-chart-wrap">
+              <svg
+                className="overview-area-svg"
+                viewBox="0 0 540 182"
+                preserveAspectRatio="none"
+                role="img"
+                aria-label={`Area chart showing daily outreach and ledger events over the past ${chartDays} days`}
+              >
+                <defs>
+                  <linearGradient id="overviewAreaIndigoFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#6d5dfc" stopOpacity="0.24" />
+                    <stop offset="100%" stopColor="#6d5dfc" stopOpacity="0.01" />
+                  </linearGradient>
+                </defs>
+                {[0.08, 0.36, 0.64, 0.9].map((ratio, idx) => {
+                  const y = 14 + (182 - 14 - 18) * ratio;
+                  return (
+                    <line
+                      key={idx}
+                      x1="14"
+                      y1={y.toFixed(1)}
+                      x2="526"
+                      y2={y.toFixed(1)}
+                      className="overview-grid-line"
+                    />
+                  );
+                })}
+                {chartGeom.areaPath && (
+                  <path d={chartGeom.areaPath} fill="url(#overviewAreaIndigoFill)" />
+                )}
+                {chartGeom.linePath && (
+                  <path d={chartGeom.linePath} fill="none" stroke="#6246ea" strokeWidth="2.8" strokeLinecap="round" />
+                )}
+              </svg>
+              <div className="overview-chart-xlabels" aria-hidden="true">
+                {dailySeries.map((day, idx) => {
+                  const show =
+                    chartDays === 7 ||
+                    idx === 0 ||
+                    idx === 4 ||
+                    idx === 9 ||
+                    idx === dailySeries.length - 1;
+                  return (
+                    <span key={day.label} className={show ? "is-visible" : "is-hidden"}>
+                      {day.label}
+                    </span>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>
@@ -295,9 +299,6 @@ export function OverviewAnalyticsSection({
           <div className="overview-card-head">
             <div>
               <h2>{topSegments.length > 0 ? "Top Segments" : "Top Channels"}</h2>
-              <small className="overview-card-sub">
-                {topSegments.length > 0 ? "By saved lead count" : "Sent across connected channels"}
-              </small>
             </div>
             {onOpenSavedLeads && (
               <button
@@ -316,8 +317,8 @@ export function OverviewAnalyticsSection({
               const pct = Math.max(row.count > 0 ? 12 : 4, Math.round((row.count / maxBreakdown) * 100));
               return (
                 <div key={row.id} className="overview-breakdown-row">
-                  <span className={`overview-row-badge is-${row.tone}`} aria-hidden="true">
-                    <IconComp size={15} />
+                  <span className={`overview-row-badge is-solid-${row.tone}`} aria-hidden="true">
+                    <IconComp size={16} strokeWidth={2} />
                   </span>
                   <div className="overview-breakdown-body">
                     <div className="overview-breakdown-meta">
