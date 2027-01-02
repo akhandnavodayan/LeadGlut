@@ -252,9 +252,11 @@ test("POST /api/billing/plans create_plan_order returns clear non-leaky status c
   })();
 
   const { NextRequest } = require("next/server.js");
+  const prevProvider = process.env.PAYMENTS_PROVIDER;
   const prevId = process.env.RAZORPAY_KEY_ID;
   const prevSec = process.env.RAZORPAY_KEY_SECRET;
   const prevMongo = process.env.MONGODB_URI;
+  process.env.PAYMENTS_PROVIDER = "razorpay";
   delete process.env.MONGODB_URI;
 
   let nextBehavior = "auth_error";
@@ -383,6 +385,8 @@ test("POST /api/billing/plans create_plan_order returns clear non-leaky status c
     assert.equal((await limitedRes.json()).code, "BILLING_PLAN_RATE_LIMITED");
     assert.equal(limitedRes.headers.get("retry-after"), "42");
   } finally {
+    if (prevProvider !== undefined) process.env.PAYMENTS_PROVIDER = prevProvider;
+    else delete process.env.PAYMENTS_PROVIDER;
     if (prevId !== undefined) process.env.RAZORPAY_KEY_ID = prevId;
     else delete process.env.RAZORPAY_KEY_ID;
     if (prevSec !== undefined) process.env.RAZORPAY_KEY_SECRET = prevSec;
@@ -505,10 +509,12 @@ test("Razorpay secret rotation changes credential epoch and unlocks order/plan r
     }
   }
 
+  const prevProvider = process.env.PAYMENTS_PROVIDER;
   const prevId = process.env.RAZORPAY_KEY_ID;
   const prevSec = process.env.RAZORPAY_KEY_SECRET;
   const prevWh = process.env.RAZORPAY_WEBHOOK_SECRET;
   const prevMongo = process.env.MONGODB_URI;
+  process.env.PAYMENTS_PROVIDER = "razorpay";
   delete process.env.MONGODB_URI;
 
   try {
@@ -596,6 +602,8 @@ test("Razorpay secret rotation changes credential epoch and unlocks order/plan r
     assert.equal(failedWh.status, 200);
     assert.equal((await failedWh.json()).recorded, true);
   } finally {
+    if (prevProvider !== undefined) process.env.PAYMENTS_PROVIDER = prevProvider;
+    else delete process.env.PAYMENTS_PROVIDER;
     if (prevId !== undefined) process.env.RAZORPAY_KEY_ID = prevId;
     else delete process.env.RAZORPAY_KEY_ID;
     if (prevSec !== undefined) process.env.RAZORPAY_KEY_SECRET = prevSec;

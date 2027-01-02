@@ -75,6 +75,13 @@ export declare const RazorpayVerifySchema: z.ZodType<{
   razorpay_payment_id: string;
   razorpay_signature: string;
 }>;
+export declare const CashfreeOrderSchema: z.ZodType<{
+  amount: number;
+  couponCode?: string;
+}>;
+export declare const CashfreeVerifySchema: z.ZodType<{
+  orderId: string;
+}>;
 export declare const ManualUpiSubmitSchema: z.ZodType<{
   amountInr: number;
   utr: string;

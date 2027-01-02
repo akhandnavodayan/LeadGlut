@@ -279,10 +279,12 @@ test("end-to-end auth signup/init, 2FA logout cookie cleanup, and RBAC refusal",
 });
 
 test("end-to-end payment (order -> verify -> webhook idempotency) and lead unlock flow", async () => {
+  const prevProvider = process.env.PAYMENTS_PROVIDER;
   const prevMongo = process.env.MONGODB_URI;
   const prevRzpId = process.env.RAZORPAY_KEY_ID;
   const prevRzpSecret = process.env.RAZORPAY_KEY_SECRET;
   const prevWebhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  process.env.PAYMENTS_PROVIDER = "razorpay";
   delete process.env.MONGODB_URI;
   process.env.RAZORPAY_KEY_ID = "rzp_test_integration";
   process.env.RAZORPAY_KEY_SECRET = "rzp_test_secret_123456";
@@ -497,6 +499,8 @@ test("end-to-end payment (order -> verify -> webhook idempotency) and lead unloc
     assert.equal(rivalBody.code, "LEAD_UNAVAILABLE");
     assert.equal(db.read("users/buyer-2").walletBalancePaise, 5000);
   } finally {
+    if (prevProvider !== undefined) process.env.PAYMENTS_PROVIDER = prevProvider;
+    else delete process.env.PAYMENTS_PROVIDER;
     if (prevMongo !== undefined) process.env.MONGODB_URI = prevMongo;
     else delete process.env.MONGODB_URI;
     if (prevRzpId !== undefined) process.env.RAZORPAY_KEY_ID = prevRzpId;

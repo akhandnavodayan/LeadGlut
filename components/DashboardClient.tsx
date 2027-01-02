@@ -540,9 +540,17 @@ type RazorpayOptions = {
   theme: { color: string };
 };
 
+type CashfreeSdkInstance = {
+  checkout: (options: {
+    paymentSessionId: string;
+    redirectTarget?: "_self" | "_blank" | "_top" | "_modal" | HTMLElement;
+  }) => Promise<{ error?: { message?: string }; redirect?: boolean; paymentDetails?: unknown }>;
+};
+
 declare global {
   interface Window {
     Razorpay?: new (options: RazorpayOptions) => { open: () => void };
+    Cashfree?: (options: { mode: "sandbox" | "production" }) => CashfreeSdkInstance;
   }
 }
 
@@ -814,16 +822,27 @@ export default function DashboardClient({
   const [paymentConfig, setPaymentConfig] = useState<ManualUpiConfigView>(() => {
     const enabled =
       String(process.env.NEXT_PUBLIC_MANUAL_UPI_ENABLED || "").trim().toLowerCase() === "true";
+    const envProvider = String(process.env.NEXT_PUBLIC_PAYMENTS_PROVIDER || "").trim().toLowerCase();
+    const provider: ManualUpiConfigView["provider"] = enabled
+      ? "manual_upi"
+      : envProvider === "cashfree_test"
+        ? "cashfree_test"
+        : envProvider === "cashfree_prod"
+          ? "cashfree_prod"
+          : envProvider === "razorpay"
+            ? "razorpay"
+            : "manual_upi";
     const upiId = String(process.env.NEXT_PUBLIC_MANUAL_UPI_ID || "").trim();
     const payeeName = String(process.env.NEXT_PUBLIC_MANUAL_UPI_NAME || "LeadGlut").trim() || "LeadGlut";
     return {
-      provider: enabled ? "manual_upi" : "razorpay",
-      enabled,
+      provider,
+      enabled: provider === "manual_upi",
       upiId,
       payeeName,
       configured: Boolean(upiId),
     };
   });
+  const [cashfreeManualFallback, setCashfreeManualFallback] = useState(false);
   const [manualUpiRequests, setManualUpiRequests] = useState<ManualUpiRequestDto[]>([]);
   const [manualUpiLoading, setManualUpiLoading] = useState(false);
   const [headerNotifOpen, setHeaderNotifOpen] = useState(false);
@@ -6984,6 +7003,77 @@ export default function DashboardClient({
       const user = auth.currentUser;
       if (!user) throw new Error("Please sign in again before adding money.");
       const token = await user.getIdToken();
+
+      if (paymentConfig.provider === "cashfree_test" || paymentConfig.provider === "cashfree_prod") {
+        const orderResponse = await fetchWithTimeout("/api/cashfree/order", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            amount: topUpAmount,
+            couponCode: couponApplied ? couponCode : "",
+          }),
+        }, 12_000);
+        const parsedOrder = await readApiJson<{
+          orderId?: string;
+          paymentSessionId?: string;
+          environment?: "sandbox" | "production";
+          amount?: number;
+          currency?: string;
+          payableAmount?: number;
+          error?: string;
+        }>(orderResponse);
+        const order = parsedOrder.data;
+        if (!parsedOrder.ok || !order.orderId || !order.paymentSessionId) {
+          throw new Error(order.error || "Could not start Cashfree checkout.");
+        }
+        if (!window.Cashfree) {
+          throw new Error("Cashfree checkout SDK is still loading. Please try again.");
+        }
+        const cfMode =
+          order.environment === "production" || paymentConfig.provider === "cashfree_prod"
+            ? "production"
+            : "sandbox";
+        const cf = window.Cashfree({ mode: cfMode });
+        const checkoutResult = await cf.checkout({
+          paymentSessionId: order.paymentSessionId,
+          redirectTarget: "_modal",
+        });
+        if (checkoutResult?.error) {
+          throw new Error(checkoutResult.error.message || "Cashfree checkout was cancelled.");
+        }
+        const verification = await fetchWithTimeout("/api/cashfree/verify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ orderId: order.orderId }),
+        }, 15_000);
+        const parsedVerify = await readApiJson<{
+          balance?: number;
+          firstRechargeBonusGranted?: boolean;
+          error?: string;
+        }>(verification);
+        const result = parsedVerify.data;
+        if (!parsedVerify.ok || result.balance === undefined) {
+          setPaymentError(
+            sanitizeUiError(result.error, "Cashfree payment verification failed."),
+          );
+          return;
+        }
+        setBalance(result.balance);
+        setInsufficientBalanceMessage("");
+        if (result.firstRechargeBonusGranted) {
+          setFirstRechargeBonusClaimed(true);
+          showToast("₹10 first-recharge bonus added to your wallet.");
+        }
+        void refreshWallet(token);
+        return;
+      }
+
       const orderResponse = await fetchWithTimeout("/api/razorpay/order", {
         method: "POST",
         headers: {
@@ -7469,9 +7559,15 @@ export default function DashboardClient({
   return (
     <>
       <ActionFeedback state={actionFeedback} />
-      {paymentConfig.provider !== "manual_upi" && (
+      {paymentConfig.provider === "razorpay" && (
         <Script
           src="https://checkout.razorpay.com/v1/checkout.js"
+          strategy="afterInteractive"
+        />
+      )}
+      {(paymentConfig.provider === "cashfree_test" || paymentConfig.provider === "cashfree_prod") && (
+        <Script
+          src="https://sdk.cashfree.com/js/v3/cashfree.js"
           strategy="afterInteractive"
         />
       )}
@@ -10263,7 +10359,10 @@ export default function DashboardClient({
                   )}
 
                   <div className="wallet-two-col-grid">
-                    {paymentConfig.enabled ? (
+                    {paymentConfig.enabled ||
+                    ((paymentConfig.provider === "cashfree_test" || paymentConfig.provider === "cashfree_prod") &&
+                      paymentConfig.configured &&
+                      cashfreeManualFallback) ? (
                       <ManualUpiRechargeCard
                         minRechargeInr={minRechargeInr}
                         topUpAmount={topUpAmount}
@@ -10276,6 +10375,15 @@ export default function DashboardClient({
                         userEmail={profileEmail || auth.currentUser?.email || ""}
                         getToken={getStableAuthToken}
                         onNotify={notifyStableToast}
+                        {...(!paymentConfig.enabled
+                          ? {
+                              onSwitchToGateway: () => setCashfreeManualFallback(false),
+                              gatewayLabel:
+                                paymentConfig.provider === "cashfree_prod"
+                                  ? "Use Cashfree Instant Checkout"
+                                  : "Use Cashfree Sandbox Checkout",
+                            }
+                          : {})}
                         onRequestSubmitted={(created) => {
                           invalidateDedupedRequests(
                             `ws:${auth.currentUser?.uid || ""}:manual-upi-requests`,
@@ -10299,7 +10407,15 @@ export default function DashboardClient({
                             <small className="recharge-subtitle">Top up balance instantly</small>
                           </div>
                           <span className="recharge-live-pill">
-                            {`Min ₹${minRechargeInr.toLocaleString("en-IN")} · ${paymentConfig.enabled ? "UPI" : "Razorpay"}`}
+                            {`Min ₹${minRechargeInr.toLocaleString("en-IN")} · ${
+                              paymentConfig.enabled
+                                ? "UPI"
+                                : paymentConfig.provider === "cashfree_test"
+                                  ? "Cashfree Sandbox"
+                                  : paymentConfig.provider === "cashfree_prod"
+                                    ? "Cashfree"
+                                    : "Razorpay"
+                            }`}
                           </span>
                         </div>
                         <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
@@ -10346,6 +10462,18 @@ export default function DashboardClient({
                           </button>
                         </div>
                         {topUpError && <p className="field-error-text">{topUpError}</p>}
+                        {(paymentConfig.provider === "cashfree_test" || paymentConfig.provider === "cashfree_prod") &&
+                          paymentConfig.configured && (
+                            <div style={{ marginTop: 8 }}>
+                              <button
+                                type="button"
+                                className="phone-link-action"
+                                onClick={() => setCashfreeManualFallback(true)}
+                              >
+                                Or pay via Manual UPI QR + 12-digit UTR fallback →
+                              </button>
+                            </div>
+                          )}
                       </form>
                     )}
 
@@ -10594,12 +10722,86 @@ export default function DashboardClient({
                       onNotify={notifyStableToast}
                       onCheckoutOrder={async (order) => {
                         const user = auth.currentUser;
-                        if (!user || !window.Razorpay) {
-                          throw new Error("Payment checkout is still loading. Please try again.");
+                        if (!user) {
+                          throw new Error("Please sign in again before upgrading.");
                         }
                         const token = await user.getIdToken();
+
+                        if (order.provider === "cashfree_test" || order.provider === "cashfree_prod") {
+                          if (!window.Cashfree) {
+                            throw new Error("Cashfree checkout SDK is still loading. Please try again.");
+                          }
+                          const sessionId =
+                            order.mode === "autopay" ? order.subsSessionId : order.paymentSessionId;
+                          if (!sessionId) {
+                            throw new Error("Cashfree checkout session was not initialized.");
+                          }
+                          const cf = window.Cashfree({
+                            mode: order.provider === "cashfree_prod" ? "production" : "sandbox",
+                          });
+                          const cfOutcome = await cf.checkout({
+                            paymentSessionId: sessionId,
+                            redirectTarget: "_modal",
+                          });
+                          if (cfOutcome?.error) {
+                            throw new Error(
+                              cfOutcome.error.message || "Cashfree sandbox checkout was cancelled.",
+                            );
+                          }
+                          if (order.mode === "autopay" && order.subscriptionId) {
+                            const verification = await fetchWithTimeout("/api/billing/plans", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                              body: JSON.stringify({
+                                action: "verify_plan_subscription",
+                                planId: order.planId,
+                                subscriptionId: order.subscriptionId,
+                              }),
+                            }, 15_000);
+                            const parsedVerify = await readApiJson<{ balance?: number; error?: string }>(verification);
+                            if (!parsedVerify.ok) {
+                              const errMsg = sanitizeUiError(
+                                parsedVerify.data.error,
+                                "Cashfree Autopay mandate verification failed.",
+                              );
+                              setPaymentError(errMsg);
+                              throw new Error(errMsg);
+                            }
+                            if (typeof parsedVerify.data.balance === "number") {
+                              setBalance(parsedVerify.data.balance);
+                            }
+                            showToast(`${order.planName} Cashfree Autopay enabled.`);
+                            void refreshWallet(token, false, true);
+                            return;
+                          }
+                          if (!order.orderId) {
+                            throw new Error("Cashfree order ID missing for verification.");
+                          }
+                          const verification = await fetchWithTimeout("/api/cashfree/verify", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                            body: JSON.stringify({ orderId: order.orderId }),
+                          }, 15_000);
+                          const parsedVerify = await readApiJson<{ balance?: number; error?: string }>(verification);
+                          if (!parsedVerify.ok || parsedVerify.data.balance === undefined) {
+                            const errMsg = sanitizeUiError(
+                              parsedVerify.data.error,
+                              "Cashfree plan payment verification failed.",
+                            );
+                            setPaymentError(errMsg);
+                            throw new Error(errMsg);
+                          }
+                          setBalance(parsedVerify.data.balance);
+                          showToast(`${order.planName} activated and wallet credited.`);
+                          void refreshWallet(token, false, true);
+                          return;
+                        }
+
+                        if (!window.Razorpay || !order.keyId) {
+                          throw new Error("Payment checkout is still loading. Please try again.");
+                        }
                         await new Promise<void>((resolve, reject) => {
-                          if (!window.Razorpay) {
+                          if (!window.Razorpay || !order.keyId) {
                             reject(new Error("Payment checkout unavailable."));
                             return;
                           }

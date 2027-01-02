@@ -239,7 +239,10 @@ function createTsHarness(overrides = {}) {
 }
 
 test("payment-provider config switches cleanly and never hardcodes personal UPI IDs", () => {
-  assert.equal(getPaymentsProvider({}), "razorpay");
+  assert.equal(getPaymentsProvider({}), "manual_upi");
+  assert.equal(getPaymentsProvider({ PAYMENTS_PROVIDER: "razorpay" }), "razorpay");
+  assert.equal(getPaymentsProvider({ PAYMENTS_PROVIDER: "cashfree_test" }), "cashfree_test");
+  assert.equal(getPaymentsProvider({ PAYMENTS_PROVIDER: "cashfree_prod" }), "cashfree_prod");
   assert.equal(getPaymentsProvider({ PAYMENTS_PROVIDER: "manual_upi" }), "manual_upi");
   assert.equal(getPaymentsProvider({ NEXT_PUBLIC_MANUAL_UPI_ENABLED: "true" }), "manual_upi");
 

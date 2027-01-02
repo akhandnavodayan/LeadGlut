@@ -158,9 +158,11 @@ test("dynamic pricing validation, presets, and price-aware plan catalog", async 
 });
 
 test("POST /api/razorpay/order and GET /api/billing/plans enforce admin pricing limits", async () => {
+  const prevProvider = process.env.PAYMENTS_PROVIDER;
   const prevMongo = process.env.MONGODB_URI;
   const prevKeyId = process.env.RAZORPAY_KEY_ID;
   const prevKeySecret = process.env.RAZORPAY_KEY_SECRET;
+  process.env.PAYMENTS_PROVIDER = "razorpay";
   delete process.env.MONGODB_URI;
   process.env.RAZORPAY_KEY_ID = "rzp_test_unitmock_1";
   process.env.RAZORPAY_KEY_SECRET = ["unit", "mock", "secret", "val"].join("_");
@@ -252,6 +254,8 @@ test("POST /api/razorpay/order and GET /api/billing/plans enforce admin pricing 
     assert.deepEqual(publicPricing.quickPresets, [100, 500, 1000, 2000, 5000]);
   } finally {
     clearCache();
+    if (prevProvider !== undefined) process.env.PAYMENTS_PROVIDER = prevProvider;
+    else delete process.env.PAYMENTS_PROVIDER;
     if (prevMongo !== undefined) process.env.MONGODB_URI = prevMongo;
     else delete process.env.MONGODB_URI;
     if (prevKeyId !== undefined) process.env.RAZORPAY_KEY_ID = prevKeyId;

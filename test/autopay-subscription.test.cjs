@@ -94,10 +94,12 @@ function createTsHarness(overrides = {}) {
 }
 
 test("Autopay subscription lifecycle: create, verify HMAC idempotently, renew via webhook, and cancel cleanly", async () => {
+  const prevProvider = process.env.PAYMENTS_PROVIDER;
   const prevId = process.env.RAZORPAY_KEY_ID;
   const prevSec = process.env.RAZORPAY_KEY_SECRET;
   const prevWh = process.env.RAZORPAY_WEBHOOK_SECRET;
   const prevMongo = process.env.MONGODB_URI;
+  process.env.PAYMENTS_PROVIDER = "razorpay";
   delete process.env.MONGODB_URI;
 
   const keyId = ["rzp_", "live_", "AutopayPub11"].join("");
@@ -334,6 +336,8 @@ test("Autopay subscription lifecycle: create, verify HMAC idempotently, renew vi
     assert.equal(storedPlan.planId, "pro");
     assert.equal(storedPlan.autopayEnabled, false);
   } finally {
+    if (prevProvider !== undefined) process.env.PAYMENTS_PROVIDER = prevProvider;
+    else delete process.env.PAYMENTS_PROVIDER;
     if (prevId !== undefined) process.env.RAZORPAY_KEY_ID = prevId;
     else delete process.env.RAZORPAY_KEY_ID;
     if (prevSec !== undefined) process.env.RAZORPAY_KEY_SECRET = prevSec;

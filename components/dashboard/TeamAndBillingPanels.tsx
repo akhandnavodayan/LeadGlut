@@ -589,12 +589,15 @@ export function WorkspacePlansCard({
 }: {
   getToken: () => Promise<string | null>;
   onCheckoutOrder: (order: {
+    provider?: "razorpay" | "cashfree_test" | "cashfree_prod";
     mode?: "one_time" | "autopay";
     orderId?: string;
+    paymentSessionId?: string;
     subscriptionId?: string;
+    subsSessionId?: string;
     amount: number;
     currency: string;
-    keyId: string;
+    keyId?: string;
     planId?: string;
     planName: string;
   }) => Promise<void>;
@@ -722,7 +725,13 @@ export function WorkspacePlansCard({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (data.code === "RAZORPAY_AUTOPAY_UNAVAILABLE") {
+        if (
+          data.code === "RAZORPAY_AUTOPAY_UNAVAILABLE" ||
+          data.code === "CASHFREE_AUTOPAY_UNAVAILABLE" ||
+          data.code === "CASHFREE_SUBSCRIPTIONS_NOT_CONFIGURED" ||
+          data.code === "CASHFREE_SUBSCRIPTIONS_NOT_ACTIVATED" ||
+          data.code === "CASHFREE_SUBSCRIPTIONS_DISABLED"
+        ) {
           setAutopayUnavailable(true);
         }
         throw new Error(data.error || "Could not start plan checkout.");
@@ -743,8 +752,42 @@ export function WorkspacePlansCard({
           expiresAt: null,
         });
         onNotifyRef.current("Switched to Pay-As-You-Go plan.", { type: "success" });
+      } else if (
+        (data.provider === "cashfree_test" || data.provider === "cashfree_prod") &&
+        data.subscriptionId
+      ) {
+        await onCheckoutOrderRef.current({
+          provider: data.provider,
+          mode: "autopay",
+          subscriptionId: data.subscriptionId,
+          subsSessionId: data.subsSessionId || undefined,
+          amount: data.amount,
+          currency: data.currency || "INR",
+          planId: plan.id,
+          planName: plan.name,
+        });
+        invalidateDedupedRequests("wallet:billing-plans");
+        await loadPlans(true);
+      } else if (
+        (data.provider === "cashfree_test" || data.provider === "cashfree_prod") &&
+        data.orderId &&
+        data.paymentSessionId
+      ) {
+        await onCheckoutOrderRef.current({
+          provider: data.provider,
+          mode: "one_time",
+          orderId: data.orderId,
+          paymentSessionId: data.paymentSessionId,
+          amount: data.amount,
+          currency: data.currency || "INR",
+          planId: plan.id,
+          planName: plan.name,
+        });
+        invalidateDedupedRequests("wallet:billing-plans");
+        await loadPlans(true);
       } else if (data.subscriptionId && data.keyId) {
         await onCheckoutOrderRef.current({
+          provider: "razorpay",
           mode: "autopay",
           subscriptionId: data.subscriptionId,
           amount: data.amount,
@@ -757,6 +800,7 @@ export function WorkspacePlansCard({
         await loadPlans(true);
       } else if (data.orderId && data.keyId) {
         await onCheckoutOrderRef.current({
+          provider: "razorpay",
           mode: "one_time",
           orderId: data.orderId,
           amount: data.amount,
@@ -918,7 +962,9 @@ export function WorkspacePlansCard({
                 ? `Next renewal on ${new Date(nextBillingAt).toLocaleDateString("en-IN")}`
                 : expiresAt
                   ? `Benefits active until ${new Date(expiresAt).toLocaleDateString("en-IN")}`
-                  : "Managed via Razorpay Subscriptions"}
+                  : subscriptionId?.startsWith("cf_sub_")
+                    ? "Managed via Cashfree UPI Autopay (Sandbox)"
+                    : "Managed via Razorpay Subscriptions"}
             </small>
           </div>
           {autopayEnabled && (

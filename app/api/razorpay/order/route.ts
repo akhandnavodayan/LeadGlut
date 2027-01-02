@@ -42,11 +42,21 @@ async function handlePost(request: NextRequest) {
       loadAppPricingSettings({ db }),
     ]);
     assertWorkspaceRole(workspace, ["owner"], "recharge the workspace wallet");
-    if (getPaymentsProvider() === "manual_upi") {
+    const provider = getPaymentsProvider();
+    if (provider === "manual_upi") {
       return NextResponse.json(
         {
           error: "Razorpay checkout is currently paused while Manual UPI recharge is active.",
           code: "MANUAL_UPI_ACTIVE",
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    if (provider === "cashfree_test" || provider === "cashfree_prod") {
+      return NextResponse.json(
+        {
+          error: "Razorpay checkout is paused while Cashfree checkout is active.",
+          code: "CASHFREE_ACTIVE",
         },
         { status: 409, headers: { "Cache-Control": "no-store" } },
       );
