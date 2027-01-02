@@ -88,6 +88,7 @@ test("header single-line desktop layout, Wallet plan grid span, and Integrations
   assert.match(css, /\.dashboard-page \.dashboard-header\.macos-header[\s\S]*flex-wrap:\s*nowrap/);
   assert.match(css, /\.dashboard-page \.wallet-grid \.workspace-plans-card[\s\S]*grid-column:\s*1 \/ -1/);
   assert.match(css, /\.plans-tier-grid/);
+  assert.match(css, /\.subscription-plans-wrap \.plans-tier-grid\.lg-momentum-deck[\s\S]*grid-auto-flow:\s*row !important/);
   assert.match(css, /\.webhook-event-chip/);
 
   assert.match(plansStoreSrc, /No 'Powered by LeadGlut' WhatsApp footer/);

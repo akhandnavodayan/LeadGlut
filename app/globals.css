@@ -17596,8 +17596,18 @@ body {
   .finder-bar-grid {
     grid-template-columns: 1fr 1fr;
   }
-  .subscription-plans-wrap .plans-tier-grid {
-    grid-template-columns: 1fr;
+  .subscription-plans-wrap {
+    min-width: 0;
+    width: 100%;
+  }
+  .subscription-plans-wrap .plans-tier-grid,
+  .subscription-plans-wrap .plans-tier-grid.lg-momentum-deck {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-flow: row !important;
+    grid-auto-columns: auto !important;
+    overflow-x: visible !important;
+    width: 100% !important;
+    min-width: 0 !important;
   }
   .overview-hero-split {
     grid-template-columns: 1fr;
@@ -20957,5 +20967,76 @@ html[data-theme="dark"][data-session-pending="1"] body:not(:has(.auth-loading-sc
   .dashboard-page .recharge-card .recharge-input-bar .recharge-submit-btn {
     width: 100% !important;
     min-height: 46px !important;
+  }
+
+  .subscription-plans-wrap,
+  .subscription-plans-wrap .plans-mode-bar,
+  .subscription-plans-wrap .plans-autopay-banner {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  .subscription-plans-wrap .plans-mode-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    padding: 12px !important;
+  }
+
+  .subscription-plans-wrap .plans-mode-toggle {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  .subscription-plans-wrap .plans-mode-btn {
+    width: 100% !important;
+    justify-content: center !important;
+    text-align: center !important;
+    white-space: normal !important;
+    line-height: 1.25 !important;
+    padding: 8px 10px !important;
+  }
+
+  .subscription-plans-wrap .plans-autopay-banner {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .subscription-plans-wrap .plans-autopay-banner > div {
+    min-width: 0 !important;
+  }
+
+  .subscription-plans-wrap .plans-autopay-banner small {
+    overflow-wrap: anywhere !important;
+  }
+
+  .subscription-plans-wrap .plans-autopay-cancel-btn {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+
+  .subscription-plans-wrap .plans-tier-grid,
+  .subscription-plans-wrap .plans-tier-grid.lg-momentum-deck {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-flow: row !important;
+    grid-auto-columns: auto !important;
+    overflow-x: visible !important;
+    gap: 12px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .subscription-plans-wrap .plan-tier-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    padding: 18px !important;
+    box-sizing: border-box !important;
   }
 }
