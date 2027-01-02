@@ -8055,7 +8055,7 @@ export default function DashboardClient({
             )}
             {workspaceResolved && (
               <div className="lg-tabs-viewport">
-                <AnimatePresence mode="popLayout" initial={false} custom={sectionDirection}>
+                <AnimatePresence mode="wait" initial={false} custom={sectionDirection}>
                   <motion.div
                     key={activeNav}
                     custom={sectionDirection}
@@ -8304,7 +8304,6 @@ export default function DashboardClient({
                         <label htmlFor="finder-category-input">Business Category</label>
                         <input
                           id="finder-category-input"
-                          list="finder-category-suggestions"
                           className={finderFieldErrors.category ? "macos-input input-invalid" : "macos-input"}
                           disabled={finderMode === "auto"}
                           value={finderMode === "auto" ? "Auto-Find Pan-India (12 categories)" : discoveryCategory}
@@ -8318,16 +8317,6 @@ export default function DashboardClient({
                           maxLength={80}
                           placeholder="Digital Marketing Agencies"
                         />
-                        <datalist id="finder-category-suggestions">
-                          <option value="Digital Marketing Agencies" />
-                          <option value="Medical Stores" />
-                          <option value="Dental Clinics" />
-                          <option value="Coaching Institutes" />
-                          <option value="Restaurants & Cafes" />
-                          <option value="Real Estate" />
-                          <option value="Gyms & Fitness" />
-                          <option value="Salons & Spas" />
-                        </datalist>
                         {finderFieldErrors.category && finderMode === "manual" && (
                           <p className="field-error-text">{finderFieldErrors.category}</p>
                         )}
@@ -9195,7 +9184,7 @@ export default function DashboardClient({
                     </div>
                     );
                   })()}
-                  {(filteredSavedLeads.length > 0 || selectedSavedLeadIds.length > 0) && (
+                  {selectedSavedLeadIds.length > 0 && (
                     <div
                       className={`saved-selection-bar macos-card${selectedSavedLeadIds.length > 0 ? " has-selection" : ""}`}
                     >
@@ -9408,7 +9397,25 @@ export default function DashboardClient({
                           <table className="saas-data-table saved-saas-table">
                             <thead>
                               <tr>
-                                <th className="col-star" aria-label="Favorite" />
+                                <th className="col-star">
+                                  <div className="table-star-select-wrap">
+                                    <span className="sr-only">Favorite</span>
+                                    <input
+                                      type="checkbox"
+                                      className="saved-lead-checkbox saved-table-check"
+                                      checked={allVisibleSavedSelected}
+                                      ref={(el) => {
+                                        if (el) {
+                                          el.indeterminate =
+                                            selectedVisibleCount > 0 && !allVisibleSavedSelected;
+                                        }
+                                      }}
+                                      disabled={visibleSelectableIds.length === 0}
+                                      onChange={toggleAllVisibleSavedLeads}
+                                      aria-label="Select all visible saved leads"
+                                    />
+                                  </div>
+                                </th>
                                 <th>Business Name / Contact</th>
                                 <th>Status</th>
                                 <th>Phone</th>

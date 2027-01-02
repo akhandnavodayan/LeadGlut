@@ -17625,3 +17625,245 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* === LIVE AUDIT VISUAL PARITY FIXES (V3) === */
+.dashboard-page.macos-window .macos-input:not(label.saved-lead-search .macos-input) {
+  border: 1px solid #d5dae6 !important;
+  border-radius: 10px !important;
+  background: #ffffff !important;
+  min-height: 40px !important;
+  padding: 8px 12px !important;
+  color: #111827 !important;
+  box-shadow: none !important;
+}
+
+.dashboard-page.macos-window .finder-location-input-wrap .macos-input {
+  padding-left: 34px !important;
+}
+
+.dashboard-page.macos-window .macos-input:focus {
+  border-color: #6d5dfc !important;
+  box-shadow: 0 0 0 3px rgba(109, 93, 252, 0.14) !important;
+  outline: none !important;
+}
+
+.dashboard-page.macos-window label.saved-lead-search {
+  border: 1px solid #d5dae6 !important;
+  border-radius: 10px !important;
+  background: #ffffff !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 11px !important;
+}
+
+.dashboard-page.macos-window label.saved-lead-search .macos-input {
+  border: 0 !important;
+  background: transparent !important;
+  min-height: 32px !important;
+  height: 32px !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Wallet 2-column side-by-side grid + inline split fix (overrides legacy span 4 / flex > div) */
+.dashboard-page .wallet-two-col-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 16px !important;
+  margin: 16px 0 !important;
+}
+
+.dashboard-page .wallet-two-col-grid > .recharge-card,
+.dashboard-page .wallet-two-col-grid > .coupon-card,
+.dashboard-page .wallet-two-col-grid > .wallet-card {
+  grid-column: auto !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  padding: 22px 24px !important;
+}
+
+.dashboard-page .recharge-card > .recharge-card-head,
+.dashboard-page .coupon-card > form > .recharge-card-head {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  margin: 0 0 14px !important;
+}
+
+.dashboard-page .recharge-card > .recharge-presets-row {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  margin: 0 0 14px !important;
+}
+
+.dashboard-page .recharge-card > .recharge-inline-split {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) !important;
+  gap: 14px !important;
+  align-items: stretch !important;
+  margin: 0 !important;
+  width: 100% !important;
+}
+
+.dashboard-page .recharge-inline-fields {
+  display: grid !important;
+  gap: 10px !important;
+  align-content: start !important;
+}
+
+.dashboard-page .recharge-currency-field {
+  display: flex !important;
+  align-items: center !important;
+  border: 1px solid #d5dae6 !important;
+  border-radius: 10px !important;
+  background: #ffffff !important;
+  padding: 0 10px !important;
+  height: 40px !important;
+}
+
+.dashboard-page .recharge-currency-field input.macos-input {
+  border: 0 !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 4px 6px !important;
+  box-shadow: none !important;
+}
+
+.dashboard-page .recharge-inline-qr-col {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+}
+
+.dashboard-page .recharge-inline-qr-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 9px 10px !important;
+  border-radius: 10px !important;
+  background: #f8f8fc !important;
+  border: 1px solid #e5e7ef !important;
+  min-width: 0 !important;
+}
+
+.dashboard-page .recharge-inline-upi-meta {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+
+.dashboard-page .recharge-submit-btn {
+  width: 100% !important;
+  min-height: 40px !important;
+  height: 40px !important;
+  border-radius: 10px !important;
+}
+
+.dashboard-page .coupon-card > form > .coupon-input-row {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin: 0 !important;
+}
+
+.dashboard-page .coupon-card .coupon-apply-btn {
+  min-height: 40px !important;
+  height: 40px !important;
+  padding: 0 18px !important;
+  border-radius: 10px !important;
+  flex-shrink: 0 !important;
+}
+
+/* Saved Leads 1-line toolbar + crisp single-line cells */
+.dashboard-page .saved-saas-toolbar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+}
+
+.dashboard-page .saved-toolbar-top.saved-toolbar-right {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 10px !important;
+  width: auto !important;
+  flex-shrink: 0 !important;
+}
+
+.dashboard-page .saved-toolbar-top.saved-toolbar-right .saved-lead-search {
+  flex: 0 0 210px !important;
+  width: 210px !important;
+  min-width: 180px !important;
+}
+
+.saved-saas-table .table-lead-name-cell strong,
+.saved-saas-table .table-lead-name-cell small {
+  display: block;
+  max-width: 275px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.saved-saas-table td:nth-child(3),
+.saved-saas-table td:nth-child(4),
+.saved-saas-table td:nth-child(6),
+.saved-saas-table .crm-stage-pill {
+  white-space: nowrap !important;
+}
+
+.saved-saas-table .table-email-cell {
+  max-width: 205px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Settings Integrations webhook pill checkbox gap */
+.dashboard-page .webhook-event-chip {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 6px 14px !important;
+}
+
+.dashboard-page .webhook-event-chip input[type="checkbox"] {
+  margin-right: 2px !important;
+}
+
+/* Dark mode parity for new crisp input borders & coupon card */
+[data-theme="dark"] .dashboard-page.macos-window .macos-input:not(label.saved-lead-search .macos-input),
+[data-theme="dark"] .dashboard-page.macos-window label.saved-lead-search,
+[data-theme="dark"] .dashboard-page .recharge-currency-field {
+  background: #1b1e2e !important;
+  border-color: rgba(226, 232, 255, 0.16) !important;
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .dashboard-page .recharge-currency-field input.macos-input,
+[data-theme="dark"] .dashboard-page.macos-window label.saved-lead-search .macos-input {
+  background: transparent !important;
+  color: #f8fafc !important;
+}
+
+@media (max-width: 980px) {
+  .dashboard-page .wallet-two-col-grid,
+  .dashboard-page .recharge-card > .recharge-inline-split {
+    grid-template-columns: 1fr !important;
+  }
+  .dashboard-page .saved-toolbar-top.saved-toolbar-right {
+    width: 100% !important;
+    flex-wrap: wrap !important;
+  }
+  .dashboard-page .saved-toolbar-top.saved-toolbar-right .saved-lead-search {
+    flex: 1 1 200px !important;
+    width: auto !important;
+  }
+}
