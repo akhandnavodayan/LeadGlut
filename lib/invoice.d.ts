@@ -17,6 +17,9 @@ export declare function renderGstInvoiceHtml(params: {
   issuedAtIso?: string | null;
   paymentId?: string | null;
   orderId?: string | null;
+  paymentMethod?: string | null;
+  txType?: string | null;
+  paymentStatusLabel?: string | null;
   amountPaise: number;
   buyerName?: string | null;
   buyerCompany?: string | null;

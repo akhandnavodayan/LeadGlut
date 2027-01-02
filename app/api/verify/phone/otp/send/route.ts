@@ -81,10 +81,21 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    const [mongoAccount, mongoPhoneOwner] = await Promise.all([
+    const [mongoAccount, mongoPhoneOwner, profile, existingOwner, senderConfig] = await Promise.all([
       loadMongoWalletAccountForPhoneVerification(user.uid),
       findMongoWalletAccountByPhone(phoneE164, user.uid),
+      !isFirestoreQuotaOpen()
+        ? runFirestoreWithGuard(() => db.collection("users").doc(user.uid).get(), 3000)
+            .then((snap) => (snap.data() || {}) as Record<string, unknown>)
+            .catch((error) => {
+              if (!isQuotaExceededError(error)) throw error;
+              return {} as Record<string, unknown>;
+            })
+        : Promise.resolve({} as Record<string, unknown>),
+      findVerifiedPhoneOwner({ db, auth, userId: user.uid, phone: phoneE164 }),
+      getOtpSenderConfig({ db }),
     ]);
+
     const mongoPhoneOwnerId = String(mongoPhoneOwner?.uid || mongoPhoneOwner?._id || "");
     if (mongoPhoneOwnerId && mongoPhoneOwnerId !== user.uid) {
       return NextResponse.json(
@@ -102,16 +113,6 @@ async function handlePost(request: NextRequest) {
       );
     }
 
-    let profile: Record<string, unknown> = {};
-    if (!isFirestoreQuotaOpen()) {
-      try {
-        const profileSnapshot = await runFirestoreWithGuard(() => db.collection("users").doc(user.uid).get(), 3000);
-        profile = (profileSnapshot.data() || {}) as Record<string, unknown>;
-      } catch (error) {
-        if (!isQuotaExceededError(error)) throw error;
-      }
-    }
-    const existingOwner = await findVerifiedPhoneOwner({ db, auth, userId: user.uid, phone: phoneE164 });
     if (existingOwner && existingOwner !== user.uid) {
       return NextResponse.json(
         { error: "This phone number is already verified on another account.", status: "duplicate_phone" },
@@ -132,7 +133,6 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json({ ok: true, alreadyVerified: true }, { headers: { "Cache-Control": "no-store" } });
     }
 
-    const senderConfig = await getOtpSenderConfig({ db });
     const workerUrl = (process.env.WHATSAPP_SERVER_URL || process.env.INSTAGRAM_SERVER_URL || "").trim();
     const workerKey = (process.env.WHATSAPP_SERVER_API_KEY || "").trim();
     if (!senderConfig.otpSenderUid || !workerUrl || !workerKey) {
@@ -149,6 +149,7 @@ async function handlePost(request: NextRequest) {
       now: new Date(),
     });
 
+    const dispatchStartedAt = Date.now();
     // Background SMS dispatch so UI stays snappy and worker internals never leak to browser responses
     void sendPhoneLoginOtpSms({
       to: phoneE164,
@@ -164,7 +165,11 @@ async function handlePost(request: NextRequest) {
           targetType: "user",
           targetId: user.uid,
           ip,
-          details: { phoneTail: phoneE164.slice(-4), senderSource: senderConfig.source },
+          details: {
+            phoneTail: phoneE164.slice(-4),
+            senderSource: senderConfig.source,
+            dispatchMs: Date.now() - dispatchStartedAt,
+          },
         }).catch(() => undefined),
       )
       .catch(async (dispatchError) => {

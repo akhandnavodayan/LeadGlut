@@ -168,7 +168,6 @@ import {
   SidebarLogo,
   ProfileGlyph,
   SearchGlyph,
-  SettingsGlyph,
   WhatsAppGlyph,
 } from "../components/BrandGlyphs";
 import { registerPushNotifications } from "../lib/push-notifications";
@@ -833,10 +832,13 @@ export default function DashboardClient({
   const [headerHelpAnchor, setHeaderHelpAnchor] = useState<HTMLElement | null>(null);
   const [headerAccountOpen, setHeaderAccountOpen] = useState(false);
   const [headerAccountAnchor, setHeaderAccountAnchor] = useState<HTMLElement | null>(null);
+  const [mobileNotifOpen, setMobileNotifOpen] = useState(false);
+  const [mobileNotifAnchor, setMobileNotifAnchor] = useState<HTMLElement | null>(null);
+  const [mobileAccountOpen, setMobileAccountOpen] = useState(false);
+  const [mobileAccountAnchor, setMobileAccountAnchor] = useState<HTMLElement | null>(null);
   const [savedMessageMenuLeadId, setSavedMessageMenuLeadId] = useState<string | null>(null);
   const [savedMessageMenuAnchor, setSavedMessageMenuAnchor] = useState<HTMLElement | null>(null);
   const [settingsShowSecurityPanel, setSettingsShowSecurityPanel] = useState(false);
-  const [walletPhoneVerifyExpanded, setWalletPhoneVerifyExpanded] = useState(false);
   const [finderPoolSearchOpen, setFinderPoolSearchOpen] = useState(false);
   const [topUpError, setTopUpError] = useState("");
   const [paymentLoading, setPaymentLoading] = useState(false);
@@ -7592,66 +7594,295 @@ export default function DashboardClient({
           <section className="dashboard-content macos-content">
             {workspaceResolved && (
               <nav className="mobile-dashboard-nav" aria-label="Mobile navigation">
-                <div className="mobile-nav-brand">
-                  <SidebarLogo />
-                  <button
-                    type="button"
-                    className="mobile-nav-pill mobile-nav-signout"
-                    onClick={requestSignOut}
-                  >
-                    Sign out
-                  </button>
-                </div>
-                <ExpandableSearchDock
-                  className="is-mobile-dock"
-                  query={dockQuickQuery}
-                  onOpenStateChange={(open) => {
-                    if (open) {
-                      setOpenLeadMenuId(null);
-                      setOpenLeadMenuAnchor(null);
-                    }
-                  }}
-                  onQueryChange={(nextVal) => {
-                    setDockQuickQuery(nextVal);
-                    if (activeNav === "Saved leads") {
-                      setSavedLeadSearch(nextVal);
-                      setSavedPage(1);
-                    }
-                  }}
-                  placeholder="Jump tab or filter saved leads…"
-                  searchAriaLabel="Expand search across tabs and leads"
-                  collapsedTabsAriaLabel="Restore navigation tabs"
-                  quickItems={[
-                    ...navItems
-                      .filter(({ label }) => allowedNavTabs.includes(label))
-                      .map(({ label, title }) => ({
-                        id: `mob-q-${label}`,
-                        label: `Go to ${title}`,
+                <div className="mobile-top-sticky-chrome">
+                  <div className="mobile-nav-brand mobile-app-topbar">
+                    <SidebarLogo />
+                    <div className="mobile-app-actions">
+                      {workspaceCaps.canViewWallet && walletReady && (
+                        <button
+                          type="button"
+                          className="mobile-wallet-pill macos-control"
+                          aria-label="Open Wallet"
+                          onClick={() => changeSection("Wallet")}
+                        >
+                          <WalletIcon size={13} aria-hidden="true" />
+                          <span>₹{Math.round(balance).toLocaleString("en-IN")}</span>
+                        </button>
+                      )}
+
+                      {!workspaceCaps.isTelecaller && (
+                        <button
+                          type="button"
+                          className={`mobile-icon-btn header-wa-icon-btn macos-control${whatsappConnected ? " is-connected" : ""}`}
+                          aria-label={whatsappConnected ? "WhatsApp Connected" : "Connect WhatsApp Web"}
+                          onClick={() => {
+                            setMobileNotifOpen(false);
+                            setMobileAccountOpen(false);
+                            if (!whatsappConnected) connectWhatsApp();
+                            else openSettingsIntegrations("whatsapp");
+                          }}
+                        >
+                          <WhatsAppGlyph size={16} />
+                          <span
+                            className={`header-wa-dot ${whatsappConnected ? "is-online" : "is-offline"}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+
+                      {(() => {
+                        const readSet = new Set(readAlertIds);
+                        const unreadCount = workspaceAlerts.filter((a) => !readSet.has(a.id)).length;
+                        return (
+                          <div className="header-popover-wrap">
+                            <button
+                              type="button"
+                              className="mobile-icon-btn macos-control"
+                              aria-label="Workspace notifications"
+                              aria-expanded={mobileNotifOpen}
+                              onClick={(e) => {
+                                const trigger = e.currentTarget;
+                                setMobileAccountOpen(false);
+                                setMobileNotifOpen((prev) => {
+                                  setMobileNotifAnchor(!prev ? trigger : null);
+                                  return !prev;
+                                });
+                              }}
+                            >
+                              <Bell size={16} strokeWidth={1.9} />
+                              {unreadCount > 0 && <span className="header-notif-dot" aria-hidden="true" />}
+                            </button>
+                            <OriginMenuPopover
+                              open={mobileNotifOpen}
+                              anchorEl={mobileNotifAnchor}
+                              ariaLabel="Mobile notifications"
+                              onClose={() => {
+                                setMobileNotifOpen(false);
+                                setMobileNotifAnchor(null);
+                              }}
+                            >
+                              <div className="header-popover-head">
+                                <strong>Notifications ({unreadCount} unread)</strong>
+                                {unreadCount > 0 && (
+                                  <button
+                                    type="button"
+                                    className="text-button"
+                                    onClick={() => {
+                                      const next = saveReadAlertIds(
+                                        auth.currentUser?.uid,
+                                        [...readAlertIds, ...workspaceAlerts.map((a) => a.id)],
+                                      );
+                                      setReadAlertIds(next);
+                                    }}
+                                  >
+                                    Mark all read
+                                  </button>
+                                )}
+                              </div>
+                              <div className="header-popover-list">
+                                {workspaceAlerts.length === 0 ? (
+                                  <p className="header-popover-empty">All caught up — no active alerts.</p>
+                                ) : (
+                                  workspaceAlerts.map((alert) => {
+                                    const isRead = readSet.has(alert.id);
+                                    return (
+                                      <button
+                                        key={`mob-${alert.id}`}
+                                        type="button"
+                                        role="menuitem"
+                                        className={`header-popover-alert-item${isRead ? " is-read" : ""}`}
+                                        onClick={() => {
+                                          if (!isRead) {
+                                            setReadAlertIds(saveReadAlertIds(auth.currentUser?.uid, [...readAlertIds, alert.id]));
+                                          }
+                                          setMobileNotifOpen(false);
+                                          if (alert.actionTarget === "wallet") changeSection("Wallet");
+                                          else if (alert.actionTarget === "integrations") openSettingsIntegrations();
+                                          else if (alert.actionTarget === "saved_replied") {
+                                            setSavedLeadFilter("replied");
+                                            changeSection("Saved leads");
+                                          } else if (alert.actionTarget === "saved_followup") {
+                                            setSavedLeadFilter("followup");
+                                            changeSection("Saved leads");
+                                          }
+                                        }}
+                                      >
+                                        <strong>{alert.title}</strong>
+                                        <small>{alert.description}</small>
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </OriginMenuPopover>
+                          </div>
+                        );
+                      })()}
+
+                      <div className="header-popover-wrap">
+                        <button
+                          type="button"
+                          className="mobile-avatar-btn macos-control"
+                          aria-label="Account and workspace options"
+                          aria-expanded={mobileAccountOpen}
+                          onClick={(e) => {
+                            const trigger = e.currentTarget;
+                            setMobileNotifOpen(false);
+                            setMobileAccountOpen((prev) => {
+                              setMobileAccountAnchor(!prev ? trigger : null);
+                              return !prev;
+                            });
+                          }}
+                        >
+                          <span className="header-avatar-frame">
+                            {profilePhotoUrl ? (
+                              <img
+                                className="profile-avatar-image"
+                                src={profilePhotoUrl}
+                                alt={`${workspaceTitle} picture`}
+                                width={32}
+                                height={32}
+                                decoding="async"
+                              />
+                            ) : (
+                              <span className="header-avatar-initials">{workspaceInitials}</span>
+                            )}
+                            <span className="header-online-dot" aria-hidden="true" />
+                          </span>
+                        </button>
+                        <OriginMenuPopover
+                          open={mobileAccountOpen}
+                          anchorEl={mobileAccountAnchor}
+                          ariaLabel="Mobile account menu"
+                          onClose={() => {
+                            setMobileAccountOpen(false);
+                            setMobileAccountAnchor(null);
+                          }}
+                        >
+                          <div className="header-popover-account-head">
+                            <strong>{userName}</strong>
+                            <small>{businessName || profileEmail || "Personal workspace"}</small>
+                          </div>
+                          {!phoneVerified && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMobileAccountOpen(false);
+                                setPhonePopupTab("verify");
+                                setPhonePopupOpen(true);
+                              }}
+                            >
+                              <Smartphone size={14} /> Verify +91 Number (+₹10)
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMobileAccountOpen(false);
+                              openProfile();
+                            }}
+                          >
+                            <SettingsCog size={14} /> Profile &amp; Theme Settings
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMobileAccountOpen(false);
+                              changeSection("Refer & Earn");
+                            }}
+                          >
+                            <Users size={14} /> Refer &amp; Earn
+                          </button>
+                          <div className="lead-menu-divider" role="separator" />
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="lead-menu-danger"
+                            onClick={() => {
+                              setMobileAccountOpen(false);
+                              requestSignOut();
+                            }}
+                          >
+                            <ArrowUpRight size={14} /> Sign out
+                          </button>
+                        </OriginMenuPopover>
+                      </div>
+                    </div>
+                  </div>
+                  <ExpandableSearchDock
+                    className="is-mobile-dock"
+                    query={dockQuickQuery}
+                    onOpenStateChange={(open) => {
+                      if (open) {
+                        setOpenLeadMenuId(null);
+                        setOpenLeadMenuAnchor(null);
+                      }
+                    }}
+                    onQueryChange={(nextVal) => {
+                      setDockQuickQuery(nextVal);
+                      if (activeNav === "Saved leads") {
+                        setSavedLeadSearch(nextVal);
+                        setSavedPage(1);
+                      }
+                    }}
+                    placeholder="Jump tab or filter saved leads…"
+                    searchAriaLabel="Expand search across tabs and leads"
+                    collapsedTabsAriaLabel="Restore navigation tabs"
+                    quickItems={[
+                      ...navItems
+                        .filter(({ label }) => allowedNavTabs.includes(label))
+                        .map(({ label, title }) => ({
+                          id: `mob-q-${label}`,
+                          label: `Go to ${title}`,
+                          hint: "Tab",
+                          onSelect: () => changeSection(label),
+                        })),
+                      {
+                        id: "mob-q-Settings",
+                        label: "Go to Settings",
                         hint: "Tab",
-                        onSelect: () => changeSection(label),
-                      })),
-                    {
-                      id: "mob-q-Settings",
-                      label: "Go to Settings",
-                      hint: "Tab",
-                      onSelect: () => changeSection("Settings"),
-                    },
-                    ...(dockQuickQuery.trim()
-                      ? [
-                          {
-                            id: "mob-q-saved-filter",
-                            label: `Filter Saved leads: "${dockQuickQuery.trim()}"`,
-                            hint: "Saved leads",
-                            onSelect: () => {
-                              setSavedLeadSearch(dockQuickQuery.trim());
-                              setSavedPage(1);
-                              changeSection("Saved leads");
+                        onSelect: () => changeSection("Settings"),
+                      },
+                      ...(dockQuickQuery.trim()
+                        ? [
+                            {
+                              id: "mob-q-saved-filter",
+                              label: `Filter Saved leads: "${dockQuickQuery.trim()}"`,
+                              hint: "Saved leads",
+                              onSelect: () => {
+                                setSavedLeadSearch(dockQuickQuery.trim());
+                                setSavedPage(1);
+                                changeSection("Saved leads");
+                              },
                             },
-                          },
-                        ]
-                      : []),
-                  ]}
-                >
+                          ]
+                        : []),
+                    ]}
+                  >
+                    <div className="mobile-app-subbar">
+                      <span className="mobile-app-section-chip">
+                        {navItems.find((n) => n.label === activeNav)?.title || activeNav}
+                      </span>
+                      {!phoneVerified && (
+                        <button
+                          type="button"
+                          className="mobile-app-verify-chip"
+                          onClick={() => {
+                            setPhonePopupTab("verify");
+                            setPhonePopupOpen(true);
+                          }}
+                        >
+                          <Smartphone size={12} aria-hidden="true" />
+                          <span>Verify +91</span>
+                        </button>
+                      )}
+                    </div>
+                  </ExpandableSearchDock>
+                </div>
+                <div className="mobile-bottom-dock-wrap">
                   <LiquidGlassPillBar
                     role="navigation"
                     ariaLabel="Workspace sections"
@@ -7665,17 +7896,28 @@ export default function DashboardClient({
                         .filter(({ label }) => allowedNavTabs.includes(label))
                         .map(({ label, title, icon: Icon }) => ({
                           id: label,
-                          label: title,
-                          icon: <Icon size={14} />,
+                          label:
+                            label === "Overview"
+                              ? "Home"
+                              : label === "Find leads"
+                                ? "Find"
+                                : label === "Saved leads"
+                                  ? "Saved"
+                                  : label === "Refer & Earn"
+                                    ? "Refer"
+                                    : label === "Subscription"
+                                      ? "Plans"
+                                      : title,
+                          icon: <Icon size={17} strokeWidth={1.9} />,
                         })),
                       {
                         id: "Settings",
                         label: "Settings",
-                        icon: <SettingsGlyph size={14} />,
+                        icon: <SettingsCog size={17} strokeWidth={1.9} />,
                       },
                     ]}
                   />
-                </ExpandableSearchDock>
+                </div>
               </nav>
             )}
             <div className="lg-header-progressive-shell">
@@ -10157,24 +10399,30 @@ export default function DashboardClient({
                                 ? firstRechargeBonusClaimed
                                   ? `Mobile verified (${formatPhoneForDisplay(phoneE164)}) · ₹10 first-recharge bonus credited`
                                   : `Mobile verified (${formatPhoneForDisplay(phoneE164)}) · +₹10 bonus pending on first ₹100+ recharge`
-                                : "Phone verification is optional · +₹10 bonus pending on first ₹100+ recharge"}
+                                : "Phone verification is optional · +₹10 bonus on first ₹100+ recharge (verify in popup)"}
                             </small>
                           </div>
-                          {!phoneVerified && (
+                          {!phoneVerified ? (
                             <button
                               type="button"
-                              className="text-button macos-control"
-                              onClick={() => setWalletPhoneVerifyExpanded((v) => !v)}
+                              className="wallet-verify-pill-btn macos-control"
+                              onClick={() => {
+                                setPhoneVerificationError("");
+                                setPhonePopupTab("verify");
+                                setPhonePopupOpen(true);
+                              }}
                             >
-                              {walletPhoneVerifyExpanded ? "Hide" : "Verify +91"}
+                              <Smartphone size={13} aria-hidden="true" />
+                              <span>Verify +91</span>
+                              <ArrowRight size={13} aria-hidden="true" />
                             </button>
+                          ) : (
+                            <span className="manual-upi-bonus-pill">
+                              <CheckCircle2 size={13} aria-hidden="true" />
+                              <span>Verified</span>
+                            </span>
                           )}
                         </div>
-                        {!phoneVerified && walletPhoneVerifyExpanded && (
-                          <div className="wallet-inline-phone-otp">
-                            {renderPhoneVerificationFlow("card")}
-                          </div>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -10634,6 +10882,35 @@ export default function DashboardClient({
                             readOnly
                           />
                         </label>
+                        <div className="settings-phone-status-row">
+                          <div>
+                            <strong>Mobile Verification (+91)</strong>
+                            <small>
+                              {phoneVerified
+                                ? `Verified: ${formatPhoneForDisplay(phoneE164)}`
+                                : "Verify once via SMS OTP for +₹10 bonus on first ₹100+ recharge."}
+                            </small>
+                          </div>
+                          {phoneVerified ? (
+                            <span className="manual-upi-bonus-pill">
+                              <CheckCircle2 size={13} aria-hidden="true" />
+                              <span>Verified</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="wallet-verify-pill-btn macos-control"
+                              onClick={() => {
+                                setPhoneVerificationError("");
+                                setPhonePopupTab("verify");
+                                setPhonePopupOpen(true);
+                              }}
+                            >
+                              <Smartphone size={13} aria-hidden="true" />
+                              <span>Verify +91</span>
+                            </button>
+                          )}
+                        </div>
                         {profileError && <p className="auth-error">{profileError}</p>}
                         <button
                           type="button"

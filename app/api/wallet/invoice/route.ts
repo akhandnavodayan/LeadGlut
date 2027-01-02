@@ -52,7 +52,7 @@ async function handleGet(request: NextRequest) {
       : Math.round(Number(tx.amount ?? 0) * 100);
     if (!amountPaise || amountPaise <= 0) {
       return NextResponse.json(
-        { error: "Invoices are available for positive Razorpay wallet recharges." },
+        { error: "Invoices are available for positive wallet credit transactions." },
         { status: 400 },
       );
     }
@@ -61,11 +61,14 @@ async function handleGet(request: NextRequest) {
     const invoiceNumber = `LG-INV-${shortHash}`;
     const issuedAtIso = typeof tx.createdAtIso === "string" ? tx.createdAtIso : new Date().toISOString();
 
+    const txRecord = tx as typeof tx & { paymentMethod?: string | null };
     const html = renderGstInvoiceHtml({
       invoiceNumber,
       issuedAtIso,
       paymentId: typeof tx.paymentId === "string" ? tx.paymentId : null,
       orderId: typeof tx.orderId === "string" ? tx.orderId : null,
+      paymentMethod: typeof txRecord.paymentMethod === "string" ? txRecord.paymentMethod : null,
+      txType: typeof tx.type === "string" ? tx.type : null,
       amountPaise,
       buyerName: profile.displayName || user.name || null,
       buyerCompany: profile.billingCompany || profile.businessName || null,

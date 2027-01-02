@@ -290,4 +290,11 @@ test("Google Messages composer verification rejects empty boxes, detects cleared
   assert.equal(isSendButtonLabelValid("Send voice"), false);
   assert.equal(isSendButtonLabelValid("Send to +919876543210"), false);
   assert.equal(isSendButtonLabelValid("Resend"), false);
+
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const gmSrc = fs.readFileSync(path.join(__dirname, "..", "google-messages-service.js"), "utf8");
+  assert.doesNotMatch(gmSrc, /el\.textContent\s*=\s*value/);
+  assert.doesNotMatch(gmSrc, /keyboard\.type\(\s*" "\s*/);
+  assert.match(gmSrc, /isComposerTextVerified\(\s*preSendValue\s*,\s*cleanText\s*\)/);
 });

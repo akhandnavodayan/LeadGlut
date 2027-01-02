@@ -846,34 +846,41 @@ class GoogleMessagesManager {
 
       const page = runtime.page;
 
-      await page.goto(`${GOOGLE_MESSAGES_WEB_URL}/conversations/new`, {
-        waitUntil: "domcontentloaded",
-        timeout: 25_000,
-      }).catch(() => undefined);
-
-      let authState = { classified: "starting" };
-      const navSettleDeadline = Date.now() + 6_000;
-      while (Date.now() < navSettleDeadline) {
-        await delay(900);
-        await dismissBlockingGmDialogs(page);
-        authState = await readPageSnapshotAndQr(page);
-        if (authState.classified === "ready") break;
-      }
-      if (
-        authState.classified === "qr" ||
-        authState.classified === "switch_to_qr" ||
-        authState.classified === "google_auth" ||
-        authState.classified === "sign_in"
-      ) {
-        runtime.state = authState.classified;
-        await this.markSessionUnlinked(uid, { needsReauth: true });
-        throw httpError(
-          "Google Messages phone pairing expired. Re-link in Settings → Integrations.",
-          409,
-          false,
-          "GOOGLE_MESSAGES_NOT_CONNECTED",
-        );
-      }
+      const clickStartChatIfVisible = async () =>
+        page.evaluate(() => {
+          const isVisible = (el) => {
+            if (!el || !el.isConnected) return false;
+            const style = window.getComputedStyle(el);
+            if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 12 && r.height > 12;
+          };
+          const queryAllDeep = (selector) => {
+            const out = [];
+            const visit = (root) => {
+              if (!root || !root.querySelectorAll) return;
+              for (const el of root.querySelectorAll(selector)) out.push(el);
+              for (const node of root.querySelectorAll("*")) {
+                if (node.shadowRoot) visit(node.shadowRoot);
+              }
+            };
+            visit(document);
+            return out;
+          };
+          const direct = queryAllDeep('a[href*="/web/conversations/new"], [data-e2e-start-chat-button]').find(isVisible);
+          if (direct) {
+            direct.click();
+            return true;
+          }
+          const byText = queryAllDeep("button, a, [role='button']").find(
+            (el) => isVisible(el) && /\bstart chat\b/i.test((el.textContent || "").trim()),
+          );
+          if (byText) {
+            byText.click();
+            return true;
+          }
+          return false;
+        }).catch(() => false);
 
       const markVisibleRecipientInput = async () =>
         page.evaluate(() => {
@@ -948,55 +955,78 @@ class GoogleMessagesManager {
           return null;
         }).catch(() => null);
 
-      const clickStartChatIfVisible = async () =>
-        page.evaluate(() => {
-          const isVisible = (el) => {
-            if (!el || !el.isConnected) return false;
-            const style = window.getComputedStyle(el);
-            if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
-            const r = el.getBoundingClientRect();
-            return r.width > 12 && r.height > 12;
-          };
-          const queryAllDeep = (selector) => {
-            const out = [];
-            const visit = (root) => {
-              if (!root || !root.querySelectorAll) return;
-              for (const el of root.querySelectorAll(selector)) out.push(el);
-              for (const node of root.querySelectorAll("*")) {
-                if (node.shadowRoot) visit(node.shadowRoot);
-              }
-            };
-            visit(document);
-            return out;
-          };
-          const direct = queryAllDeep('a[href*="/web/conversations/new"], [data-e2e-start-chat-button]').find(isVisible);
-          if (direct) {
-            direct.click();
-            return true;
-          }
-          const byText = queryAllDeep("button, a, [role='button']").find(
-            (el) => isVisible(el) && /\bstart chat\b/i.test((el.textContent || "").trim()),
-          );
-          if (byText) {
-            byText.click();
-            return true;
-          }
+      const alreadyOnGmWeb = (() => {
+        try {
+          const u = new URL(page.url());
+          return u.hostname === "messages.google.com" && u.pathname.startsWith("/web");
+        } catch {
           return false;
-        }).catch(() => false);
+        }
+      })();
 
-      let recipientCoords = await markVisibleRecipientInput();
+      let recipientCoords = null;
+      if (alreadyOnGmWeb) {
+        await dismissBlockingGmDialogs(page);
+        recipientCoords = await markVisibleRecipientInput();
+        if (!recipientCoords) {
+          const spaClicked = await clickStartChatIfVisible();
+          if (spaClicked) {
+            const spaDeadline = Date.now() + 1_800;
+            while (Date.now() < spaDeadline) {
+              await delay(100);
+              recipientCoords = await markVisibleRecipientInput();
+              if (recipientCoords) break;
+            }
+          }
+        }
+      }
+
       if (!recipientCoords) {
-        const recDeadline = Date.now() + 14_000;
+        await page.goto(`${GOOGLE_MESSAGES_WEB_URL}/conversations/new`, {
+          waitUntil: "domcontentloaded",
+          timeout: 25_000,
+        }).catch(() => undefined);
+
+        let authState = { classified: "starting" };
+        const navSettleDeadline = Date.now() + 6_000;
+        while (Date.now() < navSettleDeadline) {
+          await dismissBlockingGmDialogs(page);
+          authState = await readPageSnapshotAndQr(page);
+          if (authState.classified === "ready") break;
+          await delay(200);
+        }
+        if (
+          authState.classified === "qr" ||
+          authState.classified === "switch_to_qr" ||
+          authState.classified === "google_auth" ||
+          authState.classified === "sign_in"
+        ) {
+          runtime.state = authState.classified;
+          await this.markSessionUnlinked(uid, { needsReauth: true });
+          throw httpError(
+            "Google Messages phone pairing expired. Re-link in Settings → Integrations.",
+            409,
+            false,
+            "GOOGLE_MESSAGES_NOT_CONNECTED",
+          );
+        }
+      }
+
+      if (!recipientCoords) {
+        recipientCoords = await markVisibleRecipientInput();
+      }
+      if (!recipientCoords) {
+        const recDeadline = Date.now() + 12_000;
         let lastStartChatAttempt = 0;
         while (Date.now() < recDeadline) {
           await dismissBlockingGmDialogs(page);
           recipientCoords = await markVisibleRecipientInput();
           if (recipientCoords) break;
-          if (Date.now() - lastStartChatAttempt >= 1_800) {
+          if (Date.now() - lastStartChatAttempt >= 1_400) {
             lastStartChatAttempt = Date.now();
             await clickStartChatIfVisible();
           }
-          await delay(450);
+          await delay(180);
         }
       }
 
@@ -1046,9 +1076,9 @@ class GoogleMessagesManager {
         }
       }).catch(() => undefined);
       if (recipientInput) {
-        await recipientInput.type(normalizedTo, { delay: 25 });
+        await recipientInput.type(normalizedTo, { delay: 6 });
       } else {
-        await page.keyboard.type(normalizedTo, { delay: 25 });
+        await page.keyboard.type(normalizedTo, { delay: 6 });
       }
 
       const optionDeadline = Date.now() + 7_000;
@@ -1118,7 +1148,7 @@ class GoogleMessagesManager {
           clickedRecipientOption = true;
           break;
         }
-        await delay(350);
+        await delay(100);
       }
 
       if (!clickedRecipientOption) {
@@ -1148,6 +1178,15 @@ class GoogleMessagesManager {
             visit(document);
             return out;
           };
+          const findInnerEditableDeep = (root) => {
+            if (!root) return null;
+            const light = root.querySelector?.(
+              'textarea, div[contenteditable="true"], [role="textbox"][contenteditable="true"]',
+            );
+            if (light) return light;
+            if (root.shadowRoot) return findInnerEditableDeep(root.shadowRoot);
+            return null;
+          };
           for (const prev of queryAllDeep("[data-leadglut-gm-composer]")) {
             prev.removeAttribute("data-leadglut-gm-composer");
           }
@@ -1157,9 +1196,7 @@ class GoogleMessagesManager {
           );
           const resolved = new Set();
           for (const node of rawCandidates) {
-            const innerEditable = node.querySelector?.(
-              'textarea, div[contenteditable="true"], [role="textbox"][contenteditable="true"]',
-            );
+            const innerEditable = findInnerEditableDeep(node);
             if (innerEditable && innerEditable !== node) {
               resolved.add(innerEditable);
               continue;
@@ -1244,22 +1281,19 @@ class GoogleMessagesManager {
           return String(el.innerText ?? el.textContent ?? "");
         }).catch(() => null);
 
-      // Give Google Messages Web time to finish transitioning from /conversations/new into the thread view
+      // Give Google Messages Web a brief transition beat, then attach as soon as active composer is mounted
       let composerMeta = null;
       const composerDeadline = Date.now() + 14_000;
-      await delay(1_100);
+      await delay(180);
       while (Date.now() < composerDeadline) {
         await dismissBlockingGmDialogs(page);
         const candidate = await markVisibleComposer();
-        if (candidate && (candidate.inCompose || Date.now() > composerDeadline - 9_000)) {
+        if (candidate && (candidate.inCompose || Date.now() > composerDeadline - 11_000)) {
           composerMeta = candidate;
           break;
         }
-        await delay(350);
+        await delay(120);
       }
-      const messageInput = composerMeta
-        ? await page.$('[data-leadglut-gm-composer="1"]').catch(() => null)
-        : null;
       if (!composerMeta) {
         const pathOnly = (() => {
           try { return new URL(page.url()).pathname; } catch { return "unknown"; }
@@ -1267,12 +1301,8 @@ class GoogleMessagesManager {
         throw httpError(`Google Messages composer did not open for this number (${pathOnly}). Retrying.`, 503, true);
       }
 
-      const focusAndClearComposer = async () => {
-        await page.mouse.click(composerMeta.x, composerMeta.y).catch(() => undefined);
-        if (messageInput) {
-          await messageInput.click({ clickCount: 1 }).catch(() => undefined);
-        }
-        await page.evaluate(() => {
+      const focusAndVerifyComposer = async ({ clearExisting = true } = {}) => {
+        const focusMeta = await page.evaluate(() => {
           const walkFind = (root, selector) => {
             if (!root || !root.querySelectorAll) return null;
             const direct = root.querySelector(selector);
@@ -1285,40 +1315,86 @@ class GoogleMessagesManager {
             }
             return null;
           };
-          const el = walkFind(document, '[data-leadglut-gm-composer="1"]');
-          if (!el) return;
-          el.scrollIntoView?.({ block: "center", inline: "center" });
-          el.focus?.();
-          if (el.tagName === "TEXTAREA" || el.tagName === "INPUT") {
-            const proto =
-              el.tagName === "TEXTAREA"
-                ? window.HTMLTextAreaElement?.prototype
-                : window.HTMLInputElement?.prototype;
-            const setter = proto && Object.getOwnPropertyDescriptor(proto, "value")?.set;
-            if (setter) setter.call(el, "");
-            else el.value = "";
-            el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContentBackward", data: "" }));
-            el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-          } else if (el.isContentEditable) {
-            const sel = window.getSelection();
-            if (sel) {
-              const range = document.createRange();
-              range.selectNodeContents(el);
-              sel.removeAllRanges();
-              sel.addRange(range);
+          const getDeepActiveElement = () => {
+            let active = document.activeElement;
+            while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+              active = active.shadowRoot.activeElement;
             }
-            document.execCommand?.("delete");
-            el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContentBackward", data: "" }));
-          }
-        }).catch(() => undefined);
-        await delay(140);
-        await page.mouse.click(composerMeta.x, composerMeta.y).catch(() => undefined);
+            return active;
+          };
+          const el = walkFind(document, '[data-leadglut-gm-composer="1"]');
+          if (!el || !el.isConnected) return null;
+          el.scrollIntoView?.({ block: "center", inline: "center" });
+          el.focus?.({ preventScroll: true });
+          const rect = el.getBoundingClientRect();
+          const currentValue =
+            el.tagName === "TEXTAREA" || el.tagName === "INPUT"
+              ? String(el.value ?? "")
+              : String(el.innerText ?? el.textContent ?? "");
+          return {
+            tag: el.tagName,
+            focused: getDeepActiveElement() === el,
+            hasText: currentValue.length > 0,
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          };
+        }).catch(() => null);
+
+        if (!focusMeta) return false;
+        if (!focusMeta.focused) {
+          await page.mouse.click(focusMeta.x, focusMeta.y).catch(() => undefined);
+          await delay(60);
+        }
+
+        if (clearExisting && focusMeta.hasText) {
+          await page.keyboard.down("Control").catch(() => undefined);
+          await page.keyboard.press("KeyA").catch(() => undefined);
+          await page.keyboard.up("Control").catch(() => undefined);
+          await page.keyboard.press("Backspace").catch(() => undefined);
+          await page.evaluate(() => {
+            const walkFind = (root, selector) => {
+              if (!root || !root.querySelectorAll) return null;
+              const direct = root.querySelector(selector);
+              if (direct) return direct;
+              for (const node of root.querySelectorAll("*")) {
+                if (node.shadowRoot) {
+                  const found = walkFind(node.shadowRoot, selector);
+                  if (found) return found;
+                }
+              }
+              return null;
+            };
+            const el = walkFind(document, '[data-leadglut-gm-composer="1"]');
+            if (!el) return;
+            if ((el.tagName === "TEXTAREA" || el.tagName === "INPUT") && el.value) {
+              const proto =
+                el.tagName === "TEXTAREA"
+                  ? window.HTMLTextAreaElement?.prototype
+                  : window.HTMLInputElement?.prototype;
+              const setter = proto && Object.getOwnPropertyDescriptor(proto, "value")?.set;
+              if (setter) setter.call(el, "");
+              else el.value = "";
+              el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContentBackward", data: "" }));
+            }
+          }).catch(() => undefined);
+          await delay(60);
+        }
+        return true;
       };
 
-      await focusAndClearComposer();
+      const waitForVerifiedText = async (maxWaitMs = 420) => {
+        const deadline = Date.now() + maxWaitMs;
+        let lastValue = await readComposerValue();
+        while (!isComposerTextVerified(lastValue, cleanText) && Date.now() < deadline) {
+          await delay(80);
+          lastValue = await readComposerValue();
+        }
+        return lastValue;
+      };
 
-      // Method 1 (preferred): Chromium CDP Input.insertText dispatches trusted browser input events in ~20ms
-      // with full Unicode (₹, •) and multiline (\n) fidelity across <textarea> and Shadow DOM contenteditable.
+      await focusAndVerifyComposer({ clearExisting: true });
+
+      // Method 1 (preferred): Chromium CDP Input.insertText dispatches real trusted browser input events (~20ms)
       const cdp = await page.createCDPSession().catch(() => null);
       if (cdp) {
         try {
@@ -1329,17 +1405,15 @@ class GoogleMessagesManager {
           await cdp.detach().catch(() => undefined);
         }
       }
-      await delay(280);
+      let typedValue = await waitForVerifiedText(400);
 
-      let typedValue = await readComposerValue();
-
-      // Method 2: Fast line-by-line keyboard typing fallback
+      // Method 2: Real trusted line-by-line keyboard typing fallback (never injects raw textContent or space hacks)
       if (!isComposerTextVerified(typedValue, cleanText)) {
-        await focusAndClearComposer();
+        await focusAndVerifyComposer({ clearExisting: true });
         const lines = cleanText.split(/\n/);
         for (let i = 0; i < lines.length; i += 1) {
           if (lines[i]) {
-            await page.keyboard.type(lines[i], { delay: 3 });
+            await page.keyboard.type(lines[i], { delay: 8 });
           }
           if (i < lines.length - 1) {
             await page.keyboard.down("Shift");
@@ -1347,13 +1421,13 @@ class GoogleMessagesManager {
             await page.keyboard.up("Shift");
           }
         }
-        await delay(280);
-        typedValue = await readComposerValue();
+        typedValue = await waitForVerifiedText(400);
       }
 
-      // Method 3: Native prototype setter / execCommand fallback with composed: true events
+      // Method 3: Trusted native control setter (<textarea>/<input>) or execCommand("insertText") for contenteditable DIV
+      // Never write raw el.textContent or inject dummy whitespace so blank SMS is impossible.
       if (!isComposerTextVerified(typedValue, cleanText)) {
-        await focusAndClearComposer();
+        await focusAndVerifyComposer({ clearExisting: true });
         await page.evaluate((value) => {
           const walkFind = (root) => {
             if (!root || !root.querySelectorAll) return null;
@@ -1369,7 +1443,7 @@ class GoogleMessagesManager {
           };
           const el = walkFind(document);
           if (!el) return;
-          el.focus?.();
+          el.focus?.({ preventScroll: true });
           if (el.tagName === "TEXTAREA" || el.tagName === "INPUT") {
             const proto =
               el.tagName === "TEXTAREA"
@@ -1392,25 +1466,10 @@ class GoogleMessagesManager {
               sel.removeAllRanges();
               sel.addRange(range);
             }
-            const inserted = document.execCommand?.("insertText", false, value);
-            if (!inserted) {
-              el.textContent = value;
-            }
-            if (sel) {
-              const range = document.createRange();
-              range.selectNodeContents(el);
-              range.collapse(false);
-              sel.removeAllRanges();
-              sel.addRange(range);
-            }
-            el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: value }));
+            document.execCommand?.("insertText", false, value);
           }
         }, cleanText).catch(() => undefined);
-
-        await page.keyboard.type(" ", { delay: 15 }).catch(() => undefined);
-        await page.keyboard.press("Backspace").catch(() => undefined);
-        await delay(250);
-        typedValue = await readComposerValue();
+        typedValue = await waitForVerifiedText(400);
       }
 
       if (!isComposerTextVerified(typedValue, cleanText)) {
@@ -1510,12 +1569,21 @@ class GoogleMessagesManager {
       while (Date.now() < sendWaitDeadline) {
         sendCoords = await findEnabledSendButton();
         if (sendCoords) break;
-        await delay(200);
+        await delay(100);
       }
 
       if (!sendCoords) {
         throw httpError(
           `Google Messages Send button did not activate for ${composerMeta.tag}; message was not sent. Retrying.`,
+          503,
+          true,
+        );
+      }
+
+      const preSendValue = await readComposerValue();
+      if (!isComposerTextVerified(preSendValue, cleanText)) {
+        throw httpError(
+          "Google Messages composer lost message text before clicking Send. Aborted blank SMS and retrying.",
           503,
           true,
         );
@@ -1535,7 +1603,7 @@ class GoogleMessagesManager {
       const verifySendDeadline = Date.now() + 5_500;
       let retrySendClicked = false;
       while (Date.now() < verifySendDeadline) {
-        await delay(500);
+        await delay(180);
         const sendError = await page.evaluate(() => {
           const textContent = (document.body?.innerText || "").toLowerCase();
           if (

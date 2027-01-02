@@ -158,6 +158,17 @@ test("invoice, referral, and sequence-config helpers validate and compute accura
   assert.doesNotMatch(html, /<script>/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
 
+  const upiHtml = renderGstInvoiceHtml({
+    invoiceNumber: "LG-INV-39840076",
+    orderId: "manual_upi:413439840076",
+    paymentId: "manual_upi_utr:413439840076",
+    paymentMethod: "manual_upi",
+    amountPaise: 100,
+  });
+  assert.match(upiHtml, /Paid via UPI/);
+  assert.doesNotMatch(upiHtml, /Paid via Razorpay/);
+  assert.match(upiHtml, /413439840076/);
+
   const refCode = generateReferralCode("user_abc");
   assert.match(refCode, /^LG[A-F0-9]{6}$/);
   assert.equal(normalizeReferralCode(` ${refCode.toLowerCase()} `), refCode);
