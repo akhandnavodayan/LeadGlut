@@ -8376,7 +8376,7 @@ summary:focus-visible,
 
 .rzp-upi-brand span {
   font-size: 11.5px;
-  color: #4f40e8;}
+  color: #e0e7ff;}
 
 
 .rzp-upi-header-right {
@@ -8400,7 +8400,8 @@ summary:focus-visible,
 .rzp-upi-amount-badge strong {
   font-size: 20px;
   font-weight: 800;
-  color: #4f40e8;}
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;}
 
 
 .rzp-upi-close {
@@ -17865,5 +17866,977 @@ body {
   .dashboard-page .saved-toolbar-top.saved-toolbar-right .saved-lead-search {
     flex: 1 1 200px !important;
     width: auto !important;
+  }
+}
+
+/* === UI REGRESSION FIXES (V4): SCROLL, HEADER POPOVER, WALLET, SAVED LEADS, SLIDER & SIDEBAR === */
+
+/* 1. Scrolling & Viewport Lock */
+html,
+body {
+  height: auto;
+  min-height: 100%;
+  overflow-y: auto;
+  overflow-x: clip;
+}
+
+.dashboard-page.macos-window,
+.dashboard-page.macos-window .dashboard-content.macos-content,
+.dashboard-page.macos-window .lg-tabs-viewport,
+.dashboard-page.macos-window .lg-tab-pane,
+.dashboard-page.macos-window .page-panel {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+.dashboard-page.macos-window,
+.dashboard-page.macos-window .dashboard-content.macos-content {
+  min-height: 100vh;
+}
+
+/* 2. Header & Notifications Popover */
+.dashboard-page.macos-window .lg-header-progressive-shell {
+  z-index: 45;
+}
+
+.dashboard-page .top-saas-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px !important;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.dashboard-page .top-saas-actions .header-search-cmd-btn {
+  min-width: clamp(200px, 22vw, 300px) !important;
+  flex-shrink: 0 !important;
+}
+
+.dashboard-page .top-saas-actions .header-popover-wrap,
+.dashboard-page .top-saas-actions .header-clean-icon-btn,
+.dashboard-page .top-saas-actions .header-avatar-pill,
+.dashboard-page .top-saas-actions .header-avatar-frame {
+  flex-shrink: 0 !important;
+}
+
+.dashboard-page .top-saas-actions .header-avatar-name {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.header-popover-wrap .lg-origin-menu-wrap {
+  right: 0 !important;
+  left: auto !important;
+  z-index: 70 !important;
+  width: min(330px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+}
+
+.header-popover-wrap .lead-more-popover.lg-origin-menu-surface {
+  width: 100% !important;
+  max-width: 100% !important;
+  max-height: min(420px, 70vh);
+  overflow-y: auto;
+}
+
+@media (max-width: 900px) {
+  .dashboard-page.macos-window .sidebar.macos-sidebar {
+    display: none !important;
+  }
+  .mobile-dashboard-nav {
+    display: flex !important;
+    flex-direction: column;
+    gap: 10px;
+    margin: 12px 16px 4px;
+    padding: 12px;
+    border-radius: 14px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+}
+
+/* 3. Wallet Recharge Bar, Razorpay-Style Modal & Recent Transactions Table */
+.dashboard-page .recharge-card .recharge-input-bar {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin: 0 0 10px !important;
+}
+
+.dashboard-page .recharge-card .recharge-input-bar .recharge-currency-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 !important;
+  height: 42px !important;
+  overflow: hidden !important;
+}
+
+.dashboard-page.macos-window .recharge-currency-field .recharge-currency-prefix {
+  min-height: 40px !important;
+  height: 100%;
+}
+
+.dashboard-page.macos-window .recharge-currency-field input.macos-input {
+  border: 0 !important;
+  border-radius: 0 !important;
+  min-height: 40px !important;
+  height: 40px !important;
+  padding: 0 12px !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+.dashboard-page .recharge-card .recharge-input-bar .recharge-submit-btn {
+  width: auto !important;
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+  padding: 0 20px !important;
+}
+
+.rzp-upi-backdrop {
+  z-index: 120 !important;
+}
+
+.wallet-tx-table th,
+.wallet-tx-table td {
+  vertical-align: middle;
+}
+
+.wallet-tx-table td:nth-child(1),
+.wallet-tx-table td:nth-child(3),
+.wallet-tx-table td:nth-child(4),
+.wallet-tx-table td:nth-child(5) {
+  white-space: nowrap !important;
+}
+
+.wallet-tx-table td:nth-child(2) {
+  max-width: 280px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wallet-tx-table td:nth-child(4) {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.wallet-tx-status-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+/* 4. Saved Leads Phone & Row Formatting */
+.saved-saas-table td.saved-phone-cell {
+  white-space: nowrap !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+.saved-saas-table .table-lead-name-cell {
+  min-width: 0;
+  max-width: 260px;
+}
+
+.saved-saas-table .table-lead-name-cell strong,
+.saved-saas-table .table-lead-name-cell small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.saved-saas-table th.col-right,
+.saved-saas-table td.col-right {
+  white-space: nowrap !important;
+  width: 1%;
+}
+
+.saved-saas-table .table-saved-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* 5. Find Leads Slider Track/Thumb Alignment & Sidebar Height Resilience */
+.dashboard-page input[type="range"].finder-range-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 20px !important;
+  min-height: 20px !important;
+  padding: 0 !important;
+  margin: 4px 0 2px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+.dashboard-page input[type="range"].finder-range-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    #6d5dfc 0%,
+    #6d5dfc var(--slider-pct, 50%),
+    #e2e8f0 var(--slider-pct, 50%),
+    #e2e8f0 100%
+  );
+}
+
+.dashboard-page input[type="range"].finder-range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: #6d5dfc;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(91, 76, 245, 0.35);
+  transition: transform 0.12s ease;
+}
+
+.dashboard-page input[type="range"].finder-range-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+.dashboard-page input[type="range"].finder-range-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+
+.dashboard-page input[type="range"].finder-range-slider::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: #6d5dfc;
+}
+
+.dashboard-page input[type="range"].finder-range-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #6d5dfc;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(91, 76, 245, 0.35);
+}
+
+.finder-slider-ticks {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #8c8fa6;
+  padding: 0 2px;
+}
+
+@media (max-height: 820px) {
+  .dashboard-page.macos-window .sidebar.macos-sidebar {
+    padding: 14px 12px 12px !important;
+  }
+  .dashboard-page.macos-window .sidebar-brand-wrap {
+    padding: 2px 8px 10px !important;
+  }
+  .dashboard-page.macos-window .nav-item.macos-nav-item {
+    min-height: 36px !important;
+    padding: 6px 11px !important;
+  }
+  .dashboard-page.macos-window .sidebar-bottom {
+    padding-top: 8px !important;
+  }
+  .dashboard-page.macos-window .sidebar-upgrade-card {
+    padding: 12px 14px !important;
+    gap: 4px !important;
+  }
+  .dashboard-page.macos-window .sidebar-upgrade-copy {
+    font-size: 11.5px !important;
+    line-height: 1.35 !important;
+  }
+}
+
+
+/* === UI REGRESSION FIXES (V4B): PORTAL-FREE CONTAINMENT, SLIDER TICKS, UPI CONTRAST & SIDEBAR === */
+
+/* Ensure non-receded workspace stage never traps fixed modals or breaks sticky header/scroll */
+.lg-recede-root:not(.is-receded),
+.lg-recede-root:not(.is-receded) .lg-workspace-stage {
+  overflow: visible !important;
+  height: auto !important;
+  max-height: none !important;
+  transform: none !important;
+  will-change: auto !important;
+}
+
+/* Header Glass & Popover Stacking (stay strictly above GlassSurface ::before edge) */
+.dashboard-page.macos-window .lg-header-progressive-shell,
+.dashboard-page.macos-window .dashboard-header.top-saas-bar,
+.dashboard-page.macos-window .dashboard-header.lg-header-glass {
+  overflow: visible !important;
+}
+
+.dashboard-page .top-saas-actions {
+  position: relative;
+  z-index: 5;
+}
+
+.dashboard-page .header-popover-wrap {
+  position: relative;
+  z-index: 6;
+  flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+  .dashboard-page.macos-window .lg-header-progressive-shell {
+    display: none !important;
+  }
+}
+
+/* Wallet currency input & Razorpay-style UPI modal button/dark-mode fixes */
+.dashboard-page .recharge-currency-field {
+  overflow: hidden;
+}
+
+.dashboard-page .recharge-currency-field input.macos-input {
+  width: 100% !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+.rzp-upi-backdrop .rzp-upi-footer-actions .recharge-submit-btn {
+  width: auto !important;
+  min-width: 170px;
+  padding: 0 20px !important;
+  min-height: 40px !important;
+  height: 40px !important;
+  border-radius: 10px !important;
+}
+
+.rzp-upi-backdrop .rzp-upi-footer-actions .text-button {
+  min-height: 36px;
+  padding: 0 10px;
+}
+
+[data-theme="dark"] .rzp-upi-form-panel label {
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .rzp-upi-helper,
+[data-theme="dark"] .rzp-upi-secure-note {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .manual-upi-status-pill.approved,
+[data-theme="dark"] .manual-upi-bonus-pill {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.34);
+}
+
+/* Positioned Find Leads slider ticks & dark mode track parity */
+.finder-slider-ticks.is-positioned {
+  position: relative;
+  display: block;
+  height: 16px;
+  margin: 4px 9px 0;
+  padding: 0;
+}
+
+.finder-slider-ticks.is-positioned > span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+.finder-slider-ticks.is-positioned > span.is-first {
+  transform: translateX(0);
+}
+
+.finder-slider-ticks.is-positioned > span.is-last {
+  transform: translateX(-100%);
+}
+
+[data-theme="dark"] .dashboard-page input[type="range"].finder-range-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to right,
+    #7c6eff 0%,
+    #7c6eff var(--slider-pct, 50%),
+    #272b40 var(--slider-pct, 50%),
+    #272b40 100%
+  );
+}
+
+[data-theme="dark"] .dashboard-page input[type="range"].finder-range-slider::-moz-range-track {
+  background: #272b40;
+}
+
+[data-theme="dark"] .dashboard-page input[type="range"].finder-range-slider::-moz-range-progress {
+  background: #7c6eff;
+}
+
+[data-theme="dark"] .dashboard-page input[type="range"].finder-range-slider::-webkit-slider-thumb,
+[data-theme="dark"] .dashboard-page input[type="range"].finder-range-slider::-moz-range-thumb {
+  background: #7c6eff;
+  border-color: #151724;
+}
+
+/* Sidebar height resilience across 768px-920px standard laptop viewports */
+@media (max-height: 920px) {
+  .dashboard-page.macos-window .sidebar.macos-sidebar {
+    padding: 16px 14px 14px !important;
+  }
+  .dashboard-page.macos-window .sidebar-brand-wrap {
+    padding: 4px 10px 14px !important;
+  }
+  .dashboard-page.macos-window .nav-item.macos-nav-item {
+    min-height: 38px !important;
+    padding: 7px 12px !important;
+  }
+  .dashboard-page.macos-window .sidebar-bottom {
+    padding-top: 10px !important;
+  }
+  .dashboard-page.macos-window .sidebar-upgrade-card {
+    padding: 13px 14px !important;
+    gap: 5px !important;
+    margin: 0 !important;
+  }
+}
+
+@media (max-height: 760px) {
+  .dashboard-page.macos-window .nav-item.macos-nav-item {
+    min-height: 34px !important;
+    padding: 5px 11px !important;
+  }
+  .dashboard-page.macos-window .sidebar-upgrade-copy {
+    display: none;
+  }
+}
+
+/* === LEADGLUT SECURE CHECKOUT (RAZORPAY-STYLE UPI MODAL REDESIGN) === */
+.rzp-upi-backdrop {
+  z-index: 120 !important;
+  padding: 16px;
+}
+
+.rzp-upi-modal {
+  width: min(100%, 468px) !important;
+  max-height: 92vh;
+  overflow-y: auto;
+  border-radius: 20px !important;
+  background: #ffffff;
+  color: #14142b;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 28px 72px rgba(15, 23, 42, 0.34);
+  animation: fade-up 0.18s ease-out;
+}
+
+.rzp-upi-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  background: linear-gradient(135deg, #4f40e8 0%, #3730a3 100%) !important;
+  color: #ffffff;
+}
+
+.rzp-upi-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rzp-upi-logo-wrap {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.rzp-upi-brand img {
+  border-radius: 6px;
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.rzp-upi-brand > div {
+  display: grid;
+  gap: 2px;
+}
+
+.rzp-upi-brand strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffffff !important;
+  line-height: 1.2;
+}
+
+.rzp-upi-brand span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.86) !important;
+}
+
+.rzp-upi-close {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 0 !important;
+  background: transparent !important;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 22px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.rzp-upi-close:hover {
+  background: rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff;
+}
+
+.rzp-upi-body {
+  display: grid;
+  gap: 16px;
+  padding: 20px 22px 22px !important;
+}
+
+.rzp-upi-order-summary {
+  display: grid;
+  gap: 4px;
+}
+
+.rzp-upi-order-amount-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.rzp-upi-amount-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 8px;
+  background: #f1effe;
+  color: #5b4cf5;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rzp-upi-user-line {
+  margin: 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.rzp-upi-step-section {
+  display: grid;
+  gap: 10px;
+}
+
+.rzp-upi-step-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #374151;
+}
+
+.rzp-upi-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #5b4cf5;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.rzp-upi-qr-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #f8f7fe;
+  border: 1px solid #ebe9fa;
+}
+
+.rzp-upi-qr-box {
+  padding: 8px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.rzp-upi-payee-col {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.rzp-upi-payee-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.rzp-upi-id-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: #4b5563;
+}
+
+.rzp-upi-id-inline code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: #111827;
+}
+
+.rzp-upi-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px solid #d5dae6;
+  background: #ffffff;
+  color: #111827;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.rzp-upi-copy-btn:hover {
+  border-color: #6d5dfc;
+  color: #5b4cf5;
+}
+
+.rzp-upi-app-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rzp-app-chip {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+}
+
+.rzp-app-chip.is-phonepe { color: #5f259f; }
+.rzp-app-chip.is-gpay { color: #1a73e8; }
+.rzp-app-chip.is-paytm { color: #002970; }
+.rzp-app-chip.is-bhim { color: #e65100; }
+
+.rzp-upi-open-app-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid #d5dae6;
+  background: #ffffff;
+  color: #111827;
+  font-size: 12.5px;
+  font-weight: 600;
+  width: fit-content;
+}
+
+.rzp-upi-open-app-btn:hover {
+  border-color: #6d5dfc;
+  color: #5b4cf5;
+}
+
+.rzp-upi-utr-field {
+  display: grid;
+  gap: 6px;
+}
+
+.rzp-upi-utr-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.rzp-upi-utr-field .macos-input {
+  border: 1px solid #d5dae6;
+  border-radius: 10px;
+  min-height: 42px;
+  padding: 8px 12px;
+  font-size: 14px;
+  color: #111827;
+  background: #ffffff;
+}
+
+.rzp-upi-utr-field .macos-input:focus {
+  border-color: #6d5dfc;
+  box-shadow: 0 0 0 3px rgba(109, 93, 252, 0.14);
+  outline: none;
+}
+
+.rzp-upi-info-icon {
+  color: #8c8fa6;
+}
+
+.rzp-upi-helper {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.rzp-upi-optional-upload {
+  display: inline-flex;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.rzp-upi-upload-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #5b4cf5;
+}
+
+.rzp-upi-upload-link input {
+  display: none;
+}
+
+.rzp-upi-submit-cta {
+  width: 100%;
+  min-height: 46px !important;
+  height: 46px !important;
+  border-radius: 12px !important;
+  background: linear-gradient(180deg, #6d5dfc 0%, #5b4cf5 100%) !important;
+  color: #ffffff !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  box-shadow: 0 6px 16px rgba(91, 76, 245, 0.28);
+}
+
+.rzp-upi-footer-note {
+  margin: -4px 0 0;
+  text-align: center;
+  font-size: 11px;
+  color: #8c8fa6;
+}
+
+@media (max-width: 520px) {
+  .rzp-upi-qr-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+[data-theme="dark"] .rzp-upi-modal {
+  background: #151724;
+  color: #f1f5f9;
+  border-color: rgba(226, 232, 255, 0.16);
+}
+
+[data-theme="dark"] .rzp-upi-order-amount-row,
+[data-theme="dark"] .rzp-upi-payee-title,
+[data-theme="dark"] .rzp-upi-id-inline code,
+[data-theme="dark"] .rzp-upi-utr-label,
+[data-theme="dark"] .rzp-upi-step-heading {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .rzp-upi-qr-card {
+  background: #1b1e2e;
+  border-color: rgba(226, 232, 255, 0.14);
+}
+
+[data-theme="dark"] .rzp-upi-copy-btn,
+[data-theme="dark"] .rzp-upi-open-app-btn,
+[data-theme="dark"] .rzp-upi-utr-field .macos-input {
+  background: #151724;
+  border-color: rgba(226, 232, 255, 0.18);
+  color: #f8fafc;
+}
+
+
+/* === V4C POLISH: CURRENCY INPUT SPECIFICITY, TOOLTIP ON OPEN POPOVER & MOBILE NAV <= 900PX === */
+
+/* Beat .dashboard-page.macos-window .macos-input:not(label.saved-lead-search .macos-input) (0,5,1) */
+.dashboard-page.macos-window .recharge-card .recharge-input-bar {
+  width: 100% !important;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+
+.dashboard-page.macos-window .recharge-card .recharge-input-bar .recharge-submit-btn {
+  width: auto !important;
+  flex: 0 0 auto !important;
+}
+
+.dashboard-page.macos-window .coupon-card > form > .coupon-input-row {
+  width: 100% !important;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+
+.dashboard-page.macos-window .coupon-card > form > .coupon-input-row input.macos-input {
+  flex: 1 1 0% !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+.dashboard-page.macos-window .coupon-card .coupon-apply-btn {
+  width: auto !important;
+  flex: 0 0 auto !important;
+}
+
+.dashboard-page.macos-window .recharge-currency-field {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  height: 42px !important;
+  overflow: hidden !important;
+}
+
+@media (max-width: 600px) {
+  .dashboard-page .finder-search-submit-btn {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+}
+
+.dashboard-page.macos-window .recharge-currency-field input.macos-input {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 4px 8px !important;
+  width: 100% !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+[data-theme="dark"] .dashboard-page.macos-window .recharge-currency-field input.macos-input {
+  background: transparent !important;
+  color: #f8fafc !important;
+}
+
+/* Hide hover/focus tooltips when a popover trigger is expanded */
+.has-tooltip[aria-expanded="true"]::after {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+/* Keep notification popover title & actions single-line */
+.header-popover-wrap .lg-origin-menu-wrap {
+  width: min(368px, calc(100vw - 24px));
+}
+
+.header-popover-head strong,
+.header-popover-head .text-button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Ensure mobile pill nav styles apply up to 900px, not only <= 600px */
+@media (max-width: 900px) {
+  .mobile-nav-brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .mobile-nav-scroll {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .mobile-nav-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  .mobile-nav-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 8px 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    background: #ffffff;
+    color: #14142b;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .mobile-nav-pill.active {
+    background: #5b4cf5;
+    border-color: #5b4cf5;
+    color: #ffffff;
+  }
+  .mobile-nav-signout {
+    min-height: 36px;
+    padding: 6px 12px;
+    font-size: 12px;
   }
 }

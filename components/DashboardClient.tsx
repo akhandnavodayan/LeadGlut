@@ -8359,16 +8359,44 @@ export default function DashboardClient({
                           min={minSlider}
                           max={maxTarget}
                           value={Math.max(minSlider, targetCount)}
+                          style={{
+                            "--slider-pct": `${Math.max(0, Math.min(100, ((Math.max(minSlider, targetCount) - minSlider) / Math.max(1, maxTarget - minSlider)) * 100))}%`,
+                          } as React.CSSProperties}
                           onChange={(event) => {
                             const next = Number(event.target.value);
                             setDiscoveryLimit(Number.isFinite(next) ? next : minSlider);
                           }}
                         />
-                        <div className="finder-slider-ticks" aria-hidden="true">
-                          <span>{minSlider}</span>
-                          <span>{Math.round((minSlider + maxTarget) / 2)}</span>
-                          <span>{maxTarget}</span>
-                        </div>
+                        {(() => {
+                          const ticks =
+                            finderMode === "manual"
+                              ? [1, 25, 50]
+                              : [minSlider, 250, 500, 750, maxTarget];
+                          return (
+                            <div className="finder-slider-ticks is-positioned" aria-hidden="true">
+                              {ticks.map((tick, idx) => {
+                                const pct = Math.max(
+                                  0,
+                                  Math.min(
+                                    100,
+                                    ((tick - minSlider) / Math.max(1, maxTarget - minSlider)) * 100,
+                                  ),
+                                );
+                                const edgeCls =
+                                  idx === 0 ? "is-first" : idx === ticks.length - 1 ? "is-last" : "";
+                                return (
+                                  <span
+                                    key={tick}
+                                    className={edgeCls}
+                                    style={{ left: `${pct}%` }}
+                                  >
+                                    {tick}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div className="finder-bar-cta">
@@ -9474,7 +9502,7 @@ export default function DashboardClient({
                                         {stageLabel(leadStageId)}
                                       </span>
                                     </td>
-                                    <td className="tabular-nums">{lead.phone ? displayLeadPhone(lead.phone) : "—"}</td>
+                                    <td className="tabular-nums saved-phone-cell">{lead.phone ? displayLeadPhone(lead.phone) : "—"}</td>
                                     <td className="table-email-cell">{lead.email || "—"}</td>
                                     <td className="table-time-cell">{formatRelativeLeadTime(lead)}</td>
                                     <td className="col-right">
@@ -9968,6 +9996,8 @@ export default function DashboardClient({
                           if (topUpError) setTopUpError("");
                         }}
                         paymentConfig={paymentConfig}
+                        userName={userName}
+                        userEmail={profileEmail || auth.currentUser?.email || ""}
                         getToken={getStableAuthToken}
                         onNotify={notifyStableToast}
                         onRequestSubmitted={(created) => {
@@ -9993,7 +10023,7 @@ export default function DashboardClient({
                             <small className="recharge-subtitle">Top up balance instantly</small>
                           </div>
                           <span className="recharge-live-pill">
-                            {`Min ₹${minRechargeInr.toLocaleString("en-IN")} · Razorpay`}
+                            {`Min ₹${minRechargeInr.toLocaleString("en-IN")} · ${paymentConfig.enabled ? "UPI" : "Razorpay"}`}
                           </span>
                         </div>
                         <div className="recharge-presets-row" role="group" aria-label="Quick recharge amounts">
@@ -10139,7 +10169,7 @@ export default function DashboardClient({
                       </button>
                     </div>
                     <div className="saas-data-table-wrap">
-                      <table className="saas-data-table">
+                      <table className="saas-data-table wallet-tx-table">
                         <thead>
                           <tr>
                             <th>Date</th>
@@ -10176,7 +10206,7 @@ export default function DashboardClient({
                             return (
                               <tr key={item.id || `${item.type}-${index}`}>
                                 <td>{formatHistoryTimestamp(item)}</td>
-                                <td>
+                                <td title={detail || item.id || historyLabel(item.type)}>
                                   {detail || item.id || historyLabel(item.type)}
                                 </td>
                                 <td>{historyLabel(item.type)}</td>
